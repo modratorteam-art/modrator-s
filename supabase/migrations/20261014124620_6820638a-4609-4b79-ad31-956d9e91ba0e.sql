@@ -1,0 +1,2 @@
+ALTER TABLE public.guidance_cards ADD COLUMN do_media jsonb NOT NULL DEFAULT '[]'::jsonb, ADD COLUMN dont_media jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE public.guidance_cards ADD CONSTRAINT guidance_media_arrays CHECK (jsonb_typeof(do_media) = 'array' AND jsonb_array_length(do_media) <= 10 AND jsonb_typeof(dont_media) = 'array' AND jsonb_array_length(dont_media) <= 10);

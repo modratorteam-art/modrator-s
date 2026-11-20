@@ -1,0 +1,75 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useScope } from "@/lib/scope";
+import { conversationsQuery } from "@/lib/crm";
+import { CHANNEL, CONV_STATUS, fmtDate } from "@/lib/format";
+import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { LoadingState, ErrorState, EmptyState, PageHeader } from "@/components/app/states";
+
+export const Route = createFileRoute("/_authenticated/app/conversations/")({
+  head: () => ({
+    meta: [
+      { title: "المحادثات — Modrator" },
+      { name: "description", content: "إدارة محادثات العملاء" },
+      { property: "og:title", content: "المحادثات — Modrator" },
+      { property: "og:description", content: "إدارة محادثات العملاء" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  component: Conversations,
+});
+
+const FILTERS = ["all", "open", "needs_human", "closed"] as const;
+
+function Conversations() {
+  const s = useScope();
+  const { data, isLoading, error, refetch } = useQuery(conversationsQuery(s));
+  const [q, setQ] = useState("");
+  const [f, setF] = useState<(typeof FILTERS)[number]>("all");
+  const list = (data ?? []).filter(
+    (c) =>
+      (f === "all" || c.status === f) &&
+      (!q || `${c.subject ?? ""} ${c.customers?.name ?? ""}`.toLowerCase().includes(q.toLowerCase())),
+  );
+  return (
+    <>
+      <PageHeader title="المحادثات" />
+      <div className="mb-4 space-y-2">
+        <Input placeholder="بحث باسم العميل أو الموضوع" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="flex gap-1 overflow-x-auto">
+          {FILTERS.map((k) => (
+            <button key={k} onClick={() => setF(k)}
+              className={`shrink-0 rounded-full border px-3 py-1 text-xs ${f === k ? "border-brand bg-brand/10 text-brand" : "text-muted-foreground"}`}>
+              {k === "all" ? "الكل" : CONV_STATUS[k]}
+            </button>
+          ))}
+        </div>
+      </div>
+      {isLoading ? <LoadingState /> : error ? <ErrorState error={error} onRetry={() => refetch()} /> : list.length === 0 ? (
+        <EmptyState title="لا توجد محادثات" hint="ستظهر المحادثات هنا بعد ربط القنوات في المرحلة الرابعة." />
+      ) : (
+        <div className="space-y-2">
+          {list.map((c) => (
+            <Link key={c.id} to="/app/conversations/$id" params={{ id: c.id }}>
+              <Card className="flex items-center justify-between gap-3 p-4 shadow-sm hover:bg-muted/50">
+                <div className="min-w-0">
+                  <p className="truncate font-semibold">{c.customers?.name ?? "عميل غير معروف"}</p>
+                  <p className="truncate text-sm text-muted-foreground">{c.subject ?? "بدون موضوع"} · {CHANNEL[c.channel]}</p>
+                  <p className="text-xs text-muted-foreground">{fmtDate(c.last_message_at)}</p>
+                </div>
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  <Badge variant={c.status === "needs_human" ? "destructive" : "secondary"}>{CONV_STATUS[c.status]}</Badge>
+                  {c.unread_count > 0 && <Badge>{c.unread_count} جديدة</Badge>}
+                </div>
+              </Card>
+            </Link>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}

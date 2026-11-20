@@ -1,0 +1,11 @@
+REVOKE EXECUTE ON FUNCTION public.check_field_scope() FROM PUBLIC, anon, authenticated;
+CREATE INDEX IF NOT EXISTS item_field_values_field_idx ON public.item_field_values (field_id);
+CREATE INDEX IF NOT EXISTS item_field_values_ws_idx ON public.item_field_values (workspace_id, system);
+CREATE INDEX IF NOT EXISTS variant_field_values_field_idx ON public.variant_field_values (field_id);
+CREATE INDEX IF NOT EXISTS variant_field_values_ws_idx ON public.variant_field_values (workspace_id, system);
+CREATE INDEX IF NOT EXISTS recommendation_field_values_field_idx ON public.recommendation_field_values (field_id);
+CREATE INDEX IF NOT EXISTS recommendation_field_values_ws_idx ON public.recommendation_field_values (workspace_id, system);
+CREATE INDEX IF NOT EXISTS product_recommendations_type_idx ON public.product_recommendations (type_id);
+CREATE INDEX IF NOT EXISTS product_recommendations_base_item_idx ON public.product_recommendations (base_item_id);
+CREATE INDEX IF NOT EXISTS product_recommendations_suggested_idx ON public.product_recommendations (suggested_item_id);
+CREATE INDEX IF NOT EXISTS product_recommendations_variant_idx ON public.product_recommendations (suggested_variant_id);

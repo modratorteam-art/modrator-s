@@ -10,33 +10,559 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as AuthRouteImport } from './routes/auth'
+import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
+import { Route as AuthenticatedAppRouteImport } from './routes/_authenticated/app'
+import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin.index'
+import { Route as AuthenticatedAdminAccountsRouteImport } from './routes/_authenticated/admin.accounts'
+import { Route as AuthenticatedAdminCashNumbersRouteImport } from './routes/_authenticated/admin.cash-numbers'
+import { Route as AuthenticatedAdminFinanceRouteImport } from './routes/_authenticated/admin.finance'
+import { Route as AuthenticatedAdminMetaRouteImport } from './routes/_authenticated/admin.meta'
+import { Route as AuthenticatedAdminOpenaiRouteImport } from './routes/_authenticated/admin.openai'
+import { Route as AuthenticatedAdminPaymentsRouteImport } from './routes/_authenticated/admin.payments'
+import { Route as AuthenticatedAdminPricingRouteImport } from './routes/_authenticated/admin.pricing'
+import { Route as AuthenticatedAdminSupportCodesRouteImport } from './routes/_authenticated/admin.support-codes'
+import { Route as AuthenticatedAppIndexRouteImport } from './routes/_authenticated/app.index'
+import { Route as AuthenticatedAppGuidanceRouteImport } from './routes/_authenticated/app.guidance'
+import { Route as AuthenticatedAppHealthRouteImport } from './routes/_authenticated/app.health'
+import { Route as AuthenticatedAppLearningRouteImport } from './routes/_authenticated/app.learning'
+import { Route as AuthenticatedAppOffersRouteImport } from './routes/_authenticated/app.offers'
+import { Route as AuthenticatedAppOperationsRouteImport } from './routes/_authenticated/app.operations'
+import { Route as AuthenticatedAppPoliciesRouteImport } from './routes/_authenticated/app.policies'
+import { Route as AuthenticatedAppSettingsRouteImport } from './routes/_authenticated/app.settings'
+import { Route as AuthenticatedAppUnansweredRouteImport } from './routes/_authenticated/app.unanswered'
+import { Route as AuthenticatedAppWalletRouteImport } from './routes/_authenticated/app.wallet'
+import { Route as AuthenticatedAppCatalogIndexRouteImport } from './routes/_authenticated/app.catalog.index'
+import { Route as AuthenticatedAppCatalogIdRouteImport } from './routes/_authenticated/app.catalog.$id'
+import { Route as AuthenticatedAppConversationsIndexRouteImport } from './routes/_authenticated/app.conversations.index'
+import { Route as AuthenticatedAppConversationsIdRouteImport } from './routes/_authenticated/app.conversations.$id'
+import { Route as AuthenticatedAppCustomersIndexRouteImport } from './routes/_authenticated/app.customers.index'
+import { Route as AuthenticatedAppCustomersIdRouteImport } from './routes/_authenticated/app.customers.$id'
+import { Route as AuthenticatedAppFlowsIndexRouteImport } from './routes/_authenticated/app.flows.index'
+import { Route as AuthenticatedAppFlowsIdRouteImport } from './routes/_authenticated/app.flows.$id'
+import { Route as AuthenticatedAppSandboxIndexRouteImport } from './routes/_authenticated/app.sandbox.index'
+import { Route as AuthenticatedAppSandboxIdRouteImport } from './routes/_authenticated/app.sandbox.$id'
+import { Route as ApiPublicCronWorkflowTimeoutsRouteImport } from './routes/api/public/cron/workflow-timeouts'
+import { Route as ApiPublicMessengerWebhookRouteImport } from './routes/api/public/messenger/webhook'
+import { Route as ApiPublicMetaDataDeletionRouteImport } from './routes/api/public/meta/data-deletion'
+import { Route as ApiPublicMetaDeauthorizeRouteImport } from './routes/api/public/meta/deauthorize'
+import { Route as ApiPublicMetaDeletionStatusRouteImport } from './routes/api/public/meta/deletion-status'
+import { Route as ApiPublicPricingSyncRouteImport } from './routes/api/public/pricing/sync'
+import { Route as ApiPublicWhatsappWebhookRouteImport } from './routes/api/public/whatsapp/webhook'
+import { Route as ApiPublicMetaOauthCallbackRouteImport } from './routes/api/public/meta/oauth/callback'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
+  id: '/_authenticated',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthRoute = AuthRouteImport.update({
+  id: '/auth',
+  path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedAdminRoute = AuthenticatedAdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedAppRoute = AuthenticatedAppRouteImport.update({
+  id: '/app',
+  path: '/app',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedAdminIndexRoute = AuthenticatedAdminIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthenticatedAdminRoute,
+} as any)
+const AuthenticatedAdminAccountsRoute =
+  AuthenticatedAdminAccountsRouteImport.update({
+    id: '/accounts',
+    path: '/accounts',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminCashNumbersRoute =
+  AuthenticatedAdminCashNumbersRouteImport.update({
+    id: '/cash-numbers',
+    path: '/cash-numbers',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminFinanceRoute =
+  AuthenticatedAdminFinanceRouteImport.update({
+    id: '/finance',
+    path: '/finance',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminMetaRoute = AuthenticatedAdminMetaRouteImport.update({
+  id: '/meta',
+  path: '/meta',
+  getParentRoute: () => AuthenticatedAdminRoute,
+} as any)
+const AuthenticatedAdminOpenaiRoute =
+  AuthenticatedAdminOpenaiRouteImport.update({
+    id: '/openai',
+    path: '/openai',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminPaymentsRoute =
+  AuthenticatedAdminPaymentsRouteImport.update({
+    id: '/payments',
+    path: '/payments',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminPricingRoute =
+  AuthenticatedAdminPricingRouteImport.update({
+    id: '/pricing',
+    path: '/pricing',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAdminSupportCodesRoute =
+  AuthenticatedAdminSupportCodesRouteImport.update({
+    id: '/support-codes',
+    path: '/support-codes',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
+const AuthenticatedAppIndexRoute = AuthenticatedAppIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthenticatedAppRoute,
+} as any)
+const AuthenticatedAppGuidanceRoute =
+  AuthenticatedAppGuidanceRouteImport.update({
+    id: '/guidance',
+    path: '/guidance',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppHealthRoute = AuthenticatedAppHealthRouteImport.update({
+  id: '/health',
+  path: '/health',
+  getParentRoute: () => AuthenticatedAppRoute,
+} as any)
+const AuthenticatedAppLearningRoute =
+  AuthenticatedAppLearningRouteImport.update({
+    id: '/learning',
+    path: '/learning',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppOffersRoute = AuthenticatedAppOffersRouteImport.update({
+  id: '/offers',
+  path: '/offers',
+  getParentRoute: () => AuthenticatedAppRoute,
+} as any)
+const AuthenticatedAppOperationsRoute =
+  AuthenticatedAppOperationsRouteImport.update({
+    id: '/operations',
+    path: '/operations',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppPoliciesRoute =
+  AuthenticatedAppPoliciesRouteImport.update({
+    id: '/policies',
+    path: '/policies',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppSettingsRoute =
+  AuthenticatedAppSettingsRouteImport.update({
+    id: '/settings',
+    path: '/settings',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppUnansweredRoute =
+  AuthenticatedAppUnansweredRouteImport.update({
+    id: '/unanswered',
+    path: '/unanswered',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppWalletRoute = AuthenticatedAppWalletRouteImport.update({
+  id: '/wallet',
+  path: '/wallet',
+  getParentRoute: () => AuthenticatedAppRoute,
+} as any)
+const AuthenticatedAppCatalogIndexRoute =
+  AuthenticatedAppCatalogIndexRouteImport.update({
+    id: '/catalog/',
+    path: '/catalog/',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppCatalogIdRoute =
+  AuthenticatedAppCatalogIdRouteImport.update({
+    id: '/catalog/$id',
+    path: '/catalog/$id',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppConversationsIndexRoute =
+  AuthenticatedAppConversationsIndexRouteImport.update({
+    id: '/conversations/',
+    path: '/conversations/',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppConversationsIdRoute =
+  AuthenticatedAppConversationsIdRouteImport.update({
+    id: '/conversations/$id',
+    path: '/conversations/$id',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppCustomersIndexRoute =
+  AuthenticatedAppCustomersIndexRouteImport.update({
+    id: '/customers/',
+    path: '/customers/',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppCustomersIdRoute =
+  AuthenticatedAppCustomersIdRouteImport.update({
+    id: '/customers/$id',
+    path: '/customers/$id',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppFlowsIndexRoute =
+  AuthenticatedAppFlowsIndexRouteImport.update({
+    id: '/flows/',
+    path: '/flows/',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppFlowsIdRoute = AuthenticatedAppFlowsIdRouteImport.update({
+  id: '/flows/$id',
+  path: '/flows/$id',
+  getParentRoute: () => AuthenticatedAppRoute,
+} as any)
+const AuthenticatedAppSandboxIndexRoute =
+  AuthenticatedAppSandboxIndexRouteImport.update({
+    id: '/sandbox/',
+    path: '/sandbox/',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppSandboxIdRoute =
+  AuthenticatedAppSandboxIdRouteImport.update({
+    id: '/sandbox/$id',
+    path: '/sandbox/$id',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const ApiPublicCronWorkflowTimeoutsRoute =
+  ApiPublicCronWorkflowTimeoutsRouteImport.update({
+    id: '/api/public/cron/workflow-timeouts',
+    path: '/api/public/cron/workflow-timeouts',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicMessengerWebhookRoute =
+  ApiPublicMessengerWebhookRouteImport.update({
+    id: '/api/public/messenger/webhook',
+    path: '/api/public/messenger/webhook',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicMetaDataDeletionRoute =
+  ApiPublicMetaDataDeletionRouteImport.update({
+    id: '/api/public/meta/data-deletion',
+    path: '/api/public/meta/data-deletion',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicMetaDeauthorizeRoute =
+  ApiPublicMetaDeauthorizeRouteImport.update({
+    id: '/api/public/meta/deauthorize',
+    path: '/api/public/meta/deauthorize',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicMetaDeletionStatusRoute =
+  ApiPublicMetaDeletionStatusRouteImport.update({
+    id: '/api/public/meta/deletion-status',
+    path: '/api/public/meta/deletion-status',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicPricingSyncRoute = ApiPublicPricingSyncRouteImport.update({
+  id: '/api/public/pricing/sync',
+  path: '/api/public/pricing/sync',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicWhatsappWebhookRoute =
+  ApiPublicWhatsappWebhookRouteImport.update({
+    id: '/api/public/whatsapp/webhook',
+    path: '/api/public/whatsapp/webhook',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicMetaOauthCallbackRoute =
+  ApiPublicMetaOauthCallbackRouteImport.update({
+    id: '/api/public/meta/oauth/callback',
+    path: '/api/public/meta/oauth/callback',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/auth': typeof AuthRoute
+  '/admin': typeof AuthenticatedAdminRouteWithChildren
+  '/app': typeof AuthenticatedAppRouteWithChildren
+  '/admin/accounts': typeof AuthenticatedAdminAccountsRoute
+  '/admin/cash-numbers': typeof AuthenticatedAdminCashNumbersRoute
+  '/admin/finance': typeof AuthenticatedAdminFinanceRoute
+  '/admin/meta': typeof AuthenticatedAdminMetaRoute
+  '/admin/openai': typeof AuthenticatedAdminOpenaiRoute
+  '/admin/payments': typeof AuthenticatedAdminPaymentsRoute
+  '/admin/pricing': typeof AuthenticatedAdminPricingRoute
+  '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
+  '/app/guidance': typeof AuthenticatedAppGuidanceRoute
+  '/app/health': typeof AuthenticatedAppHealthRoute
+  '/app/learning': typeof AuthenticatedAppLearningRoute
+  '/app/offers': typeof AuthenticatedAppOffersRoute
+  '/app/operations': typeof AuthenticatedAppOperationsRoute
+  '/app/policies': typeof AuthenticatedAppPoliciesRoute
+  '/app/settings': typeof AuthenticatedAppSettingsRoute
+  '/app/unanswered': typeof AuthenticatedAppUnansweredRoute
+  '/app/wallet': typeof AuthenticatedAppWalletRoute
+  '/admin/': typeof AuthenticatedAdminIndexRoute
+  '/app/': typeof AuthenticatedAppIndexRoute
+  '/app/catalog/$id': typeof AuthenticatedAppCatalogIdRoute
+  '/app/conversations/$id': typeof AuthenticatedAppConversationsIdRoute
+  '/app/customers/$id': typeof AuthenticatedAppCustomersIdRoute
+  '/app/flows/$id': typeof AuthenticatedAppFlowsIdRoute
+  '/app/sandbox/$id': typeof AuthenticatedAppSandboxIdRoute
+  '/api/public/cron/workflow-timeouts': typeof ApiPublicCronWorkflowTimeoutsRoute
+  '/api/public/messenger/webhook': typeof ApiPublicMessengerWebhookRoute
+  '/api/public/meta/data-deletion': typeof ApiPublicMetaDataDeletionRoute
+  '/api/public/meta/deauthorize': typeof ApiPublicMetaDeauthorizeRoute
+  '/api/public/meta/deletion-status': typeof ApiPublicMetaDeletionStatusRoute
+  '/api/public/pricing/sync': typeof ApiPublicPricingSyncRoute
+  '/api/public/whatsapp/webhook': typeof ApiPublicWhatsappWebhookRoute
+  '/app/catalog/': typeof AuthenticatedAppCatalogIndexRoute
+  '/app/conversations/': typeof AuthenticatedAppConversationsIndexRoute
+  '/app/customers/': typeof AuthenticatedAppCustomersIndexRoute
+  '/app/flows/': typeof AuthenticatedAppFlowsIndexRoute
+  '/app/sandbox/': typeof AuthenticatedAppSandboxIndexRoute
+  '/api/public/meta/oauth/callback': typeof ApiPublicMetaOauthCallbackRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/auth': typeof AuthRoute
+  '/admin/accounts': typeof AuthenticatedAdminAccountsRoute
+  '/admin/cash-numbers': typeof AuthenticatedAdminCashNumbersRoute
+  '/admin/finance': typeof AuthenticatedAdminFinanceRoute
+  '/admin/meta': typeof AuthenticatedAdminMetaRoute
+  '/admin/openai': typeof AuthenticatedAdminOpenaiRoute
+  '/admin/payments': typeof AuthenticatedAdminPaymentsRoute
+  '/admin/pricing': typeof AuthenticatedAdminPricingRoute
+  '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
+  '/app/guidance': typeof AuthenticatedAppGuidanceRoute
+  '/app/health': typeof AuthenticatedAppHealthRoute
+  '/app/learning': typeof AuthenticatedAppLearningRoute
+  '/app/offers': typeof AuthenticatedAppOffersRoute
+  '/app/operations': typeof AuthenticatedAppOperationsRoute
+  '/app/policies': typeof AuthenticatedAppPoliciesRoute
+  '/app/settings': typeof AuthenticatedAppSettingsRoute
+  '/app/unanswered': typeof AuthenticatedAppUnansweredRoute
+  '/app/wallet': typeof AuthenticatedAppWalletRoute
+  '/admin': typeof AuthenticatedAdminIndexRoute
+  '/app': typeof AuthenticatedAppIndexRoute
+  '/app/catalog/$id': typeof AuthenticatedAppCatalogIdRoute
+  '/app/conversations/$id': typeof AuthenticatedAppConversationsIdRoute
+  '/app/customers/$id': typeof AuthenticatedAppCustomersIdRoute
+  '/app/flows/$id': typeof AuthenticatedAppFlowsIdRoute
+  '/app/sandbox/$id': typeof AuthenticatedAppSandboxIdRoute
+  '/api/public/cron/workflow-timeouts': typeof ApiPublicCronWorkflowTimeoutsRoute
+  '/api/public/messenger/webhook': typeof ApiPublicMessengerWebhookRoute
+  '/api/public/meta/data-deletion': typeof ApiPublicMetaDataDeletionRoute
+  '/api/public/meta/deauthorize': typeof ApiPublicMetaDeauthorizeRoute
+  '/api/public/meta/deletion-status': typeof ApiPublicMetaDeletionStatusRoute
+  '/api/public/pricing/sync': typeof ApiPublicPricingSyncRoute
+  '/api/public/whatsapp/webhook': typeof ApiPublicWhatsappWebhookRoute
+  '/app/catalog': typeof AuthenticatedAppCatalogIndexRoute
+  '/app/conversations': typeof AuthenticatedAppConversationsIndexRoute
+  '/app/customers': typeof AuthenticatedAppCustomersIndexRoute
+  '/app/flows': typeof AuthenticatedAppFlowsIndexRoute
+  '/app/sandbox': typeof AuthenticatedAppSandboxIndexRoute
+  '/api/public/meta/oauth/callback': typeof ApiPublicMetaOauthCallbackRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
+  '/auth': typeof AuthRoute
+  '/_authenticated/admin': typeof AuthenticatedAdminRouteWithChildren
+  '/_authenticated/app': typeof AuthenticatedAppRouteWithChildren
+  '/_authenticated/admin/accounts': typeof AuthenticatedAdminAccountsRoute
+  '/_authenticated/admin/cash-numbers': typeof AuthenticatedAdminCashNumbersRoute
+  '/_authenticated/admin/finance': typeof AuthenticatedAdminFinanceRoute
+  '/_authenticated/admin/meta': typeof AuthenticatedAdminMetaRoute
+  '/_authenticated/admin/openai': typeof AuthenticatedAdminOpenaiRoute
+  '/_authenticated/admin/payments': typeof AuthenticatedAdminPaymentsRoute
+  '/_authenticated/admin/pricing': typeof AuthenticatedAdminPricingRoute
+  '/_authenticated/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
+  '/_authenticated/app/guidance': typeof AuthenticatedAppGuidanceRoute
+  '/_authenticated/app/health': typeof AuthenticatedAppHealthRoute
+  '/_authenticated/app/learning': typeof AuthenticatedAppLearningRoute
+  '/_authenticated/app/offers': typeof AuthenticatedAppOffersRoute
+  '/_authenticated/app/operations': typeof AuthenticatedAppOperationsRoute
+  '/_authenticated/app/policies': typeof AuthenticatedAppPoliciesRoute
+  '/_authenticated/app/settings': typeof AuthenticatedAppSettingsRoute
+  '/_authenticated/app/unanswered': typeof AuthenticatedAppUnansweredRoute
+  '/_authenticated/app/wallet': typeof AuthenticatedAppWalletRoute
+  '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
+  '/_authenticated/app/': typeof AuthenticatedAppIndexRoute
+  '/_authenticated/app/catalog/$id': typeof AuthenticatedAppCatalogIdRoute
+  '/_authenticated/app/conversations/$id': typeof AuthenticatedAppConversationsIdRoute
+  '/_authenticated/app/customers/$id': typeof AuthenticatedAppCustomersIdRoute
+  '/_authenticated/app/flows/$id': typeof AuthenticatedAppFlowsIdRoute
+  '/_authenticated/app/sandbox/$id': typeof AuthenticatedAppSandboxIdRoute
+  '/api/public/cron/workflow-timeouts': typeof ApiPublicCronWorkflowTimeoutsRoute
+  '/api/public/messenger/webhook': typeof ApiPublicMessengerWebhookRoute
+  '/api/public/meta/data-deletion': typeof ApiPublicMetaDataDeletionRoute
+  '/api/public/meta/deauthorize': typeof ApiPublicMetaDeauthorizeRoute
+  '/api/public/meta/deletion-status': typeof ApiPublicMetaDeletionStatusRoute
+  '/api/public/pricing/sync': typeof ApiPublicPricingSyncRoute
+  '/api/public/whatsapp/webhook': typeof ApiPublicWhatsappWebhookRoute
+  '/_authenticated/app/catalog/': typeof AuthenticatedAppCatalogIndexRoute
+  '/_authenticated/app/conversations/': typeof AuthenticatedAppConversationsIndexRoute
+  '/_authenticated/app/customers/': typeof AuthenticatedAppCustomersIndexRoute
+  '/_authenticated/app/flows/': typeof AuthenticatedAppFlowsIndexRoute
+  '/_authenticated/app/sandbox/': typeof AuthenticatedAppSandboxIndexRoute
+  '/api/public/meta/oauth/callback': typeof ApiPublicMetaOauthCallbackRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/auth'
+    | '/admin'
+    | '/app'
+    | '/admin/accounts'
+    | '/admin/cash-numbers'
+    | '/admin/finance'
+    | '/admin/meta'
+    | '/admin/openai'
+    | '/admin/payments'
+    | '/admin/pricing'
+    | '/admin/support-codes'
+    | '/app/guidance'
+    | '/app/health'
+    | '/app/learning'
+    | '/app/offers'
+    | '/app/operations'
+    | '/app/policies'
+    | '/app/settings'
+    | '/app/unanswered'
+    | '/app/wallet'
+    | '/admin/'
+    | '/app/'
+    | '/app/catalog/$id'
+    | '/app/conversations/$id'
+    | '/app/customers/$id'
+    | '/app/flows/$id'
+    | '/app/sandbox/$id'
+    | '/api/public/cron/workflow-timeouts'
+    | '/api/public/messenger/webhook'
+    | '/api/public/meta/data-deletion'
+    | '/api/public/meta/deauthorize'
+    | '/api/public/meta/deletion-status'
+    | '/api/public/pricing/sync'
+    | '/api/public/whatsapp/webhook'
+    | '/app/catalog/'
+    | '/app/conversations/'
+    | '/app/customers/'
+    | '/app/flows/'
+    | '/app/sandbox/'
+    | '/api/public/meta/oauth/callback'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/auth'
+    | '/admin/accounts'
+    | '/admin/cash-numbers'
+    | '/admin/finance'
+    | '/admin/meta'
+    | '/admin/openai'
+    | '/admin/payments'
+    | '/admin/pricing'
+    | '/admin/support-codes'
+    | '/app/guidance'
+    | '/app/health'
+    | '/app/learning'
+    | '/app/offers'
+    | '/app/operations'
+    | '/app/policies'
+    | '/app/settings'
+    | '/app/unanswered'
+    | '/app/wallet'
+    | '/admin'
+    | '/app'
+    | '/app/catalog/$id'
+    | '/app/conversations/$id'
+    | '/app/customers/$id'
+    | '/app/flows/$id'
+    | '/app/sandbox/$id'
+    | '/api/public/cron/workflow-timeouts'
+    | '/api/public/messenger/webhook'
+    | '/api/public/meta/data-deletion'
+    | '/api/public/meta/deauthorize'
+    | '/api/public/meta/deletion-status'
+    | '/api/public/pricing/sync'
+    | '/api/public/whatsapp/webhook'
+    | '/app/catalog'
+    | '/app/conversations'
+    | '/app/customers'
+    | '/app/flows'
+    | '/app/sandbox'
+    | '/api/public/meta/oauth/callback'
+  id:
+    | '__root__'
+    | '/'
+    | '/_authenticated'
+    | '/auth'
+    | '/_authenticated/admin'
+    | '/_authenticated/app'
+    | '/_authenticated/admin/accounts'
+    | '/_authenticated/admin/cash-numbers'
+    | '/_authenticated/admin/finance'
+    | '/_authenticated/admin/meta'
+    | '/_authenticated/admin/openai'
+    | '/_authenticated/admin/payments'
+    | '/_authenticated/admin/pricing'
+    | '/_authenticated/admin/support-codes'
+    | '/_authenticated/app/guidance'
+    | '/_authenticated/app/health'
+    | '/_authenticated/app/learning'
+    | '/_authenticated/app/offers'
+    | '/_authenticated/app/operations'
+    | '/_authenticated/app/policies'
+    | '/_authenticated/app/settings'
+    | '/_authenticated/app/unanswered'
+    | '/_authenticated/app/wallet'
+    | '/_authenticated/admin/'
+    | '/_authenticated/app/'
+    | '/_authenticated/app/catalog/$id'
+    | '/_authenticated/app/conversations/$id'
+    | '/_authenticated/app/customers/$id'
+    | '/_authenticated/app/flows/$id'
+    | '/_authenticated/app/sandbox/$id'
+    | '/api/public/cron/workflow-timeouts'
+    | '/api/public/messenger/webhook'
+    | '/api/public/meta/data-deletion'
+    | '/api/public/meta/deauthorize'
+    | '/api/public/meta/deletion-status'
+    | '/api/public/pricing/sync'
+    | '/api/public/whatsapp/webhook'
+    | '/_authenticated/app/catalog/'
+    | '/_authenticated/app/conversations/'
+    | '/_authenticated/app/customers/'
+    | '/_authenticated/app/flows/'
+    | '/_authenticated/app/sandbox/'
+    | '/api/public/meta/oauth/callback'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
+  AuthRoute: typeof AuthRoute
+  ApiPublicCronWorkflowTimeoutsRoute: typeof ApiPublicCronWorkflowTimeoutsRoute
+  ApiPublicMessengerWebhookRoute: typeof ApiPublicMessengerWebhookRoute
+  ApiPublicMetaDataDeletionRoute: typeof ApiPublicMetaDataDeletionRoute
+  ApiPublicMetaDeauthorizeRoute: typeof ApiPublicMetaDeauthorizeRoute
+  ApiPublicMetaDeletionStatusRoute: typeof ApiPublicMetaDeletionStatusRoute
+  ApiPublicPricingSyncRoute: typeof ApiPublicPricingSyncRoute
+  ApiPublicWhatsappWebhookRoute: typeof ApiPublicWhatsappWebhookRoute
+  ApiPublicMetaOauthCallbackRoute: typeof ApiPublicMetaOauthCallbackRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +574,398 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated': {
+      id: '/_authenticated'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AuthenticatedRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth': {
+      id: '/auth'
+      path: '/auth'
+      fullPath: '/auth'
+      preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/admin': {
+      id: '/_authenticated/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AuthenticatedAdminRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/app': {
+      id: '/_authenticated/app'
+      path: '/app'
+      fullPath: '/app'
+      preLoaderRoute: typeof AuthenticatedAppRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/admin/': {
+      id: '/_authenticated/admin/'
+      path: '/'
+      fullPath: '/admin/'
+      preLoaderRoute: typeof AuthenticatedAdminIndexRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/accounts': {
+      id: '/_authenticated/admin/accounts'
+      path: '/accounts'
+      fullPath: '/admin/accounts'
+      preLoaderRoute: typeof AuthenticatedAdminAccountsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/cash-numbers': {
+      id: '/_authenticated/admin/cash-numbers'
+      path: '/cash-numbers'
+      fullPath: '/admin/cash-numbers'
+      preLoaderRoute: typeof AuthenticatedAdminCashNumbersRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/finance': {
+      id: '/_authenticated/admin/finance'
+      path: '/finance'
+      fullPath: '/admin/finance'
+      preLoaderRoute: typeof AuthenticatedAdminFinanceRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/meta': {
+      id: '/_authenticated/admin/meta'
+      path: '/meta'
+      fullPath: '/admin/meta'
+      preLoaderRoute: typeof AuthenticatedAdminMetaRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/openai': {
+      id: '/_authenticated/admin/openai'
+      path: '/openai'
+      fullPath: '/admin/openai'
+      preLoaderRoute: typeof AuthenticatedAdminOpenaiRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/payments': {
+      id: '/_authenticated/admin/payments'
+      path: '/payments'
+      fullPath: '/admin/payments'
+      preLoaderRoute: typeof AuthenticatedAdminPaymentsRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/pricing': {
+      id: '/_authenticated/admin/pricing'
+      path: '/pricing'
+      fullPath: '/admin/pricing'
+      preLoaderRoute: typeof AuthenticatedAdminPricingRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/support-codes': {
+      id: '/_authenticated/admin/support-codes'
+      path: '/support-codes'
+      fullPath: '/admin/support-codes'
+      preLoaderRoute: typeof AuthenticatedAdminSupportCodesRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/app/': {
+      id: '/_authenticated/app/'
+      path: '/'
+      fullPath: '/app/'
+      preLoaderRoute: typeof AuthenticatedAppIndexRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/guidance': {
+      id: '/_authenticated/app/guidance'
+      path: '/guidance'
+      fullPath: '/app/guidance'
+      preLoaderRoute: typeof AuthenticatedAppGuidanceRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/health': {
+      id: '/_authenticated/app/health'
+      path: '/health'
+      fullPath: '/app/health'
+      preLoaderRoute: typeof AuthenticatedAppHealthRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/learning': {
+      id: '/_authenticated/app/learning'
+      path: '/learning'
+      fullPath: '/app/learning'
+      preLoaderRoute: typeof AuthenticatedAppLearningRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/offers': {
+      id: '/_authenticated/app/offers'
+      path: '/offers'
+      fullPath: '/app/offers'
+      preLoaderRoute: typeof AuthenticatedAppOffersRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/operations': {
+      id: '/_authenticated/app/operations'
+      path: '/operations'
+      fullPath: '/app/operations'
+      preLoaderRoute: typeof AuthenticatedAppOperationsRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/policies': {
+      id: '/_authenticated/app/policies'
+      path: '/policies'
+      fullPath: '/app/policies'
+      preLoaderRoute: typeof AuthenticatedAppPoliciesRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/settings': {
+      id: '/_authenticated/app/settings'
+      path: '/settings'
+      fullPath: '/app/settings'
+      preLoaderRoute: typeof AuthenticatedAppSettingsRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/unanswered': {
+      id: '/_authenticated/app/unanswered'
+      path: '/unanswered'
+      fullPath: '/app/unanswered'
+      preLoaderRoute: typeof AuthenticatedAppUnansweredRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/wallet': {
+      id: '/_authenticated/app/wallet'
+      path: '/wallet'
+      fullPath: '/app/wallet'
+      preLoaderRoute: typeof AuthenticatedAppWalletRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/catalog/': {
+      id: '/_authenticated/app/catalog/'
+      path: '/catalog'
+      fullPath: '/app/catalog/'
+      preLoaderRoute: typeof AuthenticatedAppCatalogIndexRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/catalog/$id': {
+      id: '/_authenticated/app/catalog/$id'
+      path: '/catalog/$id'
+      fullPath: '/app/catalog/$id'
+      preLoaderRoute: typeof AuthenticatedAppCatalogIdRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/conversations/': {
+      id: '/_authenticated/app/conversations/'
+      path: '/conversations'
+      fullPath: '/app/conversations/'
+      preLoaderRoute: typeof AuthenticatedAppConversationsIndexRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/conversations/$id': {
+      id: '/_authenticated/app/conversations/$id'
+      path: '/conversations/$id'
+      fullPath: '/app/conversations/$id'
+      preLoaderRoute: typeof AuthenticatedAppConversationsIdRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/customers/': {
+      id: '/_authenticated/app/customers/'
+      path: '/customers'
+      fullPath: '/app/customers/'
+      preLoaderRoute: typeof AuthenticatedAppCustomersIndexRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/customers/$id': {
+      id: '/_authenticated/app/customers/$id'
+      path: '/customers/$id'
+      fullPath: '/app/customers/$id'
+      preLoaderRoute: typeof AuthenticatedAppCustomersIdRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/flows/': {
+      id: '/_authenticated/app/flows/'
+      path: '/flows'
+      fullPath: '/app/flows/'
+      preLoaderRoute: typeof AuthenticatedAppFlowsIndexRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/flows/$id': {
+      id: '/_authenticated/app/flows/$id'
+      path: '/flows/$id'
+      fullPath: '/app/flows/$id'
+      preLoaderRoute: typeof AuthenticatedAppFlowsIdRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/sandbox/': {
+      id: '/_authenticated/app/sandbox/'
+      path: '/sandbox'
+      fullPath: '/app/sandbox/'
+      preLoaderRoute: typeof AuthenticatedAppSandboxIndexRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/sandbox/$id': {
+      id: '/_authenticated/app/sandbox/$id'
+      path: '/sandbox/$id'
+      fullPath: '/app/sandbox/$id'
+      preLoaderRoute: typeof AuthenticatedAppSandboxIdRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/api/public/cron/workflow-timeouts': {
+      id: '/api/public/cron/workflow-timeouts'
+      path: '/api/public/cron/workflow-timeouts'
+      fullPath: '/api/public/cron/workflow-timeouts'
+      preLoaderRoute: typeof ApiPublicCronWorkflowTimeoutsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/messenger/webhook': {
+      id: '/api/public/messenger/webhook'
+      path: '/api/public/messenger/webhook'
+      fullPath: '/api/public/messenger/webhook'
+      preLoaderRoute: typeof ApiPublicMessengerWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/meta/data-deletion': {
+      id: '/api/public/meta/data-deletion'
+      path: '/api/public/meta/data-deletion'
+      fullPath: '/api/public/meta/data-deletion'
+      preLoaderRoute: typeof ApiPublicMetaDataDeletionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/meta/deauthorize': {
+      id: '/api/public/meta/deauthorize'
+      path: '/api/public/meta/deauthorize'
+      fullPath: '/api/public/meta/deauthorize'
+      preLoaderRoute: typeof ApiPublicMetaDeauthorizeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/meta/deletion-status': {
+      id: '/api/public/meta/deletion-status'
+      path: '/api/public/meta/deletion-status'
+      fullPath: '/api/public/meta/deletion-status'
+      preLoaderRoute: typeof ApiPublicMetaDeletionStatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/pricing/sync': {
+      id: '/api/public/pricing/sync'
+      path: '/api/public/pricing/sync'
+      fullPath: '/api/public/pricing/sync'
+      preLoaderRoute: typeof ApiPublicPricingSyncRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/whatsapp/webhook': {
+      id: '/api/public/whatsapp/webhook'
+      path: '/api/public/whatsapp/webhook'
+      fullPath: '/api/public/whatsapp/webhook'
+      preLoaderRoute: typeof ApiPublicWhatsappWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/meta/oauth/callback': {
+      id: '/api/public/meta/oauth/callback'
+      path: '/api/public/meta/oauth/callback'
+      fullPath: '/api/public/meta/oauth/callback'
+      preLoaderRoute: typeof ApiPublicMetaOauthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
+interface AuthenticatedAdminRouteChildren {
+  AuthenticatedAdminAccountsRoute: typeof AuthenticatedAdminAccountsRoute
+  AuthenticatedAdminCashNumbersRoute: typeof AuthenticatedAdminCashNumbersRoute
+  AuthenticatedAdminFinanceRoute: typeof AuthenticatedAdminFinanceRoute
+  AuthenticatedAdminMetaRoute: typeof AuthenticatedAdminMetaRoute
+  AuthenticatedAdminOpenaiRoute: typeof AuthenticatedAdminOpenaiRoute
+  AuthenticatedAdminPaymentsRoute: typeof AuthenticatedAdminPaymentsRoute
+  AuthenticatedAdminPricingRoute: typeof AuthenticatedAdminPricingRoute
+  AuthenticatedAdminSupportCodesRoute: typeof AuthenticatedAdminSupportCodesRoute
+  AuthenticatedAdminIndexRoute: typeof AuthenticatedAdminIndexRoute
+}
+
+const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
+  AuthenticatedAdminAccountsRoute: AuthenticatedAdminAccountsRoute,
+  AuthenticatedAdminCashNumbersRoute: AuthenticatedAdminCashNumbersRoute,
+  AuthenticatedAdminFinanceRoute: AuthenticatedAdminFinanceRoute,
+  AuthenticatedAdminMetaRoute: AuthenticatedAdminMetaRoute,
+  AuthenticatedAdminOpenaiRoute: AuthenticatedAdminOpenaiRoute,
+  AuthenticatedAdminPaymentsRoute: AuthenticatedAdminPaymentsRoute,
+  AuthenticatedAdminPricingRoute: AuthenticatedAdminPricingRoute,
+  AuthenticatedAdminSupportCodesRoute: AuthenticatedAdminSupportCodesRoute,
+  AuthenticatedAdminIndexRoute: AuthenticatedAdminIndexRoute,
+}
+
+const AuthenticatedAdminRouteWithChildren =
+  AuthenticatedAdminRoute._addFileChildren(AuthenticatedAdminRouteChildren)
+
+interface AuthenticatedAppRouteChildren {
+  AuthenticatedAppGuidanceRoute: typeof AuthenticatedAppGuidanceRoute
+  AuthenticatedAppHealthRoute: typeof AuthenticatedAppHealthRoute
+  AuthenticatedAppLearningRoute: typeof AuthenticatedAppLearningRoute
+  AuthenticatedAppOffersRoute: typeof AuthenticatedAppOffersRoute
+  AuthenticatedAppOperationsRoute: typeof AuthenticatedAppOperationsRoute
+  AuthenticatedAppPoliciesRoute: typeof AuthenticatedAppPoliciesRoute
+  AuthenticatedAppSettingsRoute: typeof AuthenticatedAppSettingsRoute
+  AuthenticatedAppUnansweredRoute: typeof AuthenticatedAppUnansweredRoute
+  AuthenticatedAppWalletRoute: typeof AuthenticatedAppWalletRoute
+  AuthenticatedAppIndexRoute: typeof AuthenticatedAppIndexRoute
+  AuthenticatedAppCatalogIdRoute: typeof AuthenticatedAppCatalogIdRoute
+  AuthenticatedAppConversationsIdRoute: typeof AuthenticatedAppConversationsIdRoute
+  AuthenticatedAppCustomersIdRoute: typeof AuthenticatedAppCustomersIdRoute
+  AuthenticatedAppFlowsIdRoute: typeof AuthenticatedAppFlowsIdRoute
+  AuthenticatedAppSandboxIdRoute: typeof AuthenticatedAppSandboxIdRoute
+  AuthenticatedAppCatalogIndexRoute: typeof AuthenticatedAppCatalogIndexRoute
+  AuthenticatedAppConversationsIndexRoute: typeof AuthenticatedAppConversationsIndexRoute
+  AuthenticatedAppCustomersIndexRoute: typeof AuthenticatedAppCustomersIndexRoute
+  AuthenticatedAppFlowsIndexRoute: typeof AuthenticatedAppFlowsIndexRoute
+  AuthenticatedAppSandboxIndexRoute: typeof AuthenticatedAppSandboxIndexRoute
+}
+
+const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
+  AuthenticatedAppGuidanceRoute: AuthenticatedAppGuidanceRoute,
+  AuthenticatedAppHealthRoute: AuthenticatedAppHealthRoute,
+  AuthenticatedAppLearningRoute: AuthenticatedAppLearningRoute,
+  AuthenticatedAppOffersRoute: AuthenticatedAppOffersRoute,
+  AuthenticatedAppOperationsRoute: AuthenticatedAppOperationsRoute,
+  AuthenticatedAppPoliciesRoute: AuthenticatedAppPoliciesRoute,
+  AuthenticatedAppSettingsRoute: AuthenticatedAppSettingsRoute,
+  AuthenticatedAppUnansweredRoute: AuthenticatedAppUnansweredRoute,
+  AuthenticatedAppWalletRoute: AuthenticatedAppWalletRoute,
+  AuthenticatedAppIndexRoute: AuthenticatedAppIndexRoute,
+  AuthenticatedAppCatalogIdRoute: AuthenticatedAppCatalogIdRoute,
+  AuthenticatedAppConversationsIdRoute: AuthenticatedAppConversationsIdRoute,
+  AuthenticatedAppCustomersIdRoute: AuthenticatedAppCustomersIdRoute,
+  AuthenticatedAppFlowsIdRoute: AuthenticatedAppFlowsIdRoute,
+  AuthenticatedAppSandboxIdRoute: AuthenticatedAppSandboxIdRoute,
+  AuthenticatedAppCatalogIndexRoute: AuthenticatedAppCatalogIndexRoute,
+  AuthenticatedAppConversationsIndexRoute:
+    AuthenticatedAppConversationsIndexRoute,
+  AuthenticatedAppCustomersIndexRoute: AuthenticatedAppCustomersIndexRoute,
+  AuthenticatedAppFlowsIndexRoute: AuthenticatedAppFlowsIndexRoute,
+  AuthenticatedAppSandboxIndexRoute: AuthenticatedAppSandboxIndexRoute,
+}
+
+const AuthenticatedAppRouteWithChildren =
+  AuthenticatedAppRoute._addFileChildren(AuthenticatedAppRouteChildren)
+
+interface AuthenticatedRouteRouteChildren {
+  AuthenticatedAdminRoute: typeof AuthenticatedAdminRouteWithChildren
+  AuthenticatedAppRoute: typeof AuthenticatedAppRouteWithChildren
+}
+
+const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedAdminRoute: AuthenticatedAdminRouteWithChildren,
+  AuthenticatedAppRoute: AuthenticatedAppRouteWithChildren,
+}
+
+const AuthenticatedRouteRouteWithChildren =
+  AuthenticatedRouteRoute._addFileChildren(AuthenticatedRouteRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
+  AuthRoute: AuthRoute,
+  ApiPublicCronWorkflowTimeoutsRoute: ApiPublicCronWorkflowTimeoutsRoute,
+  ApiPublicMessengerWebhookRoute: ApiPublicMessengerWebhookRoute,
+  ApiPublicMetaDataDeletionRoute: ApiPublicMetaDataDeletionRoute,
+  ApiPublicMetaDeauthorizeRoute: ApiPublicMetaDeauthorizeRoute,
+  ApiPublicMetaDeletionStatusRoute: ApiPublicMetaDeletionStatusRoute,
+  ApiPublicPricingSyncRoute: ApiPublicPricingSyncRoute,
+  ApiPublicWhatsappWebhookRoute: ApiPublicWhatsappWebhookRoute,
+  ApiPublicMetaOauthCallbackRoute: ApiPublicMetaOauthCallbackRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -44,13 +44,20 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
-// Hosting compresses every response at the edge. Never compress a body (gzip, brotli,
-// CompressionStream) or set content-encoding here or in a server route: the body gets encoded
-// twice and renders garbled.
+/** Lets webhook handlers finish durable work after acknowledging Meta (Cloudflare ctx.waitUntil). */
+function attachWaitUntil(request: Request, ctx: unknown) {
+  const c = ctx as { waitUntil?: (p: Promise<unknown>) => void } | null;
+  const r = request as Request & { waitUntil?: (p: Promise<unknown>) => void };
+  if (!r.waitUntil && c && typeof c.waitUntil === "function") {
+    try { Object.defineProperty(r, "waitUntil", { value: c.waitUntil.bind(c), configurable: true }); } catch { /* frozen request: inline fallback */ }
+  }
+}
+
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       const handler = await getServerEntry();
+      attachWaitUntil(request, ctx);
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response);
     } catch (error) {

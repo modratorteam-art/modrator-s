@@ -1,0 +1,2 @@
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.wallets, public.wallet_transactions, public.usage_records, public.audit_logs, public.outbound_deliveries, public.channel_connections, public.channel_webhook_events, public.delivery_attempts FROM authenticated, anon;
+REVOKE ALL ON public.wallets, public.wallet_transactions, public.usage_records, public.audit_logs, public.outbound_deliveries, public.channel_connections, public.channel_webhook_events, public.delivery_attempts FROM anon;

@@ -1,0 +1,106 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { PageHeader, LoadingState, ErrorState } from "@/components/app/states";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { useScope } from "@/lib/scope";
+import { policiesQuery, useSavePolicy, shippingRatesQuery, useSaveShippingRate, useDeleteShippingRate, type Policy, type ShippingRate } from "@/lib/policies";
+import { Input } from "@/components/ui/input";
+import { policiesFor, type PolicyDef } from "@/core/policies";
+
+const TITLE = "السياسات — Modrator";
+const DESC = "سياسات الحساب التي يعتمد عليها الرد الآلي حسب نوع النشاط";
+
+export const Route = createFileRoute("/_authenticated/app/policies")({
+  head: () => ({ meta: [
+    { title: TITLE }, { name: "description", content: DESC },
+    { property: "og:title", content: TITLE }, { property: "og:description", content: DESC },
+    { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary_large_image" },
+  ] }),
+  component: PoliciesPage,
+});
+
+function PoliciesPage() {
+  const s = useScope();
+  const q = useQuery(policiesQuery(s));
+  return (
+    <div className="space-y-4">
+      <PageHeader title="السياسات" subtitle="تظهر هنا السياسات الخاصة بنوع حسابك فقط، ويستخدمها الرد الآلي عند سؤال العميل عنها." />
+      {q.isLoading ? <LoadingState /> : q.error ? <ErrorState error={q.error} /> :
+        policiesFor(s.system).map((d) => <PolicyEditor key={d.key} def={d} row={q.data?.find((p) => p.policy_key === d.key)} />)}
+      {s.system === "ecommerce" && <ShippingRates />}
+    </div>
+  );
+}
+
+function PolicyEditor({ def, row }: { def: PolicyDef; row: Policy | undefined }) {
+  const s = useScope();
+  const save = useSavePolicy(s);
+  const [content, setContent] = useState(row?.content ?? "");
+  const [active, setActive] = useState(row?.active ?? true);
+  useEffect(() => { setContent(row?.content ?? ""); setActive(row?.active ?? true); }, [row?.id, row?.updated_at]);
+  return (
+    <Card className="space-y-3 p-4">
+      <div className="flex items-center justify-between gap-2">
+        <div><h2 className="font-semibold">{def.title}</h2><p className="text-xs text-muted-foreground">{def.hint}</p></div>
+        <div className="flex items-center gap-2"><Label htmlFor={`a-${def.key}`}>مفعّلة</Label><Switch id={`a-${def.key}`} checked={active} onCheckedChange={setActive} /></div>
+      </div>
+      <Textarea aria-label={def.title} rows={8} value={content} onChange={(e) => setContent(e.target.value)} placeholder="اكتب نص السياسة كما تريد أن يعرفه العميل" />
+      <Button disabled={save.isPending} onClick={() => save.mutate({ policy_key: def.key, title: def.title, content, active }, { onSuccess: () => toast.success("تم حفظ السياسة"), onError: (e) => toast.error(e.message) })}>حفظ</Button>
+    </Card>
+  );
+}
+
+function ShippingRates() {
+  const s = useScope();
+  const q = useQuery(shippingRatesQuery(s));
+  const save = useSaveShippingRate(s);
+  const [region, setRegion] = useState(""); const [price, setPrice] = useState("");
+  const n = Number(price);
+  return (
+    <Card className="space-y-3 p-4">
+      <div><h2 className="font-semibold">أسعار الشحن</h2><p className="text-xs text-muted-foreground">أضف كل منطقة وسعر الشحن لها، ويستخدمها الرد الآلي عند السؤال عن الشحن.</p></div>
+      {q.isLoading ? <LoadingState /> : q.error ? <ErrorState error={q.error} /> : !q.data?.length ? <p className="text-sm text-muted-foreground">لا توجد مناطق بعد.</p> :
+        q.data.map((r) => <RateRow key={r.id} r={r} />)}
+      <form className="grid grid-cols-[1fr_7rem_auto] gap-2" onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate({ region: region.trim(), price: n }, { onSuccess: () => { setRegion(""); setPrice(""); toast.success("تمت إضافة المنطقة"); }, onError: (er) => toast.error(er.message) });
+      }}>
+        <Input aria-label="المنطقة" placeholder="المنطقة (مثال: القاهرة)" value={region} onChange={(e) => setRegion(e.target.value)} />
+        <Input aria-label="سعر الشحن" placeholder="السعر" dir="ltr" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
+        <Button type="submit" disabled={save.isPending || region.trim().length < 2 || price.trim() === "" || Number.isNaN(n) || n < 0}>إضافة</Button>
+      </form>
+    </Card>
+  );
+}
+
+function RateRow({ r }: { r: ShippingRate }) {
+  const s = useScope();
+  const save = useSaveShippingRate(s); const del = useDeleteShippingRate(s);
+  const [edit, setEdit] = useState<{ region: string; price: string } | null>(null);
+  if (edit) {
+    const n = Number(edit.price);
+    return (
+      <form className="grid grid-cols-[1fr_7rem_auto_auto] gap-2" onSubmit={(e) => { e.preventDefault(); save.mutate({ id: r.id, region: edit.region.trim(), price: n }, { onSuccess: () => { setEdit(null); toast.success("تم الحفظ"); }, onError: (er) => toast.error(er.message) }); }}>
+        <Input aria-label="المنطقة" value={edit.region} onChange={(e) => setEdit({ ...edit, region: e.target.value })} />
+        <Input aria-label="سعر الشحن" dir="ltr" inputMode="decimal" value={edit.price} onChange={(e) => setEdit({ ...edit, price: e.target.value })} />
+        <Button size="sm" type="submit" disabled={save.isPending || edit.region.trim().length < 2 || edit.price.trim() === "" || Number.isNaN(n) || n < 0}>حفظ</Button>
+        <Button size="sm" type="button" variant="ghost" onClick={() => setEdit(null)}>إلغاء</Button>
+      </form>
+    );
+  }
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm">
+      <span><strong>{r.region}</strong> · {r.price} جنيه</span>
+      <span className="flex">
+        <Button size="sm" variant="ghost" onClick={() => setEdit({ region: r.region, price: String(r.price) })}>تعديل</Button>
+        <Button size="sm" variant="ghost" disabled={del.isPending} onClick={() => del.mutate(r.id, { onSuccess: () => toast.success("تم الحذف"), onError: (er) => toast.error(er.message) })}>حذف</Button>
+      </span>
+    </div>
+  );
+}

@@ -1,0 +1,1 @@
+CREATE POLICY "No browser access to OpenAI credentials" ON public.openai_credentials AS RESTRICTIVE FOR ALL TO anon, authenticated USING (false) WITH CHECK (false);

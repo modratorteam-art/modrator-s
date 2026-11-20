@@ -1,0 +1,1 @@
+ALTER TABLE public.item_variants ADD COLUMN IF NOT EXISTS attributes jsonb NOT NULL DEFAULT '{}'::jsonb;
