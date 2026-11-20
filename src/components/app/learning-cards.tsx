@@ -2,6 +2,7 @@
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { useScope } from "@/lib/scope";
 import { learningQuery, knowledgeConflictsQuery, useResolveKnowledgeConflict, useApproveCandidate, useRejectCandidate, itemVariantsQuery, closeCandidate, matchField, type Candidate } from "@/lib/learning";
@@ -22,7 +23,7 @@ import { Textarea } from "@/components/ui/textarea";
 
 const sel = "h-9 rounded-md border bg-background px-2 text-sm";
 
-export function CandidateCard({ c, onGuidance }: { c: Candidate; onGuidance: () => void }) {
+export function CandidateCard({ c, onGuidance, collapsible = false }: { c: Candidate; onGuidance: () => void; collapsible?: boolean }) {
   const s = useScope();
   const approve = useApproveCandidate(s);
   const reject = useRejectCandidate(s);
@@ -42,6 +43,7 @@ export function CandidateCard({ c, onGuidance }: { c: Candidate; onGuidance: () 
   const cf = useCustomFields("guidance", null);
   const guidanceList = useQuery(guidanceQuery(s));
   const variants = useQuery(itemVariantsQuery(s, section === "variant" ? itemId : null));
+  const [expanded, setExpanded] = useState(!collapsible);
   const canEdit = s.role === "owner" || s.role === "admin";
   // Attribute questions on a product target the matching form field; missing field → owner is told to add it.
   const field = section === "product" ? matchField(fields.data ?? [], c.attribute) : null;
@@ -71,7 +73,25 @@ export function CandidateCard({ c, onGuidance }: { c: Candidate; onGuidance: () 
     : <Link to="/app/conversations/$id" params={{ id: c.conversationId }}>فتح المحادثة</Link>;
 
   return (
-    <Card className="space-y-3 p-4 shadow-sm">
+    <Card className={collapsible ? "overflow-hidden p-0 shadow-sm" : "space-y-3 p-4 shadow-sm"}>
+      {collapsible && (
+        <Button
+          type="button"
+          variant="ghost"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+          className="h-auto w-full justify-between whitespace-normal rounded-none px-4 py-4 text-start transition-colors hover:bg-muted/50"
+        >
+          <span className="min-w-0 space-y-2">
+            <span className="block text-xs text-muted-foreground">احتياج العميل</span>
+            <span className="block font-medium">{c.question}</span>
+            <span className="block text-xs text-muted-foreground">سؤاله كما كتبه</span>
+            <span className="block text-sm">{c.rawMessage}</span>
+          </span>
+          <ChevronDown className={`mt-1 size-4 shrink-0 text-muted-foreground transition-transform ${expanded ? "rotate-180" : ""}`} />
+        </Button>
+      )}
+      {(!collapsible || expanded) && <div className={collapsible ? "space-y-3 border-t p-4" : "space-y-3"}>
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline">{LEARN_KIND_LABELS[c.kind]}</Badge>
         {itemId && itemName && <Badge variant="secondary">{itemName}</Badge>}
@@ -129,6 +149,7 @@ export function CandidateCard({ c, onGuidance }: { c: Candidate; onGuidance: () 
         <Button size="sm" variant="ghost" disabled={reject.isPending} onClick={() => reject.mutate(c.id, { onSuccess: () => toast.success("تم الإلغاء — لم تتغير البيانات الرسمية"), onError: (e) => toast.error(e.message) })}>إلغاء</Button>
         <Button size="sm" variant="ghost" asChild>{openLink}</Button>
       </div>
+      </div>}
     </Card>
   );
 }
@@ -188,7 +209,7 @@ export function NeedsHumanCards() {
     <div dir="rtl" className="space-y-3">
       <ConflictCards />
       {!list.length && !(conflicts.data ?? []).length && <EmptyState title="لا توجد بطاقات تحتاج تدخلًا" hint="كل الأسئلة تم الرد عليها." />}
-      {list.map((c) => <CandidateCard key={c.id} c={c} onGuidance={() => setGuidanceFor(c)} />)}
+      {list.map((c) => <CandidateCard key={c.id} c={c} onGuidance={() => setGuidanceFor(c)} collapsible />)}
       {guidanceFor && <CandidateGuidanceEditor c={guidanceFor} onClose={() => setGuidanceFor(null)} />}
     </div>
   );
