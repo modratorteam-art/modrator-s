@@ -12,6 +12,8 @@ import { Input } from "@/components/ui/input";
 import { LoadingState, ErrorState, EmptyState, PageHeader } from "@/components/app/states";
 import { FieldsTemplateButton } from "@/components/app/dynamic-fields";
 import { ItemFormDialog } from "@/components/app/item-form";
+import { CatalogImage } from "@/components/app/catalog-image";
+import { itemImages } from "@/core/catalog-image";
 
 export const Route = createFileRoute("/_authenticated/app/catalog/")({
   head: () => ({
@@ -61,9 +63,7 @@ function Catalog() {
         <div className="space-y-2">
           {list.map((i) => (
             <Card key={i.id} className="flex items-center gap-3 p-3 shadow-sm">
-              {isShop && (i.image_url
-                ? <img src={i.image_url} alt={i.name} className="h-14 w-14 shrink-0 rounded-lg object-cover" />
-                : <div className="h-14 w-14 shrink-0 rounded-lg bg-muted" />)}
+              {isShop && <CatalogImage value={itemImages(i)[0]} alt={i.name} className="h-14 w-14 shrink-0" />}
               <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold">{i.name}</p>
                 <p className="truncate text-sm text-muted-foreground">

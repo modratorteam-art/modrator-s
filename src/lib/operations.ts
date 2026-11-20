@@ -1,8 +1,9 @@
-// Orders/bookings (read-only), flows, system settings, dashboard counts, workspace members.
+// Orders/bookings (manual edit/delete for owner/admin), flows, system settings, dashboard counts, workspace members.
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { scopeKey, type Scope } from "./scope";
+import { manualStatusPatch } from "./manual-edit";
 
 type T = Database["public"]["Tables"];
 export type Flow = T["flows"]["Row"];
@@ -43,6 +44,52 @@ export const bookingsQuery = (s: Scope) =>
       ),
   });
 
+type OrderStatus = Database["public"]["Enums"]["order_status"];
+type BookingStatus = Database["public"]["Enums"]["booking_status"];
+
+function invalidateOps(qc: ReturnType<typeof useQueryClient>, s: Scope) {
+  qc.invalidateQueries({ queryKey: ["orders", ...scopeKey(s)] });
+  qc.invalidateQueries({ queryKey: ["bookings", ...scopeKey(s)] });
+  qc.invalidateQueries({ queryKey: ["customers", ...scopeKey(s)] });
+  qc.invalidateQueries({ queryKey: ["dashboard", ...scopeKey(s)] });
+}
+
+export function useUpdateOrder(s: Scope) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (v: { id: string; prevStatus: OrderStatus; status: OrderStatus; reference: string | null; total: number | null }) => {
+      const rows = must(await supabase.from("orders").update({ ...manualStatusPatch(v.prevStatus, v.status), reference: v.reference, total: v.total })
+        .eq("id", v.id).eq("workspace_id", s.workspaceId).select("id"));
+      if (!rows?.length) throw new Error("لا تملك صلاحية التعديل");
+    },
+    onSuccess: () => invalidateOps(qc, s),
+  });
+}
+
+export function useUpdateBooking(s: Scope) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (v: { id: string; prevStatus: BookingStatus; status: BookingStatus; scheduled_at: string | null; notes: string | null }) => {
+      const rows = must(await supabase.from("bookings").update({ ...manualStatusPatch(v.prevStatus, v.status), scheduled_at: v.scheduled_at, notes: v.notes })
+        .eq("id", v.id).eq("workspace_id", s.workspaceId).select("id"));
+      if (!rows?.length) throw new Error("لا تملك صلاحية التعديل");
+    },
+    onSuccess: () => invalidateOps(qc, s),
+  });
+}
+
+export function useDeleteOperation(s: Scope) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const table = s.system === "ecommerce" ? "orders" : "bookings";
+      const rows = must(await supabase.from(table).delete().eq("id", id).eq("workspace_id", s.workspaceId).select("id"));
+      if (!rows?.length) throw new Error("لا تملك صلاحية الحذف");
+    },
+    onSuccess: () => invalidateOps(qc, s),
+  });
+}
+
 export const flowsQuery = (s: Scope) =>
   queryOptions({
     queryKey: ["flows", ...scopeKey(s)],
@@ -71,7 +118,7 @@ export const settingsQuery = (s: Scope) =>
 export function useSaveSettings(s: Scope) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: Pick<SystemSettings, "ai_tone" | "ai_language" | "ai_instructions" | "auto_reply_enabled" | "handoff_rules">) =>
+    mutationFn: async (v: Partial<Pick<SystemSettings, "ai_tone" | "ai_language" | "ai_instructions" | "auto_reply_enabled" | "handoff_rules" | "default_shipping_fee">>) =>
       void must(
         await supabase.from("system_settings").upsert({ ...v, workspace_id: s.workspaceId, system: s.system }, { onConflict: "workspace_id,system" }),
       ),
@@ -96,7 +143,7 @@ export function useSaveDisplayName(userId: string) {
 
 async function count(table: "conversations" | "orders" | "bookings" | "customers" | "catalog_items", s: Scope, f?: (q: any) => any) {
   let q = supabase.from(table).select("id", { count: "exact", head: true }).eq("workspace_id", s.workspaceId).eq("system", s.system);
-  if (table === "conversations" || table === "customers") q = (q as any).eq("is_test", false); // test data never counts
+  if (table === "conversations" || table === "customers" || table === "orders") q = (q as any).eq("is_test", false); // test data never counts
   if (f) q = f(q);
   const { count: c, error } = await q;
   if (error) throw new Error(error.message);

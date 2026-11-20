@@ -707,6 +707,7 @@ export type Database = {
           description: string | null
           id: string
           image_url: string | null
+          image_urls: string[]
           name: string
           price: number | null
           status: Database["public"]["Enums"]["item_status"]
@@ -724,6 +725,7 @@ export type Database = {
           description?: string | null
           id?: string
           image_url?: string | null
+          image_urls?: string[]
           name: string
           price?: number | null
           status?: Database["public"]["Enums"]["item_status"]
@@ -741,6 +743,7 @@ export type Database = {
           description?: string | null
           id?: string
           image_url?: string | null
+          image_urls?: string[]
           name?: string
           price?: number | null
           status?: Database["public"]["Enums"]["item_status"]
@@ -1033,6 +1036,8 @@ export type Database = {
           is_test: boolean
           item_id: string | null
           last_message_at: string | null
+          order_draft: Json
+          order_id: string | null
           status: Database["public"]["Enums"]["conversation_status"]
           subject: string | null
           system: Database["public"]["Enums"]["business_system"]
@@ -1049,6 +1054,8 @@ export type Database = {
           is_test?: boolean
           item_id?: string | null
           last_message_at?: string | null
+          order_draft?: Json
+          order_id?: string | null
           status?: Database["public"]["Enums"]["conversation_status"]
           subject?: string | null
           system: Database["public"]["Enums"]["business_system"]
@@ -1065,6 +1072,8 @@ export type Database = {
           is_test?: boolean
           item_id?: string | null
           last_message_at?: string | null
+          order_draft?: Json
+          order_id?: string | null
           status?: Database["public"]["Enums"]["conversation_status"]
           subject?: string | null
           system?: Database["public"]["Enums"]["business_system"]
@@ -1085,6 +1094,13 @@ export type Database = {
             columns: ["item_id"]
             isOneToOne: false
             referencedRelation: "catalog_items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "conversations_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
             referencedColumns: ["id"]
           },
           {
@@ -1143,8 +1159,10 @@ export type Database = {
       }
       customers: {
         Row: {
+          address: string | null
           created_at: string
           email: string | null
+          governorate: string | null
           id: string
           is_test: boolean
           name: string
@@ -1156,8 +1174,10 @@ export type Database = {
           workspace_id: string
         }
         Insert: {
+          address?: string | null
           created_at?: string
           email?: string | null
+          governorate?: string | null
           id?: string
           is_test?: boolean
           name: string
@@ -1169,8 +1189,10 @@ export type Database = {
           workspace_id: string
         }
         Update: {
+          address?: string | null
           created_at?: string
           email?: string | null
+          governorate?: string | null
           id?: string
           is_test?: boolean
           name?: string
@@ -2586,6 +2608,7 @@ export type Database = {
           order_id: string
           quantity: number
           system: Database["public"]["Enums"]["business_system"]
+          total_price: number | null
           unit_price: number | null
           workspace_id: string
         }
@@ -2597,6 +2620,7 @@ export type Database = {
           order_id: string
           quantity?: number
           system?: Database["public"]["Enums"]["business_system"]
+          total_price?: number | null
           unit_price?: number | null
           workspace_id: string
         }
@@ -2608,6 +2632,7 @@ export type Database = {
           order_id?: string
           quantity?: number
           system?: Database["public"]["Enums"]["business_system"]
+          total_price?: number | null
           unit_price?: number | null
           workspace_id?: string
         }
@@ -2642,10 +2667,18 @@ export type Database = {
           currency: string
           customer_id: string | null
           id: string
+          is_test: boolean
+          notes: string | null
+          phone: string | null
+          recipient_name: string | null
           reference: string | null
+          shipping_address: string | null
+          shipping_amount: number | null
+          shipping_city: string | null
           status: Database["public"]["Enums"]["order_status"]
           status_source: string | null
           status_updated_at: string | null
+          subtotal: number | null
           system: Database["public"]["Enums"]["business_system"]
           total: number | null
           updated_at: string
@@ -2657,10 +2690,18 @@ export type Database = {
           currency?: string
           customer_id?: string | null
           id?: string
+          is_test?: boolean
+          notes?: string | null
+          phone?: string | null
+          recipient_name?: string | null
           reference?: string | null
+          shipping_address?: string | null
+          shipping_amount?: number | null
+          shipping_city?: string | null
           status?: Database["public"]["Enums"]["order_status"]
           status_source?: string | null
           status_updated_at?: string | null
+          subtotal?: number | null
           system?: Database["public"]["Enums"]["business_system"]
           total?: number | null
           updated_at?: string
@@ -2672,10 +2713,18 @@ export type Database = {
           currency?: string
           customer_id?: string | null
           id?: string
+          is_test?: boolean
+          notes?: string | null
+          phone?: string | null
+          recipient_name?: string | null
           reference?: string | null
+          shipping_address?: string | null
+          shipping_amount?: number | null
+          shipping_city?: string | null
           status?: Database["public"]["Enums"]["order_status"]
           status_source?: string | null
           status_updated_at?: string | null
+          subtotal?: number | null
           system?: Database["public"]["Enums"]["business_system"]
           total?: number | null
           updated_at?: string
@@ -3150,6 +3199,7 @@ export type Database = {
           ai_tone: string
           auto_reply_enabled: boolean
           created_at: string
+          default_shipping_fee: number | null
           followup_settings: Json
           handoff_rules: string | null
           id: string
@@ -3164,6 +3214,7 @@ export type Database = {
           ai_tone?: string
           auto_reply_enabled?: boolean
           created_at?: string
+          default_shipping_fee?: number | null
           followup_settings?: Json
           handoff_rules?: string | null
           id?: string
@@ -3178,6 +3229,7 @@ export type Database = {
           ai_tone?: string
           auto_reply_enabled?: boolean
           created_at?: string
+          default_shipping_fee?: number | null
           followup_settings?: Json
           handoff_rules?: string | null
           id?: string
@@ -4133,6 +4185,22 @@ export type Database = {
           _ttl_seconds?: number
         }
         Returns: boolean
+      }
+      resolve_reply_conflict: {
+        Args: {
+          _body: string
+          _choice: string
+          _expected_a?: string
+          _expected_b?: string
+          _item?: string
+          _note?: string
+          _source_a: string
+          _source_b: string
+          _system: Database["public"]["Enums"]["business_system"]
+          _title: string
+          _workspace: string
+        }
+        Returns: string
       }
       revoke_workspace_support: {
         Args: { _reason: string; _ws: string }

@@ -70,6 +70,18 @@ export function useSaveCustomer(s: Scope) {
   });
 }
 
+/** Permanent delete (owner/admin): channels go with it; conversations stay, unlinked. */
+export function useDeleteCustomer(s: Scope) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const rows = must(await supabase.from("customers").delete().eq("id", id).eq("workspace_id", s.workspaceId).select("id"));
+      if (!rows?.length) throw new Error("لا تملك صلاحية الحذف");
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["customers", ...scopeKey(s)] }); qc.invalidateQueries({ queryKey: ["dashboard", ...scopeKey(s)] }); },
+  });
+}
+
 export function useAddChannel(s: Scope, customerId: string) {
   const qc = useQueryClient();
   return useMutation({

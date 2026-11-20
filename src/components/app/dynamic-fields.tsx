@@ -94,10 +94,10 @@ export function useCustomFields(scope: FieldScope, recordId?: string | null) {
     setDraft({});
   };
   const reset = () => setDraft({});
-  const inputs = (
+  const inputs = !fields.length && scope === "guidance" ? null : (
     <div className="space-y-2">
       {fields.map((f) => <CustomInput key={f.id} f={f} value={values[f.id] ?? ""} onChange={(x) => setDraft((d) => ({ ...d, [f.id]: x }))} />)}
-      <ScopedFieldsManager scope={scope} />
+      {scope !== "guidance" && <ScopedFieldsManager scope={scope} />}
     </div>
   );
   return { inputs, persist, reset, busy: save.isPending };

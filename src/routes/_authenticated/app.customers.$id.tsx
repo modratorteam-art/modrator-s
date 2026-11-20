@@ -1,10 +1,10 @@
 import { useCustomFields } from "@/components/app/dynamic-fields";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useScope } from "@/lib/scope";
-import { customerQuery, useAddChannel, useDeleteChannel, useSaveCustomer, type ChannelKind } from "@/lib/crm";
+import { customerQuery, useAddChannel, useDeleteChannel, useDeleteCustomer, useSaveCustomer, type ChannelKind } from "@/lib/crm";
 import { SYSTEMS } from "@/lib/systems";
 import { BOOKING_STATUS, CHANNEL, CONV_STATUS, ORDER_STATUS, fmtDate, fmtMoney } from "@/lib/format";
 import { Card } from "@/components/ui/card";
@@ -39,6 +39,9 @@ function CustomerPage() {
   const save = useSaveCustomer(s);
   const addCh = useAddChannel(s, id);
   const delCh = useDeleteChannel(s, id);
+  const delCustomer = useDeleteCustomer(s);
+  const navigate = useNavigate();
+  const canDelete = s.role === "owner" || s.role === "admin";
   const [v, setV] = useState({ name: "", phone: "", email: "", notes: "" });
   const [ch, setCh] = useState<{ channel: ChannelKind; handle: string }>({ channel: "whatsapp", handle: "" });
   const c = data?.customer;
@@ -82,6 +85,10 @@ function CustomerPage() {
               onConfirm={() => save.mutate({ id, input: { status: c.status === "archived" ? "active" : "archived" } },
                 { onSuccess: () => { toast.success("تم تحديث الحالة"); refetch(); }, onError: err })}
             />
+            {canDelete && <Confirm destructive confirmLabel="حذف نهائي"
+              trigger={<Button type="button" size="sm" variant="destructive" disabled={delCustomer.isPending}>حذف العميل</Button>}
+              title="حذف العميل نهائيًا؟" description="سيُحذف العميل وكل قنوات تواصله من قاعدة البيانات. تبقى محادثاته وطلباته لكن دون ربطها به. لا يمكن التراجع عن هذا."
+              onConfirm={() => delCustomer.mutate(id, { onSuccess: () => { toast.success("تم حذف العميل نهائيًا"); navigate({ to: "/app/customers" }); }, onError: (e) => toast.error(`فشل الحذف: ${e.message}`) })} />}
           </div>
         </form>
       </Card>
@@ -92,7 +99,7 @@ function CustomerPage() {
         {(data.channels ?? []).map((x) => (
           <div key={x.id} className="flex items-center justify-between text-sm">
             <span>{CHANNEL[x.channel]} · <span dir="ltr">{x.handle}</span></span>
-            <Confirm trigger={<Button size="sm" variant="ghost">حذف</Button>} title="حذف القناة؟"
+            <Confirm destructive confirmLabel="حذف" trigger={<Button size="sm" variant="ghost">حذف</Button>} title="حذف القناة؟"
               onConfirm={() => delCh.mutate(x.id, { onSuccess: () => toast.success("تم الحذف"), onError: err })} />
           </div>
         ))}

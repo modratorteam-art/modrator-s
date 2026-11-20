@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import type { Source } from "@/core/response";
 import type { GuidanceCard } from "@/core/guidance";
+import { describeItemImages, itemImages } from "@/core/catalog-image";
 import { CUSTOM_PREFIX, type CustomField, type DataPlan, type RetrievedData } from "@/core/registry";
 
 type DB = SupabaseClient<Database>;
@@ -101,7 +102,7 @@ export async function retrieve(db: DB, conv: Conv, plan: DataPlan, x: { cards: C
           const all: Record<string, unknown> = {
             name: item.name, summary: item.summary, description: item.description, selling_price: money(item.price, item.currency), specs: attrsList(item.attributes),
             options: (v?.data ?? []).map((q) => `${q.name}${q.price != null ? `: ${q.price} ${item.currency}` : ""}`),
-            availability: "نشط ومتاح للبيع", images: item.image_url, updated_at: item.updated_at,
+            availability: "نشط ومتاح للبيع", images: describeItemImages(itemImages(item)), updated_at: item.updated_at,
             item_notes: (k?.data ?? []).filter((q) => q.body?.trim()).map((q) => `${q.title}: ${q.body}`), ...(cv[item.id] ?? {}),
           };
           const content = pick(all, r.field_ids);
@@ -123,7 +124,7 @@ export async function retrieve(db: DB, conv: Conv, plan: DataPlan, x: { cards: C
           const records = live.map((v) => {
             const cur = v.catalog_items?.currency ?? "EGP";
             return pick({ variant_name: v.name, option_type: v.option_type, price: money(v.price, cur), stock: v.stock,
-              availability: v.stock === 0 ? "نفد المخزون" : "متاح", specs: attrsList(v.attributes), notes: v.notes, image: v.image_url, ...(cv[v.id] ?? {}) }, r.field_ids);
+              availability: v.stock === 0 ? "نفد المخزون" : "متاح", specs: attrsList(v.attributes), notes: v.notes, image: v.image_url ? (/^https?:\/\//i.test(v.image_url) ? v.image_url : "صورة مرفوعة") : null, ...(cv[v.id] ?? {}) }, r.field_ids);
           });
           live.forEach((v, i) => res.sources.push({ id: `variant:${v.id}`, kind: "variant", title: `${v.catalog_items?.name ?? ""} — ${v.name}`, body: `${v.catalog_items?.name ?? ""} — ${v.name}\n${lines(records[i]!)}` }));
           push({ status: "success", content: records.length === 1 ? records[0]! : { records }, updated_at: live[0].updated_at });

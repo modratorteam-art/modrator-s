@@ -29,6 +29,18 @@ export function useSavePolicy(s: Scope) {
   });
 }
 
+/** Removes the policy text entirely (the AI stops using it). */
+export function useDeletePolicy(s: Scope) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const r = await supabase.from("account_policies").delete().eq("id", id).eq("workspace_id", s.workspaceId).select("id");
+      fail(r.error); if (!r.data?.length) throw new Error("لا تملك صلاحية الحذف");
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["account-policies", ...scopeKey(s)] }),
+  });
+}
+
 export const recommendationsQuery = (s: Scope) => queryOptions({
   queryKey: ["recommendations", ...scopeKey(s)],
   queryFn: async () => {

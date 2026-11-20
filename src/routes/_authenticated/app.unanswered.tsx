@@ -49,9 +49,7 @@ function Unanswered() {
             const body = d.messages?.body?.trim();
             const question = body || "رسالة بدون نص (صورة أو مرفق أو رسالة فارغة)";
             const isTest = !!d.conversations?.is_test;
-            const open = isTest
-              ? <Link to="/app/sandbox/$id" params={{ id: d.conversation_id }}>فتح المحادثة</Link>
-              : <Link to="/app/conversations/$id" params={{ id: d.conversation_id }}>فتح المحادثة</Link>;
+            const open = <Link to="/app/conversations/$id" params={{ id: d.conversation_id }}>فتح المحادثة</Link>;
             return (
               <Card key={d.id} className="space-y-2 p-4 shadow-sm">
                 <p className="font-semibold">{customer}{isTest && <span className="ms-2 text-xs text-muted-foreground">(تجربة)</span>}</p>

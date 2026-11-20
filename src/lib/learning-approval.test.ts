@@ -11,6 +11,7 @@ function world(fields: FieldRef[], verdict: unknown) {
     async existing(t: Target) { return t.kind === "field_value" ? s.values.get(`${t.ownerId}:${t.fieldId}`) ?? null : null; },
     async save(t: Target, v) { if (t.kind === "field_value") s.values.set(`${t.ownerId}:${t.fieldId}`, v); },
     async deliver(id, body) { s.draft = { body, status: "approved", mode: "human" }; s.delivered.push(id); return { status: "sent" }; },
+    async phrase(a) { return `رد بشري: ${a.instruction}`; },
     async resume() { s.conv = { status: "open", auto_reply_paused: false }; },
   };
   return { s, ports };
@@ -18,12 +19,19 @@ function world(fields: FieldRef[], verdict: unknown) {
 const input = { draftId: "d1", section: "product" as const, title: "", body: "30 × 40 سم", itemId: "i1", conditions: "للمنتج الحالي فقط" };
 
 describe("learning approval pipeline", () => {
+  it("never sends the owner's text raw when AI phrasing fails", async () => {
+    const { s, ports } = world([{ id: "f1", label: "الحجم", scope: "item", active: true, data_type: "text" }], null);
+    ports.phrase = async () => null;
+    const r = await runApproval(ports, input);
+    expect(s.delivered).toEqual([]);
+    expect(r.status === "done" && r.delivered).toBe(false);
+  });
   it("existing field: saves value, delivers reply, resumes auto replies", async () => {
     const { s, ports } = world([{ id: "f1", label: "الحجم", scope: "item", active: true, data_type: "text" }], null);
     const r = await runApproval(ports, input);
     expect(r.status).toBe("done");
     expect(s.values.get("i1:f1")).toBe("30 × 40 سم");
-    expect(s.delivered).toEqual(["d1"]); expect(s.draft.body).toBe("30 × 40 سم");
+    expect(s.delivered).toEqual(["d1"]); expect(s.draft.body).toBe("رد بشري: 30 × 40 سم");
     expect(s.conv).toEqual({ status: "open", auto_reply_paused: false });
   });
   it("missing field: AI detects attribute, creates field, links value, delivers, reopens", async () => {
@@ -51,6 +59,75 @@ import { guidanceCardFor } from "@/core/learning/approval";
 describe("approval also creates a guidance card", () => {
   it("builds the card from the approval form", () => {
     const g = guidanceCardFor({ draftId: "d", section: "general", title: "سياسة الاسترجاع", body: "خلال 14 يوم", conditions: "غير مستعمل", resolution: "الجديد يلغي القديم", dontText: "لا تعد باسترداد نقدي", itemIds: ["a"], itemId: "b" }, "q");
-    expect(g).toEqual({ title: "سياسة الاسترجاع", description: "خلال 14 يوم\nضوابط التفعيل: غير مستعمل", item_ids: ["a", "b"], dont_text: "لا تعد باسترداد نقدي", resolve_text: "الجديد يلغي القديم" });
+    expect(g).toEqual({ title: "سياسة الاسترجاع", description: "خلال 14 يوم\nضوابط التفعيل: غير مستعمل", item_ids: ["a", "b"], dont_text: "لا تعد باسترداد نقدي", resolve_text: "الجديد يلغي القديم", do_media: [] });
+  });
+});
+
+import { runReuse, type CardContent, type CardEdits } from "@/core/learning/approval";
+describe("picking an existing card title: approve as-is or edited, same card updated, never copied", () => {
+  const card: CardContent = { id: "g1", description: "رحّب بالعميل بنفس التحية", resolve_text: null, dont_text: "لا تطل", item_ids: [], do_media: [], dont_media: [] };
+  function reuseWorld() {
+    const { s, ports } = world([], null);
+    const updates: { id: string; patch: CardEdits }[] = [];
+    let created = 0;
+    let stored = { ...card };
+    ports.loadCard = async (id) => (id === stored.id ? stored : null);
+    ports.updateCard = async (id, patch) => { updates.push({ id, patch }); stored = { ...stored, ...patch, do_media: patch.do_media ?? stored.do_media }; };
+    ports.createGuidanceCard = async () => { created++; return "new"; };
+    return { s, ports, updates, created: () => created, stored: () => stored };
+  }
+  it("approving unchanged: no update, no new card, AI phrases the card and it is sent", async () => {
+    const w = reuseWorld();
+    const r = await runReuse(w.ports, { draftId: "d1", cardId: "g1", edits: { description: card.description, dont_text: "لا تطل", item_ids: [] } });
+    expect(w.updates).toEqual([]);
+    expect(w.created()).toBe(0);
+    expect(w.s.delivered).toEqual(["d1"]);
+    expect(w.s.draft.body).toContain("رحّب بالعميل بنفس التحية");
+    expect(r.status === "done" && r.guidanceCardId).toBe("g1");
+  });
+  it("approving edited: the same card is updated in place and the reply uses the new text", async () => {
+    const w = reuseWorld();
+    await runReuse(w.ports, { draftId: "d1", cardId: "g1", edits: { description: "رد التحية ثم اسأل عن طلبه", dont_text: "لا تطل", item_ids: ["i1"] } });
+    expect(w.updates).toEqual([{ id: "g1", patch: { description: "رد التحية ثم اسأل عن طلبه", dont_text: "لا تطل", item_ids: ["i1"], do_media: [] } }]);
+    expect(w.created()).toBe(0);
+    expect(w.stored().id).toBe("g1");
+    expect(w.s.draft.body).toContain("رد التحية ثم اسأل عن طلبه");
+  });
+  it("never sends anything when AI phrasing fails", async () => {
+    const w = reuseWorld();
+    w.ports.phrase = async () => null;
+    const r = await runReuse(w.ports, { draftId: "d1", cardId: "g1" });
+    expect(w.s.delivered).toEqual([]);
+    expect(r.status === "done" && r.delivered).toBe(false);
+  });
+});
+
+describe("reply supported by photos and voice", () => {
+  const img = { kind: "image" as const, path: "ws/guidance/services/a.jpg", mime: "image/jpeg" };
+  const voice = { kind: "audio" as const, path: "ws/guidance/services/v.webm", mime: "audio/webm" };
+  it("new card: attached photo and voice are sent with the AI reply and saved on the card", async () => {
+    const { ports } = world([{ id: "f1", label: "الحجم", scope: "item", active: true, data_type: "text" }], null);
+    let sent: unknown[] = []; let cardMedia: unknown[] = [];
+    ports.deliver = async (_id, _b, atts) => { sent = atts; return { status: "sent" }; };
+    ports.createGuidanceCard = async (c) => { cardMedia = c.do_media; return "g"; };
+    await runApproval(ports, { ...input, media: [img, voice] });
+    expect(sent).toEqual([img, voice]);
+    expect(cardMedia).toEqual([img, voice]);
+  });
+  it("existing card: a voice added while editing updates the same card and goes out; 'don't' media never sends", async () => {
+    const { ports } = world([], null);
+    let sent: unknown[] = []; const updates: unknown[] = [];
+    ports.loadCard = async () => ({ id: "g1", description: "رد", resolve_text: null, dont_text: "", item_ids: [], do_media: [img], dont_media: [img] });
+    ports.updateCard = async (_id, p) => { updates.push(p.do_media); };
+    ports.deliver = async (_id, _b, atts) => { sent = atts; return { status: "sent" }; };
+    await runReuse(ports, { draftId: "d1", cardId: "g1", edits: { description: "رد", dont_text: "", item_ids: [], do_media: [img, voice] } });
+    expect(updates).toEqual([[img, voice]]);
+    expect(sent).toEqual([voice]);
+  });
+  it("rejects media from another workspace before anything is saved or sent", async () => {
+    const { s, ports } = world([{ id: "f1", label: "الحجم", scope: "item", active: true, data_type: "text" }], null);
+    ports.checkMedia = async () => { throw new Error("مرفق من مساحة عمل أو نظام آخر"); };
+    await expect(runApproval(ports, { ...input, media: [img] })).rejects.toThrow("مرفق");
+    expect(s.values.size).toBe(0); expect(s.delivered).toEqual([]);
   });
 });

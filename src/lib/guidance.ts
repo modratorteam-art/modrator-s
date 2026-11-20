@@ -43,7 +43,20 @@ export function useSaveGuidanceCard(s: Scope) {
   });
 }
 
-/** Delete = archive (kept for audit and past decisions). */
+/** Permanent delete (owner/admin); the database keeps an audit-log entry. */
+export function useDeleteGuidanceCard(s: Scope) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const r = await supabase.from("guidance_cards").delete().eq("id", id).eq("workspace_id", s.workspaceId).select("id");
+      if (r.error) throw new Error(r.error.message);
+      if (!r.data?.length) throw new Error("لا تملك صلاحية الحذف");
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["guidance", ...scopeKey(s)] }),
+  });
+}
+
+/** Archive = hide but keep (for audit and past decisions). */
 export function useArchiveGuidanceCard(s: Scope) {
   const qc = useQueryClient();
   return useMutation({

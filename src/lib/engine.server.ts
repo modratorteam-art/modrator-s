@@ -9,6 +9,8 @@ import { cleanFollowup } from "@/core/workflow/followup";
 import { decideReply, detectInjection, draftStatus, filterCited, validateReply, allowedReplySources, numbersIn, type Source } from "@/core/response";
 import { answerStatusInquiry, isStatusInquiry, type StatusRecord } from "@/core/response/status";
 import { replyGuidanceMedia } from "@/core/guidance/media";
+import { answerPhotoRequest, isPhotoRequest, photoAttachments, photoOnly } from "@/core/response/photos";
+import { SYSTEMS } from "./systems";
 import { billedAiCall } from "./billing.server";
 import { estimateInputTokens } from "@/core/billing/pricing";
 import { reuseIntentEvaluation } from "@/core/intent/reuse";
@@ -167,6 +169,15 @@ async function pipeline(db: DB, conv: Conv, eventId: string, a: ProcessArgs, int
   ]);
   let item = itemRes;
   const catalogItems = (catalog.data ?? []) as { id: string; name: string }[];
+  // Single active item: link it from the first message so nothing ever asks "which product?".
+  if (catalogItems.length === 1) {
+    const auto = resolveCurrentItem(conv.item_id, null, catalogItems.map((x) => x.id));
+    if (auto.changed && auto.itemId) {
+      must(await db.from("conversations").update({ item_id: auto.itemId }).eq("id", conv.id));
+      conv.item_id = auto.itemId;
+      item = await db.from("catalog_items").select("*").eq("id", auto.itemId).eq("system", conv.system).maybeSingle();
+    }
+  }
   const guidance = { cards: (gCards.data ?? []) as GuidanceCard[], situations: (gSits.data ?? []) as Situation[] };
   const history = (currentIndex >= 0 ? transcript.slice(0, currentIndex + 1) : transcript).slice(-20);
   const previous = (must(prevEvals) ?? []).map((p) => ({ primary_intent: p.primary_intent, confidence: Number(p.confidence), state: p.state as IntentEvaluation["state"] }));
@@ -408,14 +419,14 @@ export async function collectSources(db: DB, conv: Conv, item: Database["public"
   if (customerId) {
     const opTable = conv.system === "ecommerce" ? "orders" : "bookings";
     const [c, ops] = await Promise.all([
-      db.from("customers").select("id, name, phone, email, notes, workspace_id, system").eq("id", customerId).eq("workspace_id", conv.workspace_id).eq("system", conv.system).limit(1),
+      db.from("customers").select("id, name, phone, email, notes, address, governorate, workspace_id, system").eq("id", customerId).eq("workspace_id", conv.workspace_id).eq("system", conv.system).limit(1),
       opTable === "orders"
         ? db.from("orders").select("id, reference, status, total, currency, created_at, order_items(item_name, quantity)").eq("workspace_id", conv.workspace_id).eq("system", conv.system).eq("customer_id", customerId).order("created_at", { ascending: false }).limit(10)
         : db.from("bookings").select("id, status, scheduled_at, created_at, catalog_items(name)").eq("workspace_id", conv.workspace_id).eq("system", conv.system).eq("customer_id", customerId).order("created_at", { ascending: false }).limit(10),
     ]);
     const cust = (must(c) ?? [])[0];
     if (cust) {
-      const lines = [`الاسم: ${cust.name}`, cust.phone ? `الهاتف: ${cust.phone}` : null, cust.email ? `البريد: ${cust.email}` : null, cust.notes ? `ملاحظات: ${cust.notes}` : null];
+      const lines = [`الاسم: ${cust.name}`, cust.phone ? `الهاتف: ${cust.phone}` : null, cust.email ? `البريد: ${cust.email}` : null, cust.address ? `العنوان: ${cust.address}${cust.governorate ? ` - ${cust.governorate}` : ""}` : null, cust.notes ? `ملاحظات: ${cust.notes}` : null];
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       for (const o of (must(ops as { data: unknown[] | null; error: { message: string } | null }) ?? []) as any[]) {
         if (opTable === "orders") lines.push(`طلب ${o.reference ?? ""} — الحالة المسجلة: ${o.status}${o.total != null ? ` — الإجمالي: ${o.total} ${o.currency}` : ""}${Array.isArray(o.order_items) && o.order_items.length ? ` — ${o.order_items.map((i: any) => `${i.item_name}×${i.quantity}`).join("، ")}` : ""}`);
@@ -475,6 +486,37 @@ async function answerStatus(db: DB, conv: Conv, eff: Effect, c: { eventId: strin
   return row.id;
 }
 
+const dedupeMedia = <T extends { path: string }>(list: T[]): T[] => [...new Map(list.map((a) => [a.path, a])).values()];
+
+/** Fixed photo reply: the current item's uploaded pictures as attachments; asks which item when unknown, else hands over. */
+async function answerPhotos(db: DB, conv: Conv, eff: Effect, c: { eventId: string; evalId: string; executionId: string | null; message: string; messageId: string | null;
+  item: Database["public"]["Tables"]["catalog_items"]["Row"] | null; catalogItems?: { id: string; name: string }[];
+  settings: Database["public"]["Tables"]["system_settings"]["Row"] | null }): Promise<string> {
+  const scope = { workspace_id: conv.workspace_id, system: conv.system };
+  const result = answerPhotoRequest({ item: c.item, itemsCount: c.catalogItems?.length ?? 0, workspaceId: conv.workspace_id, itemTerm: SYSTEMS[conv.system].terms.item });
+  let mode: "auto" | "review" | "human" = "human";
+  let hold: string | null = result.action === "handoff" ? result.reason : null;
+  if (result.action !== "handoff") {
+    mode = c.settings?.auto_reply_enabled ? "auto" : "review";
+    if (result.action === "clarify") hold = "سؤال استيضاحي — أي منتج يريد صوره";
+    if (mode === "auto" && detectInjection(c.message)) { mode = "review"; hold = "رسالة العميل تحاول تغيير التعليمات — تحتاج مراجعة"; }
+  } else {
+    must(await db.from("conversations").update({ auto_reply_paused: true, status: "needs_human" }).eq("id", conv.id));
+    conv.auto_reply_paused = true;
+  }
+  const gl = await db.from("guidance_decisions").insert({ ...scope, conversation_id: conv.id, event_id: c.eventId, path: "single_call", path_reason: "طلب صور — إرسال صور المنتج المرفوعة",
+    card_ids: [], data_needed: j(["item_details"]), data_status: j({ photo_request: true, item_id: c.item?.id ?? null, photos: result.action === "reply" ? result.attachments.length : 0 }),
+    decision: j({ action: result.action === "handoff" ? "handoff" : result.action === "clarify" ? "ask_info" : "reply", reason: hold, mode }) });
+  if (gl.error) console.error("guidance decision log failed", gl.error.message);
+  const row = must(await db.from("reply_drafts").insert({
+    ...scope, conversation_id: conv.id, message_id: c.messageId, event_id: c.eventId, intent_evaluation_id: c.evalId, execution_id: c.executionId,
+    node_id: eff.nodeId, origin: "engine", mode, body: result.action === "handoff" ? "" : result.body,
+    sources: j(result.action === "reply" ? [{ id: result.source.id, kind: result.source.kind, title: result.source.title }] : []), hold_reason: hold,
+    status: draftStatus(mode), attachments: j(result.action === "reply" ? result.attachments : []),
+  }).select("id").single());
+  return row.id;
+}
+
 async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
   eventId: string; evaluation: IntentEvaluation; evalId: string; executionId: string | null; message: string;
   history: { direction: string; body: string }[]; item: Database["public"]["Tables"]["catalog_items"]["Row"] | null;
@@ -499,13 +541,23 @@ async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
   if (live.auto_reply_paused) return null;
   if (!live.auto_reply_paused && isStatusInquiry(c.evaluation.primary_intent, cleanNeeds(c.evaluation.needs)))
     return answerStatus(db, conv, eff, c);
+  // Photo requests: send the item's real uploaded pictures (fixed text, no AI, no links). Mixed questions attach them below.
+  const photoAsk = isPhotoRequest(c.message);
+  if (photoAsk && photoOnly(cleanNeeds(c.evaluation.needs))) return answerPhotos(db, conv, eff, c);
+  // Order taking (shops): collect delivery details, save the order, then confirm. Null → normal reply path.
+  {
+    const { handleOrderIntake } = await import("./orders.server");
+    const handled = await handleOrderIntake(db, conv, { eventId: c.eventId, nodeId: eff.nodeId, evalId: c.evalId, executionId: c.executionId, messageId: c.messageId, message: c.message,
+      history: c.history, item: c.item, settings: c.settings, intent: c.evaluation.primary_intent, catalogItems: c.catalogItems ?? [] });
+    if (handled) return handled;
+  }
   // Guidance: detected situations → applicable cards (never by word similarity alone).
   const gd = c.guidance ?? { cards: [], situations: [] };
   const detected = resolveSituations(c.evaluation.situations ?? [], gd.situations);
   const sel = selectCards(gd.cards, detected, conv.item_id);
   const needs = cleanNeeds(c.evaluation.needs);
   // Prices need an identified item: otherwise ask which one (no borrowed or guessed price).
-  const priceGap = priceNeedsItem(needs, conv.item_id);
+  const priceGap = priceNeedsItem(needs, conv.item_id, c.catalogItems?.length);
 
   const path = choosePath({ intent: c.evaluation.primary_intent, needs, dataAlreadyLoaded: false });
   let sources: Source[] = [];
@@ -514,6 +566,7 @@ async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
   let twoStage: { version: string; plan: DataPlan | null; rejected: RejectedRequest[]; retrieved: RetrievedData[]; error: string | null; fallback: boolean; engine_cards?: string[]; requested_operations?: string[] } = { version: REGISTRY_VERSION, plan: null, rejected: [], retrieved: [], error: null, fallback: false };
   let stageCards: GuidanceCard[] = [];
   let stageContext: Record<string, unknown> = {};
+  const askedPhotos = photoAsk ? photoAttachments(c.item, conv.workspace_id) : [];
   let cardParts: Record<string, string[]> = {};
   try {
     const st = await stageOne(db, conv, { eventId: c.eventId, nodeId: eff.nodeId, message: c.message, history: c.history, cards: gd.cards, situations: gd.situations, items: c.catalogItems ?? [] });
@@ -548,13 +601,14 @@ async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
   let used: Source[] = [];
   let mode = decision.mode;
   let hold = decision.holdReason;
+  let conflictAlert: Awaited<ReturnType<typeof import("@/core/ai/lovable.server").writeReply>>["conflict_alert"] = null;
   if (decision.generate) {
     const { writeReply: rawWrite } = await import("@/core/ai/lovable.server");
     const writeReply = (args: Parameters<typeof rawWrite>[0], tag: string) => billedAiCall(scope,
       { operation: "ai_reply_call", key: `${c.eventId}:${eff.nodeId}:${tag}`, reference: c.eventId, estInputTokens: estimateInputTokens(JSON.stringify(args).length + 6000) },
       () => rawWrite(args), (r) => r.usage);
     let w: Awaited<ReturnType<typeof rawWrite>>;
-    try { w = await writeReply({ system: conv.system, message: c.message, history: c.history, intent: c.evaluation.primary_intent ?? "", sources, clarify: decision.clarify ? { missing: priceGap ? [priceGap] : c.evaluation.missing_info } : null, guidance: promptGuidance, style: c.settings ? { tone: c.settings.ai_tone, dialect: c.settings.ai_language, instructions: c.settings.ai_instructions } : null, retrieval: stageRetrieval, context: stageContext }, "reply"); }
+    try { w = await writeReply({ system: conv.system, message: c.message, history: c.history, intent: c.evaluation.primary_intent ?? "", sources, clarify: decision.clarify ? { missing: priceGap ? [priceGap] : c.evaluation.missing_info } : null, guidance: promptGuidance, style: c.settings ? { tone: c.settings.ai_tone, dialect: c.settings.ai_language, instructions: c.settings.ai_instructions } : null, retrieval: stageRetrieval, context: { ...stageContext, photos_attached: askedPhotos.length > 0 && !decision.clarify } }, "reply"); }
     catch (e) {
       // Unfunded or failed AI call: no fabricated reply; hand over to a human with a clear reason.
       const reason = (e instanceof Error ? e.message : String(e)).slice(0, 300);
@@ -564,6 +618,8 @@ async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
       return row.id;
     }
     await recordAiUsage(scope, "reply", c.eventId, `${c.eventId}:${eff.nodeId}:reply`, w.usage);
+    conflictAlert = w.conflict_alert;
+    if (conflictAlert) { w.action = "handoff"; w.reason = conflictAlert.reason; w.reply = ""; }
     used = filterCited(sources, w.cited);
     body = w.reply;
     if (w.requested_operations.length) twoStage.requested_operations = w.requested_operations;
@@ -596,14 +652,14 @@ async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
     ...scope, conversation_id: conv.id, event_id: c.eventId, path: path.path, path_reason: path.reason,
     general_intent: c.evaluation.general_intent ?? null, message_intent: c.evaluation.message_intent ?? null,
     card_ids: sel.cards.map((x) => x.id), data_needed: j(needs),
-    data_status: j({ two_stage: twoStage, failed: dataFailed, missingRequired, sources: sources.length, overridden: sel.overridden, duplicates: sel.duplicates, unresolved: sel.unresolved, detected, item_id: conv.item_id, price_gap: priceGap }),
+    data_status: j({ two_stage: twoStage, failed: dataFailed, missingRequired, sources: sources.length, overridden: sel.overridden, duplicates: sel.duplicates, unresolved: sel.unresolved, detected, item_id: conv.item_id, price_gap: priceGap, conflict_alert: conflictAlert }),
     decision: j({ action: gDecision.action, reason: gDecision.reason, mode }),
   });
   if (gl.error) console.error("guidance decision log failed", gl.error.message);
   const row = must(await db.from("reply_drafts").insert({
     ...scope, conversation_id: conv.id, message_id: c.messageId, event_id: c.eventId, intent_evaluation_id: c.evalId, execution_id: c.executionId,
     node_id: eff.nodeId, origin: "engine", mode, body, sources: j(used.map((s) => ({ id: s.id, kind: s.kind, title: s.title }))), hold_reason: hold,
-    status: draftStatus(mode), attachments: j(body && !decision.clarify && gDecision.action === "reply" && (mode === "auto" || mode === "review") ? replyGuidanceMedia(sel.cards, conv.workspace_id, conv.system) : []),
+    status: draftStatus(mode), attachments: j(body && !decision.clarify && gDecision.action === "reply" && (mode === "auto" || mode === "review") ? dedupeMedia([...replyGuidanceMedia(sel.cards, conv.workspace_id, conv.system), ...askedPhotos]) : []),
   }).select("id").single());
   return row.id;
 }

@@ -4,6 +4,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { detectAttribute } from "@/core/learning";
 import type { ApprovalPorts, Target, ValueScope } from "@/core/learning/approval";
+import { parseAttachments } from "@/core/media";
+import { validGuidanceMedia } from "@/core/guidance/media";
+import type { Json } from "@/integrations/supabase/types";
 
 type DB = SupabaseClient<Database>;
 // record_field_values is newer than the generated types.
@@ -87,10 +90,46 @@ export async function learningPorts(db: DB, userId: string, draftId: string): Pr
         else must(await db.from("workspace_knowledge").insert({ workspace_id: ws, system, kind: t.ruleKind, title: t.title, body: value, keywords: [] }).select("id"));
       }
     },
-    async deliver(id, body) {
+    async recordConflict(t, existing, proposed, ctx) {
+      let source = "";
+      if (t.kind === "workspace_knowledge") {
+        const rows = must(await db.from("workspace_knowledge").select("id").eq("workspace_id", ws).eq("system", system).eq("title", t.title).eq("active", true).limit(1));
+        if (rows[0]) source = `knowledge:${rows[0].id}`;
+      } else if (t.kind === "field_value") source = `${t.scope}:${t.ownerId}`;
+      else if (t.kind === "item_knowledge") source = `item:${t.itemId}`;
+      else if (t.kind === "variant_notes") source = `variant:${t.variantId}`;
+      else source = `customer:${t.customerId}`;
+      // Decision logs are engine-owned. The caller was authorized above before using the privileged logging port.
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      must(await supabaseAdmin.from("guidance_decisions").insert({ workspace_id: ws, system, conversation_id: ctx.conversationId,
+        path: "manual_learning_conflict", message_intent: ctx.question,
+        data_status: { item_id: conv?.item_id ?? null, conflict_alert: { detected: true, reason: "الرد المقترح يختلف عن المعلومة المعتمدة الحالية", reply_a: existing, reply_b: proposed, source_a: source, source_b: "" } },
+      }));
+    },
+    async phrase(a) {
+      const { billedAiCall } = await import("./billing.server");
+      const { phraseLearnedReply } = await import("@/core/ai/lovable.server");
+      const [msgs, st] = await Promise.all([
+        db.from("messages").select("direction, body, created_at").eq("conversation_id", a.conversationId).order("created_at", { ascending: false }).limit(8),
+        db.from("system_settings").select("ai_tone, ai_language, ai_instructions").eq("workspace_id", ws).eq("system", system).maybeSingle(),
+      ]);
+      const history = (msgs.data ?? []).reverse().map((m) => ({ direction: m.direction, body: m.body ?? "" }));
+      const style = st.data ? { tone: st.data.ai_tone, dialect: st.data.ai_language, instructions: st.data.ai_instructions } : null;
+      const r = await billedAiCall({ workspace_id: ws, system }, { operation: "ai_reply_call", key: `learning-phrase:${draftId}:${crypto.randomUUID()}`, reference: draftId, estInputTokens: Math.ceil(JSON.stringify(a).length / 2) + 1500, estOutputTokens: 300 },
+        () => phraseLearnedReply({ question: a.question, instruction: a.instruction, history, style }), (x) => x.usage);
+      return r.reply || null;
+    },
+    async checkMedia(media) {
+      for (const a of media) {
+        if (!validGuidanceMedia(a, ws, system)) throw new Error("مرفق من مساحة عمل أو نظام آخر");
+        const r = await db.storage.from("chat-media").createSignedUrl(a.path, 60);
+        if (r.error || !r.data) throw new Error("المرفق غير موجود أو لا تملك صلاحية الوصول إليه");
+      }
+    },
+    async deliver(id, body, attachments) {
       // The held draft becomes the owner's approved reply (manual origin, so a paused conversation can still send it).
       const now = new Date().toISOString();
-      const up = must(await db.from("reply_drafts").update({ body, status: "approved", origin: "manual", mode: "human", approved_by: userId, approved_at: now, created_by: userId })
+      const up = must(await db.from("reply_drafts").update({ body, attachments: attachments.map((a) => ({ kind: a.kind, path: a.path, mime: a.mime })) as unknown as Json, status: "approved", origin: "manual", mode: "human", approved_by: userId, approved_at: now, created_by: userId })
         .eq("id", id).eq("status", "draft").select("id"));
       if (!up.length) throw new Error("تم التعامل مع هذا السؤال مسبقًا");
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -99,8 +138,16 @@ export async function learningPorts(db: DB, userId: string, draftId: string): Pr
       return { status: r.status, error: r.error ?? null };
     },
     async createGuidanceCard(card) {
-      const r = must(await db.from("guidance_cards").insert({ workspace_id: ws, system, status: "active", created_by: userId, ...card }).select("id").single());
+      const r = must(await db.from("guidance_cards").insert({ workspace_id: ws, system, status: "active", created_by: userId, ...card, do_media: card.do_media as unknown as Json }).select("id").single());
       return r.id;
+    },
+    async loadCard(cardId) {
+      const r = await db.from("guidance_cards").select("id, description, resolve_text, dont_text, item_ids, do_media, dont_media").eq("id", cardId).eq("workspace_id", ws).eq("system", system).eq("status", "active").maybeSingle();
+      return r.data ? { id: r.data.id, description: r.data.description ?? "", resolve_text: r.data.resolve_text, dont_text: r.data.dont_text, item_ids: r.data.item_ids ?? [], do_media: parseAttachments(r.data.do_media), dont_media: parseAttachments(r.data.dont_media) } : null;
+    },
+    async updateCard(cardId, patch) {
+      const rows = must(await db.from("guidance_cards").update({ description: patch.description, dont_text: patch.dont_text, item_ids: patch.item_ids, ...(patch.do_media ? { do_media: patch.do_media as unknown as Json } : {}) }).eq("id", cardId).eq("workspace_id", ws).eq("system", system).eq("status", "active").select("id"));
+      if (!rows.length) throw new Error("لا تملك صلاحية تعديل هذه البطاقة");
     },
     async resume(conversationId) {
       const { resumeAuto } = await import("./engine.server");

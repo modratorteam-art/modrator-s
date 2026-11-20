@@ -2,16 +2,17 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { PageHeader, LoadingState, ErrorState } from "@/components/app/states";
+import { PageHeader, LoadingState, ErrorState, Confirm } from "@/components/app/states";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { useScope } from "@/lib/scope";
-import { policiesQuery, useSavePolicy, shippingRatesQuery, useSaveShippingRate, useDeleteShippingRate, type Policy, type ShippingRate } from "@/lib/policies";
+import { policiesQuery, useSavePolicy, useDeletePolicy, shippingRatesQuery, useSaveShippingRate, useDeleteShippingRate, type Policy, type ShippingRate } from "@/lib/policies";
 import { Input } from "@/components/ui/input";
 import { policiesFor, type PolicyDef } from "@/core/policies";
+import { settingsQuery, useSaveSettings } from "@/lib/operations";
 
 const TITLE = "السياسات — Modrator";
 const DESC = "سياسات الحساب التي يعتمد عليها الرد الآلي حسب نوع النشاط";
@@ -41,6 +42,7 @@ function PoliciesPage() {
 function PolicyEditor({ def, row }: { def: PolicyDef; row: Policy | undefined }) {
   const s = useScope();
   const save = useSavePolicy(s);
+  const del = useDeletePolicy(s);
   const [content, setContent] = useState(row?.content ?? "");
   const [active, setActive] = useState(row?.active ?? true);
   useEffect(() => { setContent(row?.content ?? ""); setActive(row?.active ?? true); }, [row?.id, row?.updated_at]);
@@ -51,7 +53,14 @@ function PolicyEditor({ def, row }: { def: PolicyDef; row: Policy | undefined })
         <div className="flex items-center gap-2"><Label htmlFor={`a-${def.key}`}>مفعّلة</Label><Switch id={`a-${def.key}`} checked={active} onCheckedChange={setActive} /></div>
       </div>
       <Textarea aria-label={def.title} rows={8} value={content} onChange={(e) => setContent(e.target.value)} placeholder="اكتب نص السياسة كما تريد أن يعرفه العميل" />
-      <Button disabled={save.isPending} onClick={() => save.mutate({ policy_key: def.key, title: def.title, content, active }, { onSuccess: () => toast.success("تم حفظ السياسة"), onError: (e) => toast.error(e.message) })}>حفظ</Button>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={save.isPending} onClick={() => save.mutate({ policy_key: def.key, title: def.title, content, active }, { onSuccess: () => toast.success("تم حفظ السياسة"), onError: (e) => toast.error(e.message) })}>حفظ</Button>
+        {content && <Button variant="outline" onClick={() => setContent("")}>تفريغ النص</Button>}
+        {row && <Confirm destructive confirmLabel="حذف نهائي" title={`حذف «${def.title}» نهائيًا؟`}
+          description="سيُحذف نص السياسة ولن يستخدمه الرد الآلي بعد الآن. لا يمكن التراجع عن هذا."
+          onConfirm={() => del.mutate(row.id, { onSuccess: () => { setContent(""); toast.success("تم حذف السياسة"); }, onError: (e) => toast.error(e.message) })}
+          trigger={<Button variant="ghost" className="text-destructive hover:text-destructive" disabled={del.isPending}>حذف السياسة</Button>} />}
+      </div>
     </Card>
   );
 }
@@ -75,7 +84,33 @@ function ShippingRates() {
         <Input aria-label="سعر الشحن" placeholder="السعر" dir="ltr" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
         <Button type="submit" disabled={save.isPending || region.trim().length < 2 || price.trim() === "" || Number.isNaN(n) || n < 0}>إضافة</Button>
       </form>
+      <DefaultShippingFee />
     </Card>
+  );
+}
+
+/** Fee used for governorates without their own row; empty = such orders go to a staff member. */
+function DefaultShippingFee() {
+  const s = useScope();
+  const q = useQuery(settingsQuery(s));
+  const save = useSaveSettings(s);
+  const [v, setV] = useState<string | null>(null);
+  const current = q.data?.default_shipping_fee;
+  const value = v ?? (current != null ? String(current) : "");
+  const n = Number(value);
+  const bad = value.trim() !== "" && (Number.isNaN(n) || n < 0);
+  return (
+    <form className="space-y-1 border-t pt-3" onSubmit={(e) => {
+      e.preventDefault();
+      save.mutate({ default_shipping_fee: value.trim() === "" ? null : n }, { onSuccess: () => { setV(null); toast.success("تم حفظ سعر الشحن الافتراضي"); }, onError: (er) => toast.error(er.message) });
+    }}>
+      <Label htmlFor="default-ship">سعر الشحن الافتراضي</Label>
+      <p className="text-xs text-muted-foreground">يُستخدم لأي محافظة غير موجودة في القائمة. اتركه فارغًا ليُحوَّل الطلب لموظف بدلًا من تخمين السعر.</p>
+      <div className="grid grid-cols-[7rem_auto] gap-2">
+        <Input id="default-ship" dir="ltr" inputMode="decimal" placeholder="—" value={value} onChange={(e) => setV(e.target.value)} />
+        <Button type="submit" variant="outline" disabled={save.isPending || bad || v === null}>حفظ</Button>
+      </div>
+    </form>
   );
 }
 
@@ -99,7 +134,8 @@ function RateRow({ r }: { r: ShippingRate }) {
       <span><strong>{r.region}</strong> · {r.price} جنيه</span>
       <span className="flex">
         <Button size="sm" variant="ghost" onClick={() => setEdit({ region: r.region, price: String(r.price) })}>تعديل</Button>
-        <Button size="sm" variant="ghost" disabled={del.isPending} onClick={() => del.mutate(r.id, { onSuccess: () => toast.success("تم الحذف"), onError: (er) => toast.error(er.message) })}>حذف</Button>
+        <Confirm destructive confirmLabel="حذف" title={`حذف منطقة «${r.region}»؟`} onConfirm={() => del.mutate(r.id, { onSuccess: () => toast.success("تم الحذف"), onError: (er) => toast.error(er.message) })}
+          trigger={<Button size="sm" variant="ghost" disabled={del.isPending}>حذف</Button>} />
       </span>
     </div>
   );

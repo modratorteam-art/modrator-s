@@ -80,4 +80,14 @@ describe("card engine v2", () => {
     expect(priceNeedsItem(["prices"], "i1")).toBeNull();
     expect(priceNeedsItem(["item_details"], null)).toBeNull();
   });
+  it("a store with one active product links it automatically and never asks which one", () => {
+    expect(resolveCurrentItem(null, null, ["only"])).toEqual({ itemId: "only", changed: true });
+    expect(resolveCurrentItem("only", null, ["only"])).toEqual({ itemId: "only", changed: false });
+    expect(priceNeedsItem(["prices"], null, 1)).toBeNull();
+  });
+  it("with several products the linked one stays until another is named", () => {
+    expect(resolveCurrentItem(null, null, ["a", "b"])).toEqual({ itemId: null, changed: false });
+    expect(resolveCurrentItem("a", null, ["a", "b"])).toEqual({ itemId: "a", changed: false });
+    expect(resolveCurrentItem("a", "b", ["a", "b"])).toEqual({ itemId: "b", changed: true });
+  });
 });

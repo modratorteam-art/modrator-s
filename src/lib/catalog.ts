@@ -73,6 +73,7 @@ export interface ItemInput {
   price?: number | null;
   currency?: string;
   image_url?: string | null;
+  image_urls?: string[];
   status?: ItemStatus;
   attributes?: Record<string, string>;
   ai_settings?: Record<string, string>;
@@ -94,6 +95,18 @@ export function useSaveItem(s: Scope) {
       );
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["catalog", ...scopeKey(s)] }),
+  });
+}
+
+/** Permanent delete (owner/admin): variants, FAQs and fields go with it; guidance cards drop it from their scope. */
+export function useDeleteItem(s: Scope) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const rows = must(await supabase.from("catalog_items").delete().eq("id", id).eq("workspace_id", s.workspaceId).select("id"));
+      if (!rows?.length) throw new Error("لا تملك صلاحية الحذف");
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["catalog", ...scopeKey(s)] }); qc.invalidateQueries({ queryKey: ["guidance", ...scopeKey(s)] }); qc.invalidateQueries({ queryKey: ["dashboard", ...scopeKey(s)] }); },
   });
 }
 

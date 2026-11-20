@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
@@ -59,8 +59,8 @@ export function NotActiveNote({ children }: { children: ReactNode }) {
 }
 
 export function Confirm({
-  trigger, title, description, confirmLabel = "تأكيد", onConfirm,
-}: { trigger: ReactNode; title: string; description?: string; confirmLabel?: string; onConfirm: () => void }) {
+  trigger, title, description, confirmLabel = "تأكيد", onConfirm, destructive = false,
+}: { trigger: ReactNode; title: string; description?: string; confirmLabel?: string; onConfirm: () => void; destructive?: boolean }) {
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
@@ -71,7 +71,7 @@ export function Confirm({
         </AlertDialogHeader>
         <AlertDialogFooter className="gap-2">
           <AlertDialogCancel>إلغاء</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>{confirmLabel}</AlertDialogAction>
+          <AlertDialogAction className={destructive ? buttonVariants({ variant: "destructive" }) : undefined} onClick={onConfirm}>{confirmLabel}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

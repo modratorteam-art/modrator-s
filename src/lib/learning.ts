@@ -2,9 +2,10 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
-import { approveLearningCandidate } from "./learning.functions";
+import { approveLearningCandidate, reuseGuidanceForCandidate } from "./learning.functions";
 import { scopeKey, type Scope } from "./scope";
-import { classifyCandidate, resolveConflict, type ConflictChoice, type LearnKind, type LearnSection } from "@/core/learning";
+import type { Attachment } from "@/core/media";
+import { classifyCandidate, type ConflictChoice, type LearnKind, type LearnSection } from "@/core/learning";
 
 function must<D>(r: { data: D; error: { message: string } | null }): D {
   if (r.error) throw new Error(r.error.message);
@@ -60,6 +61,7 @@ export interface ApproveInput {
   /** When set, the answer is stored as this item form field's value (the registry exposes it to the AI by name). */
   fieldId?: string | null | undefined;
   conditions?: string | null | undefined; resolution?: string | null | undefined;
+  media?: Attachment[] | null | undefined;
 }
 
 /** Existing official value for the target, so conflicts are shown and never overwritten silently. */
@@ -96,6 +98,16 @@ export type ApproveOutcome =
   | { status: "conflict"; existing: string; fieldId: string | null }
   | { status: "done"; fieldCreated: { id: string; label: string } | null; delivered: boolean; resumed: boolean; deliveryError: string | null; target: { kind: string; fieldLabel?: string }; guidanceCardId: string | null };
 
+/** Answer with an existing guidance card (optionally edited in place): the AI phrases its instruction, no new card is created. */
+export function useReuseGuidance(_s: Scope) {
+  const qc = useQueryClient();
+  const fn = useServerFn(reuseGuidanceForCandidate);
+  return useMutation({
+    mutationFn: async (v: { draftId: string; cardId: string; edits?: { description: string; dont_text: string; item_ids: string[]; do_media?: Attachment[] } | null }) => await fn({ data: v }) as ApproveOutcome,
+    onSuccess: () => qc.invalidateQueries(),
+  });
+}
+
 /** One click runs the whole server pipeline: save → internal AI field check → create field → send reply → resume auto replies. */
 export function useApproveCandidate(_s: Scope) {
   const qc = useQueryClient();
@@ -103,7 +115,7 @@ export function useApproveCandidate(_s: Scope) {
   return useMutation({
     mutationFn: async (v: ApproveInput): Promise<ApproveOutcome> => {
       if (v.section === "guidance") throw new Error("قسم التوجيه يُعتمد ببطاقة توجيه");
-      return await fn({ data: { draftId: v.candidate.id, section: v.section, title: v.title, body: v.body, itemId: v.itemId ?? null, variantId: v.variantId ?? null, fieldId: v.fieldId ?? null, choice: v.choice ?? null, conditions: v.conditions ?? null, resolution: v.resolution ?? null, dontText: v.dontText ?? null, itemIds: v.itemIds ?? null } }) as ApproveOutcome;
+      return await fn({ data: { draftId: v.candidate.id, section: v.section, title: v.title, body: v.body, itemId: v.itemId ?? null, variantId: v.variantId ?? null, fieldId: v.fieldId ?? null, choice: v.choice ?? null, conditions: v.conditions ?? null, resolution: v.resolution ?? null, dontText: v.dontText ?? null, itemIds: v.itemIds ?? null, media: v.media ?? null } }) as ApproveOutcome;
     },
     onSuccess: () => qc.invalidateQueries(),
   });
@@ -118,6 +130,18 @@ export function useRejectCandidate(s: Scope) {
 }
 export { closeCandidate };
 
+/** Permanently removes a pending learning question (owner/admin). */
+export function useDeleteCandidate(s: Scope) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const rows = must(await supabase.from("reply_drafts").delete().eq("id", id).eq("workspace_id", s.workspaceId).select("id"));
+      if (!rows?.length) throw new Error("لا تملك صلاحية الحذف");
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["learning"] }); qc.invalidateQueries({ queryKey: ["unanswered"] }); qc.invalidateQueries({ queryKey: ["dashboard"] }); },
+  });
+}
+
 /** Find the active item form field matching an attribute label («الحجم» ≈ «حجم المنتج»). */
 export function matchField<F extends { id: string; label: string; scope: string; active: boolean }>(fields: F[], attribute: string | null): F | null {
   if (!attribute) return null;
@@ -131,26 +155,46 @@ export const itemVariantsQuery = (s: Scope, itemId: string | null) => queryOptio
   queryFn: async () => must(await supabase.from("item_variants").select("id, name, notes").eq("workspace_id", s.workspaceId).eq("item_id", itemId!).order("created_at")),
 });
 
-// Conflicts among already-approved general answers ("فك التعارض").
+// Conflicts are reviewed separately from unanswered learning candidates.
 import { findKnowledgeConflicts, type KnowledgeConflict } from "@/core/learning/guards";
+import { parseConflictAlert, approvedConflictBody } from "@/core/learning/conflict-alert";
+export interface ConflictNote extends KnowledgeConflict { noteId?: string; itemId?: string | null; sourceA?: string; sourceB?: string }
 export const knowledgeConflictsQuery = (s: Scope) => queryOptions({
   queryKey: ["learning", "conflicts", ...scopeKey(s)],
-  queryFn: async (): Promise<KnowledgeConflict[]> => {
-    const rows = must(await supabase.from("workspace_knowledge").select("id, title, body, updated_at")
-      .eq("workspace_id", s.workspaceId).eq("system", s.system).eq("active", true).limit(500)) ?? [];
-    return findKnowledgeConflicts(rows.map((r) => ({ id: r.id, title: r.title, body: r.body, updatedAt: r.updated_at })));
+  queryFn: async (): Promise<ConflictNote[]> => {
+    const [knowledge, decisions] = await Promise.all([
+      supabase.from("workspace_knowledge").select("id, title, body, updated_at").eq("workspace_id", s.workspaceId).eq("system", s.system).eq("active", true).limit(500),
+      supabase.from("guidance_decisions").select("id, data_status, message_intent, created_at").eq("workspace_id", s.workspaceId).eq("system", s.system).not("data_status->conflict_alert", "is", null).order("created_at", { ascending: false }).limit(200),
+    ]);
+    const list: ConflictNote[] = findKnowledgeConflicts((must(knowledge) ?? []).map((r) => ({ id: r.id, title: r.title, body: r.body, updatedAt: r.updated_at }))).map((c) => ({ ...c, sourceA: `knowledge:${c.a.id}`, sourceB: `knowledge:${c.b.id}` }));
+    for (const row of must(decisions) ?? []) {
+      const data = row.data_status as Record<string, unknown>;
+      const raw = data["conflict_alert"] as Record<string, unknown> | null;
+      if (!raw || raw["resolved"] === true) continue;
+      const refs = [raw["source_a"], raw["source_b"]].filter((id): id is string => typeof id === "string").map((id) => ({ id }));
+      const alert = parseConflictAlert(raw, refs);
+      if (!alert) continue;
+      list.push({ noteId: row.id, itemId: typeof data["item_id"] === "string" ? data["item_id"] : null,
+        ...(alert.source_a ? { sourceA: alert.source_a } : {}), ...(alert.source_b ? { sourceB: alert.source_b } : {}), reason: alert.reason,
+        a: { id: `${row.id}:a`, title: row.message_intent ?? "معلومة متعارضة", body: alert.reply_a, updatedAt: row.created_at },
+        b: { id: `${row.id}:b`, title: row.message_intent ?? "معلومة متعارضة", body: alert.reply_b, updatedAt: row.created_at },
+      });
+    }
+    return list;
   },
 });
-/** keep "a" | "b": deactivate the other; merge: a gets both, b deactivated. Old rows are deactivated, never deleted. */
-export function useResolveKnowledgeConflict() {
+export function useResolveKnowledgeConflict(s: Scope) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ c, choice }: { c: KnowledgeConflict; choice: "a" | "b" | "merge" }) => {
-      const keep = choice === "b" ? c.b : c.a, drop = choice === "b" ? c.a : c.b;
-      if (choice === "merge") must(await supabase.from("workspace_knowledge").update({ body: resolveConflict(c.a.body, c.b.body, "merge") }).eq("id", c.a.id).select("id"));
-      must(await supabase.from("workspace_knowledge").update({ active: false }).eq("id", drop.id).select("id"));
-      return keep.id;
+    mutationFn: async ({ c, choice, a, b, merged }: { c: ConflictNote; choice: "a" | "b" | "merge"; a: string; b: string; merged: string }) => {
+      const body = approvedConflictBody(choice, a, b, merged);
+      // RPC performs approval, archiving, and note resolution in one transaction under caller RLS.
+      return must(await supabase.rpc("resolve_reply_conflict", { _workspace: s.workspaceId, _system: s.system,
+        _source_a: c.sourceA ?? "", _source_b: c.sourceB ?? "", _body: body, _title: c.a.title, _choice: choice,
+        ...(c.noteId ? { _note: c.noteId } : {}), ...(c.itemId ? { _item: c.itemId } : {}),
+        _expected_a: c.a.body, _expected_b: c.b.body,
+      }));
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["learning"] }),
+    onSuccess: async () => { await qc.invalidateQueries({ queryKey: ["learning"] }); await qc.invalidateQueries({ queryKey: ["guidance"] }); },
   });
 }

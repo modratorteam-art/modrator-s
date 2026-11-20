@@ -3,19 +3,19 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useScope } from "@/lib/scope";
-import { guidanceQuery, useArchiveGuidanceCard, useSetGuidanceCardActive, type CardDraft, type GuidanceCardRow } from "@/lib/guidance";
+import { guidanceQuery, useDeleteGuidanceCard, useSetGuidanceCardActive, type CardDraft, type GuidanceCardRow } from "@/lib/guidance";
 import { CardEditor, emptyCard as empty } from "@/components/app/guidance-card-editor";
 import { GuidanceMediaList } from "@/components/app/guidance-media-editor";
 import { parseAttachments } from "@/core/media";
 import { catalogListQuery } from "@/lib/catalog";
 import { SYSTEMS } from "@/lib/systems";
 import { Card } from "@/components/ui/card";
-import { Check, X, Pencil, Trash2, Scale, ChevronDown } from "lucide-react";
+import { Check, X, Pencil, Trash2, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { FieldsTemplateButton } from "@/components/app/dynamic-fields";
 import { FollowupPanel } from "@/components/app/followup-panel";
-import { LoadingState, ErrorState, EmptyState, PageHeader } from "@/components/app/states";
+import { LoadingState, ErrorState, EmptyState, PageHeader, Confirm } from "@/components/app/states";
 
 export const Route = createFileRoute("/_authenticated/app/guidance")({
   head: () => ({
@@ -40,7 +40,7 @@ function GuidancePage() {
   const s = useScope();
   const { data, isLoading, error, refetch } = useQuery(guidanceQuery(s));
   const items = useQuery(catalogListQuery(s));
-  const archive = useArchiveGuidanceCard(s);
+  const del = useDeleteGuidanceCard(s);
   const setActive = useSetGuidanceCardActive(s);
   const { cards: filter, withItem } = Route.useSearch();
   const only = filter ? filter.split(",") : null;
@@ -70,13 +70,10 @@ function GuidancePage() {
           )}
           {shown.map((c: GuidanceCardRow) => (
             <GuidanceCardView key={c.id} c={c} canEdit={canEdit} sitName={sitName} itemName={itemName}
-              toggling={setActive.isPending} deleting={archive.isPending}
+              toggling={setActive.isPending} deleting={del.isPending}
               onToggle={(on) => setActive.mutate({ id: c.id, active: on }, { onSuccess: () => toast.success(on ? "تم تفعيل البطاقة" : "تم إيقاف البطاقة"), onError: (e) => toast.error(e.message) })}
               onEdit={() => setEdit({ id: c.id, title: c.title || c.situation_ids.map(sitName).join("، "), description: c.description, item_ids: c.item_ids, dont_text: c.dont_text, status: c.status === "active" ? "active" : "inactive", resolve_text: c.resolve_text, do_media: parseAttachments(c.do_media), dont_media: parseAttachments(c.dont_media) })}
-              onDelete={() => {
-                if (!confirm("حذف هذه البطاقة؟ ستبقى محفوظة في السجل.")) return;
-                archive.mutate(c.id, { onSuccess: () => toast.success("تم حذف البطاقة"), onError: (e) => toast.error(e.message) });
-              }} />
+              onDelete={() => del.mutate(c.id, { onSuccess: () => toast.success("تم حذف البطاقة نهائيًا"), onError: (e) => toast.error(e.message) })} />
           ))}
         </div>
       )}
@@ -120,14 +117,8 @@ function GuidanceCardView({ c, canEdit, sitName, itemName, toggling, deleting, o
 
       {open && <>
       <div className="space-y-5 px-5 py-5">
-        {(c.description || doMedia.length > 0) && <Rule tone="do" label="الوصف" text={c.description} media={doMedia} />}
+        {(c.description || doMedia.length > 0) && <Rule tone="do" label="الرد" text={c.description} media={doMedia} />}
         {(c.dont_text || dontMedia.length > 0) && <Rule tone="dont" label="لا تفعل" text={c.dont_text} media={dontMedia} />}
-        {c.resolve_text && (
-          <div className="flex gap-3 rounded-lg bg-muted/50 px-3 py-2.5">
-            <Scale className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            <p className="text-sm leading-relaxed text-muted-foreground"><span className="font-medium">عند التعارض: </span>{c.resolve_text}</p>
-          </div>
-        )}
       </div>
 
       {canEdit && (
@@ -135,9 +126,9 @@ function GuidanceCardView({ c, canEdit, sitName, itemName, toggling, deleting, o
           <Button size="sm" variant="ghost" className="gap-1.5 text-muted-foreground hover:text-foreground" onClick={onEdit}>
             <Pencil className="size-4" />تعديل
           </Button>
-          <Button size="sm" variant="ghost" className="gap-1.5 text-muted-foreground hover:text-destructive" disabled={deleting} onClick={onDelete}>
-            <Trash2 className="size-4" />حذف
-          </Button>
+          <Confirm destructive confirmLabel="حذف نهائي" onConfirm={onDelete}
+            title="حذف البطاقة نهائيًا؟" description="ستُحذف البطاقة ولن يستخدمها الرد الآلي بعد الآن. لا يمكن التراجع عن هذا."
+            trigger={<Button size="sm" variant="ghost" className="gap-1.5 text-muted-foreground hover:text-destructive" disabled={deleting}><Trash2 className="size-4" />حذف</Button>} />
         </div>
       )}
       </>}

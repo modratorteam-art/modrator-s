@@ -20,3 +20,13 @@ describe("knowledge conflicts", () => {
   it("ignores identical answers", () => expect(findKnowledgeConflicts([
     { id: "1", title: "الشحن", body: "مجاني", updatedAt: "" }, { id: "2", title: "الشحن", body: "مجاني", updatedAt: "" }]).length).toBe(0));
 });
+
+import { inventedLinks } from "./approval";
+describe("approved answers never carry invented links", () => {
+  it("flags a link the owner never wrote", () => {
+    expect(inventedLinks("اتفضل الصور: https://your-image-link-here.com", "ابعتله صور الشنطة")).toEqual(["https://your-image-link-here.com"]);
+  });
+  it("keeps a link the owner wrote", () => {
+    expect(inventedLinks("الكتالوج هنا https://shop.example.com/bag", "ابعتله الكتالوج https://shop.example.com/bag")).toEqual([]);
+  });
+});

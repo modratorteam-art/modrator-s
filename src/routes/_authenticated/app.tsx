@@ -35,7 +35,7 @@ function NavLink({ to, label, exact }: { to: string; label: string; exact?: bool
   const active = !!match({ to, fuzzy: !exact });
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton asChild isActive={active}>
+      <SidebarMenuButton asChild isActive={active} className="h-12 px-4 text-base">
         <Link to={to} onClick={() => setOpenMobile(false)}>{label}</Link>
       </SidebarMenuButton>
     </SidebarMenuItem>
@@ -67,21 +67,19 @@ function AppLayout() {
   };
 
   // An open conversation takes the whole screen: no menu, no header.
-  const chatOpen = !!match({ to: "/app/conversations/$id" }) || !!match({ to: "/app/sandbox/$id" });
+  const chatOpen = !!match({ to: "/app/conversations/$id" });
   if (chatOpen) return <ScopeContext.Provider value={scope}><Outlet /></ScopeContext.Provider>;
 
   const t = SYSTEMS[scope.system].terms;
   const nav = [
     { to: "/app", label: "الرئيسية", exact: true },
     { to: "/app/conversations", label: "المحادثات" },
-    { to: "/app/sandbox", label: "المحادثات التجريبية" },
     { to: "/app/customers", label: "العملاء" },
     { to: "/app/catalog", label: t.items },
     { to: "/app/operations", label: t.orders },
     { to: "/app/guidance", label: "بطاقات التوجيه" },
     { to: "/app/offers", label: "العروض المرتبطة" },
     { to: "/app/policies", label: "السياسات" },
-    { to: "/app/learning", label: "التعلم اليدوي" },
     { to: "/app/wallet", label: "المحفظة" },
     { to: "/app/health", label: "سلامة الربط والإرسال" },
     { to: "/app/settings", label: "الإعدادات" },
@@ -108,7 +106,7 @@ function AppLayout() {
             )}
           </SidebarHeader>
           <SidebarContent className="px-2">
-            <SidebarMenu>
+            <SidebarMenu className="gap-1.5">
               {nav.map((n) => <NavLink key={n.to} {...n} />)}
             </SidebarMenu>
           </SidebarContent>

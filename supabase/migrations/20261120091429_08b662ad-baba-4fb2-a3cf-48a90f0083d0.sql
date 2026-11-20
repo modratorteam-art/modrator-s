@@ -1,0 +1,3 @@
+ALTER FUNCTION public.resolve_reply_conflict(uuid,public.business_system,text,text,text,text,text,uuid,uuid,text,text) SECURITY INVOKER;
+GRANT UPDATE(data_status) ON public.guidance_decisions TO authenticated;
+CREATE POLICY "Admins review conflict notes" ON public.guidance_decisions FOR UPDATE TO authenticated USING(public.has_workspace_role(workspace_id,auth.uid(),ARRAY['owner','admin']::public.workspace_role[])) WITH CHECK(public.has_workspace_role(workspace_id,auth.uid(),ARRAY['owner','admin']::public.workspace_role[]));

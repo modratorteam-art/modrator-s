@@ -100,6 +100,12 @@ const ACTION_CLAIMS: { re: RegExp; label: string; status: string[] }[] = [
 
 const LEAK = /(confidence|intent|system prompt|instructions|نسبة الثقة|درجة الثقة|النية المقدرة|التعليمات الداخلية|guidance:|item:|variant:|general-|learning:|operation:|customer:)/i;
 
+/** http(s)/www links and bare domains (e.g. "example.com/x") written in a text. */
+export function linksIn(text: string): string[] {
+  return (text.match(/\b(?:https?:\/\/|www\.)[^\s)\]>"']+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|app|co|me|eg|info|shop|store|link)\b[^\s)\]>"']*/gi) ?? [])
+    .map((l) => l.replace(/[.,،؛!?]+$/, ""));
+}
+
 export interface ReplyCheck { ok: boolean; issues: string[] }
 
 /**
@@ -116,6 +122,10 @@ export function validateReply(reply: string, cited: Source[], _conversation: str
     if (c.re.test(r)) issues.push(`ادعاء تنفيذ «${c.label}» غير مسموح من مصادر الرد`);
   }
   if (LEAK.test(reply)) issues.push("الرد يكشف بيانات أو تعليمات داخلية");
+  // Links: only ones written in an allowed source may be sent; placeholders like "your-image-link-here.com" are invented.
+  const allowedText = allowedReplySources(cited).map((s) => s.body.toLowerCase()).join("\n");
+  const links = [...new Set(linksIn(reply))].filter((l) => !allowedText.includes(l.toLowerCase()));
+  if (links.length) issues.push(`روابط غير موجودة في المصادر: ${links.join("، ")}`);
   return { ok: issues.length === 0, issues };
 }
 

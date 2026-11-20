@@ -3,6 +3,8 @@
 // create that field → send the reply to the customer → resume automatic replies.
 import { FIELD_TYPES, generateFieldKey, normalizeFieldValue, type FieldType } from "@/core/registry/fields";
 import { resolveConflict, type ConflictChoice, type LearnSection } from "./index";
+import type { Attachment } from "@/core/media";
+import { linksIn } from "@/core/response";
 
 /** Form scope whose per-record values can hold a learned answer, per learning section. */
 export type ValueScope = "item" | "variant" | "customer" | "order";
@@ -67,13 +69,15 @@ export interface ApprovalInput {
   conditions?: string | null | undefined; resolution?: string | null | undefined;
   /** Guidance-card form fields: every approval also becomes a guidance card. */
   dontText?: string | null | undefined; itemIds?: string[] | null | undefined;
+  /** Owner-approved photos/voice that accompany the reply and stay on the card as its positive media. */
+  media?: Attachment[] | null | undefined;
 }
 
-export interface GuidanceCardDef { title: string; description: string; item_ids: string[]; dont_text: string; resolve_text: string | null }
+export interface GuidanceCardDef { title: string; description: string; item_ids: string[]; dont_text: string; resolve_text: string | null; do_media: Attachment[] }
 /** The guidance card created alongside every manual approval (same form as the guidance screen). */
 export function guidanceCardFor(input: ApprovalInput, question: string): GuidanceCardDef {
   const ids = [...new Set([...(input.itemIds ?? []), ...(input.itemId ? [input.itemId] : [])])];
-  return { title: (input.title.trim() || question).slice(0, 300), description: withOwnerRules(input.body, input.conditions, null), item_ids: ids, dont_text: input.dontText?.trim() ?? "", resolve_text: input.resolution?.trim() || null };
+  return { title: (input.title.trim() || question).slice(0, 300), description: withOwnerRules(input.body, input.conditions, null), item_ids: ids, dont_text: input.dontText?.trim() ?? "", resolve_text: input.resolution?.trim() || null, do_media: input.media ?? [] };
 }
 
 /** Knowledge text saved with the owner's activation conditions and conflict resolution so the engine reads them with the answer. */
@@ -89,9 +93,19 @@ export interface ApprovalPorts {
   createField(def: { scope: ValueScope; field_key: string; label: string; data_type: FieldType; description: string }): Promise<string>;
   existing(t: Target): Promise<string | null>;
   save(t: Target, value: string): Promise<void>;
-  deliver(draftId: string, body: string): Promise<{ status: string; error?: string | null }>;
+  /** Internal AI: writes the human reply from the owner's instruction; null when unavailable. */
+  phrase?(a: { question: string; instruction: string; conversationId: string }): Promise<string | null>;
+  /** Sends the phrased text; attachments go out before it (owner-approved photos/voice only). */
+  deliver(draftId: string, body: string, attachments: Attachment[]): Promise<{ status: string; error?: string | null }>;
+  /** Rejects media outside this workspace/system or missing from storage. */
+  checkMedia?(media: Attachment[]): Promise<void>;
   resume(conversationId: string): Promise<void>;
   createGuidanceCard?(card: GuidanceCardDef): Promise<string>;
+  /** Existing active guidance card of this workspace/system; null when missing. */
+  loadCard?(cardId: string): Promise<CardContent | null>;
+  /** Updates the same card in place (never a copy). */
+  updateCard?(cardId: string, patch: CardEdits): Promise<void>;
+  recordConflict?(target: Target, existing: string, proposed: string, ctx: ApprovalContext): Promise<void>;
   /** Internal AI: picks the learning section; null when unavailable. */
   judgeSection?(a: { question: string; answer: string; itemName: string | null }): Promise<unknown | null>;
 }
@@ -101,6 +115,20 @@ export type ApprovalResult =
 
 /** Delivery outcomes that mean the customer got (or will get) the reply. */
 export const DELIVERED_STATES = ["simulated", "pending", "sending", "retry", "accepted", "sent", "delivered", "read"];
+
+/** Tells the phrasing AI that approved media go with its text, so it never invents what they contain. */
+export function withMediaNote(instruction: string, media: Attachment[]): string {
+  if (!media.length) return instruction;
+  const kinds = [media.some((m) => m.kind === "image") ? "صور" : "", media.some((m) => m.kind === "audio") ? "رسالة صوتية" : ""].filter(Boolean).join(" و");
+  return `${instruction}\nسيُرسل مع ردك مرفقات معتمدة (${kinds}): أشر إليها بشكل طبيعي إن لزم، ولا تصف محتواها أو تخترع تفاصيل عنها.`;
+}
+/** Media that may be sent: positive assets not also listed as "don't" examples, deduplicated by path. */
+export function sendableMedia(doMedia: Attachment[], dontMedia: Attachment[] = []): Attachment[] {
+  const forbidden = new Set(dontMedia.map((a) => a.path));
+  const out = new Map<string, Attachment>();
+  for (const a of doMedia) if (!forbidden.has(a.path)) out.set(a.path, a);
+  return [...out.values()];
+}
 
 function knowledgeTarget(input: ApprovalInput, ctx: ApprovalContext): Target {
   const title = input.title.trim() || ctx.question;
@@ -126,6 +154,8 @@ function ownerFor(input: ApprovalInput, ctx: ApprovalContext, scope: ValueScope)
 export async function runApproval(ports: ApprovalPorts, input: ApprovalInput): Promise<ApprovalResult> {
   const body = input.body.trim();
   if (!body) throw new Error("اكتب الرد قبل الاعتماد");
+  const media = input.media ?? [];
+  if (media.length) await ports.checkMedia?.(media);
   const ctx = await ports.load(input.draftId);
   const scope = SECTION_FIELD_SCOPE[input.section];
   const ownerId = scope ? ownerFor(input, ctx, scope) : null;
@@ -167,9 +197,15 @@ export async function runApproval(ports: ApprovalPorts, input: ApprovalInput): P
   // 2) Never overwrite silently: an existing official value needs the owner's choice.
   if (!pendingField) {
     const cur = await ports.existing(target);
-    if (cur && !input.choice) return { status: "conflict", existing: cur, fieldId: target.kind === "field_value" ? target.fieldId : null };
+    if (cur && cur.trim() !== value.trim() && !input.choice) {
+      await ports.recordConflict?.(target, cur, value, ctx);
+      return { status: "conflict", existing: cur, fieldId: target.kind === "field_value" ? target.fieldId : null };
+    }
+    if (cur && cur.trim() === value.trim()) value = cur;
+    else {
     if (cur && !input.resolution?.trim()) throw new Error("اكتب طريقة فك التعارض");
-    if (cur) value = resolveConflict(cur, value, input.choice!);
+    if (cur && input.choice) value = resolveConflict(cur, value, input.choice);
+    }
   }
   // Typed form fields keep their plain value; knowledge text carries the owner's rules.
   if (target.kind !== "field_value") value = withOwnerRules(value, input.conditions, input.resolution);
@@ -186,9 +222,66 @@ export async function runApproval(ports: ApprovalPorts, input: ApprovalInput): P
 
   // 5) Send the approved reply, then 6) reopen automatic replies — only once the customer actually got it.
   let delivery: { status: string; error?: string | null };
-  try { delivery = await ports.deliver(input.draftId, body); }
+  // The owner's text is an instruction, never the message itself: it is always rephrased by the AI first.
+  let reply: string | null = null;
+  const outgoing = sendableMedia(media);
+  try { reply = ports.phrase ? await ports.phrase({ question: ctx.question, instruction: withMediaNote(body, outgoing), conversationId: ctx.conversationId }) : null; } catch { reply = null; }
+  if (!reply?.trim()) delivery = { status: "failed", error: "تعذرت صياغة الرد بالذكاء الاصطناعي — لم يُرسل شيء للعميل" };
+  else if (inventedLinks(reply, body).length) delivery = { status: "failed", error: `الرد المقترح احتوى على رابط غير موجود في تعليماتك (${inventedLinks(reply, body).join("، ")}) — لم يُرسل شيء للعميل` };
+  else try { delivery = await ports.deliver(input.draftId, reply.trim(), outgoing); }
   catch (e) { delivery = { status: "failed", error: e instanceof Error ? e.message : String(e) }; }
   const delivered = DELIVERED_STATES.includes(delivery.status);
   if (delivered) await ports.resume(ctx.conversationId);
   return { status: "done", target, fieldCreated, aiUsed, delivery: delivery.status, deliveryError: delivery.error ?? null, delivered, resumed: delivered, guidanceCardId };
+}
+
+/** Links the AI wrote that the owner's own text never contained (e.g. "your-image-link-here.com"). Pictures go as attachments. */
+export function inventedLinks(reply: string, ownerText: string): string[] {
+  const own = ownerText.toLowerCase();
+  return [...new Set(linksIn(reply))].filter((l) => !own.includes(l.toLowerCase()));
+}
+
+export interface CardContent { id: string; description: string; resolve_text: string | null; dont_text: string | null; item_ids: string[]; do_media: Attachment[]; dont_media: Attachment[] }
+export interface CardEdits { description: string; dont_text: string; item_ids: string[]; do_media?: Attachment[] | undefined }
+
+/** Only the fields the owner actually changed; null when the card stays exactly as it is. */
+export function cardChanges(card: CardContent, edits: CardEdits | null | undefined): CardEdits | null {
+  if (!edits) return null;
+  const description = edits.description.trim(), dont_text = edits.dont_text.trim();
+  const ids = [...new Set(edits.item_ids)];
+  const media = edits.do_media ?? card.do_media;
+  const paths = (m: Attachment[]) => m.map((a) => a.path).join("|");
+  const same = description === card.description.trim() && dont_text === (card.dont_text ?? "").trim()
+    && ids.length === card.item_ids.length && ids.every((x) => card.item_ids.includes(x)) && paths(media) === paths(card.do_media);
+  return same ? null : { description, dont_text, item_ids: ids, do_media: media };
+}
+
+/** Reuse an existing guidance card, optionally edited: the same card is updated in place (never duplicated),
+ *  then the AI phrases its instruction for this customer. */
+export async function runReuse(ports: ApprovalPorts, input: { draftId: string; cardId: string; edits?: CardEdits | null | undefined }): Promise<ApprovalResult> {
+  const loaded = ports.loadCard ? await ports.loadCard(input.cardId) : null;
+  if (!loaded) throw new Error("البطاقة المختارة غير موجودة أو غير مفعلة");
+  const patch = cardChanges(loaded, input.edits);
+  if (patch && !patch.description) throw new Error("الرد إلزامي");
+  if (patch) {
+    if (!ports.updateCard) throw new Error("تعذر تحديث البطاقة");
+    const added = (patch.do_media ?? []).filter((a) => !loaded.do_media.some((b) => b.path === a.path));
+    if (added.length) await ports.checkMedia?.(added);
+    await ports.updateCard(loaded.id, patch);
+  }
+  const card: CardContent = patch ? { ...loaded, description: patch.description, dont_text: patch.dont_text, item_ids: patch.item_ids, do_media: patch.do_media ?? loaded.do_media } : loaded;
+  const instruction = [card.description, card.resolve_text ? `فك التعارض: ${card.resolve_text}` : "", card.dont_text ? `لا تفعل: ${card.dont_text}` : ""].filter(Boolean).join("\n").trim();
+  if (!instruction) throw new Error("البطاقة المختارة لا تحتوي على توجيهات");
+  const ctx = await ports.load(input.draftId);
+  let reply: string | null = null;
+  const outgoing = sendableMedia(card.do_media ?? [], card.dont_media);
+  try { reply = ports.phrase ? await ports.phrase({ question: ctx.question, instruction: withMediaNote(instruction, outgoing), conversationId: ctx.conversationId }) : null; } catch { reply = null; }
+  let delivery: { status: string; error?: string | null };
+  if (!reply?.trim()) delivery = { status: "failed", error: "تعذرت صياغة الرد بالذكاء الاصطناعي — لم يُرسل شيء للعميل" };
+  else if (inventedLinks(reply, instruction).length) delivery = { status: "failed", error: `الرد المقترح احتوى على رابط غير موجود في تعليماتك (${inventedLinks(reply, instruction).join("، ")}) — لم يُرسل شيء للعميل` };
+  else try { delivery = await ports.deliver(input.draftId, reply.trim(), outgoing); }
+  catch (e) { delivery = { status: "failed", error: e instanceof Error ? e.message : String(e) }; }
+  const delivered = DELIVERED_STATES.includes(delivery.status);
+  if (delivered) await ports.resume(ctx.conversationId);
+  return { status: "done", target: { kind: "workspace_knowledge", title: "", ruleKind: "faq" }, fieldCreated: null, aiUsed: true, delivery: delivery.status, deliveryError: delivery.error ?? null, delivered, resumed: delivered, guidanceCardId: card.id };
 }

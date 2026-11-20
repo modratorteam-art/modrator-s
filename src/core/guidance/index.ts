@@ -128,12 +128,16 @@ export function resolveSituations(raw: { id?: string | null; name: string; expli
 export function resolveCurrentItem(previous: string | null, proposed: string | null | undefined, known: string[]): { itemId: string | null; changed: boolean } {
   // Sticky link: once a conversation has an item it is kept (even for general questions) until another known item appears.
   if (proposed && known.includes(proposed) && proposed !== previous) return { itemId: proposed, changed: true };
-  return { itemId: previous && (known.length === 0 || known.includes(previous)) ? previous : null, changed: false };
+  const kept = previous && (known.length === 0 || known.includes(previous)) ? previous : null;
+  // Only one active item: there is nothing to ask — it is the conversation's item from the first message.
+  if (!kept && known.length === 1) return { itemId: known[0]!, changed: true };
+  return { itemId: kept, changed: false };
 }
 
-/** Prices are only answerable for an identified item; otherwise ask which one (never borrow another item's price). */
-export function priceNeedsItem(needs: DataNeed[], itemId: string | null): string | null {
-  return needs.includes("prices") && !itemId ? "الخدمة/المنتج المقصود بالسعر" : null;
+/** Prices are only answerable for an identified item; otherwise ask which one (never borrow another item's price).
+ * With a single active item there is nothing to clarify. */
+export function priceNeedsItem(needs: DataNeed[], itemId: string | null, activeItems?: number): string | null {
+  return needs.includes("prices") && !itemId && activeItems !== 1 ? "الخدمة/المنتج المقصود بالسعر" : null;
 }
 
 // ---------- Selection ----------

@@ -12,6 +12,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field } from "./states";
 import { useCustomFields } from "./dynamic-fields";
+import { CatalogImagesField } from "./catalog-image";
+import { removeCatalogImage } from "@/lib/catalog-images";
+import { droppedImages, itemImages, normalizeImageList } from "@/core/catalog-image";
 
 /** Create or edit a catalog item (service or product) in the active system. */
 export function ItemFormDialog({ trigger, item, onSaved }: { trigger: ReactNode; item?: CatalogItem; onSaved?: () => void }) {
@@ -27,29 +30,35 @@ export function ItemFormDialog({ trigger, item, onSaved }: { trigger: ReactNode;
     description: item?.description ?? "",
     price: item?.price != null ? String(item.price) : "",
     currency: item?.currency ?? "EGP",
-    image_url: item?.image_url ?? "",
+    image_urls: item ? itemImages(item) : ([] as string[]),
     status: (item?.status ?? "draft") as ItemStatus,
   });
   const [v, setV] = useState(init);
   const cf = useCustomFields("item", item?.id);
+  const [uploading, setUploading] = useState(false);
+  const saved = item ? itemImages(item) : [];
+  // Pictures uploaded in this dialog but never saved are deleted when removed or when the dialog closes.
+  const discardUnsaved = (paths: string[]) => paths.filter((p) => !saved.includes(p)).forEach((p) => void removeCatalogImage(s.workspaceId, p));
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setV(init()); cf.reset(); } }}>
+    <Dialog open={open} onOpenChange={(o) => { if (!o && uploading) return; if (!o) discardUnsaved(v.image_urls); setOpen(o); if (o) { setV(init()); cf.reset(); } }}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent dir="rtl" className="max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>{item ? `تعديل ${t.item}` : `${t.item} جديد`}</DialogTitle></DialogHeader>
         <form className="space-y-3" onSubmit={(e) => {
           e.preventDefault();
+          if (uploading) { toast.error("انتظر حتى يكتمل رفع الصور"); return; }
           const price = v.price.trim() === "" ? null : Number(v.price);
           if (price != null && Number.isNaN(price)) { toast.error("السعر غير صالح"); return; }
           save.mutate({
             ...(item ? { id: item.id } : {}),
             input: {
               name: v.name.trim(), summary: v.summary || null, description: v.description || null,
-              price, currency: v.currency || "EGP", image_url: isShop ? v.image_url || null : item?.image_url ?? null, status: v.status,
+              price, currency: v.currency || "EGP", ...(isShop ? { image_urls: normalizeImageList(v.image_urls) } : {}), status: v.status,
             },
           }, {
             onSuccess: async (row) => {
+              if (isShop && row) droppedImages(saved, itemImages(row)).forEach((p) => void removeCatalogImage(s.workspaceId, p));
               try { if (row) await cf.persist(row.id); } catch (er) { toast.error(`فشل حفظ الخانات: ${(er as Error).message}`); return; }
               toast.success("تم الحفظ");
               setOpen(false);
@@ -67,7 +76,11 @@ export function ItemFormDialog({ trigger, item, onSaved }: { trigger: ReactNode;
             <Field label="العملة"><Input dir="ltr" value={v.currency} onChange={(e) => setV({ ...v, currency: e.target.value.toUpperCase() })} /></Field>
           </div>
           {isShop && (
-            <Field label="رابط الصورة (اختياري)"><Input dir="ltr" type="url" value={v.image_url} onChange={(e) => setV({ ...v, image_url: e.target.value })} /></Field>
+            <Field label="صور المنتج (اختياري) — الأولى هي الرئيسية">
+              <CatalogImagesField workspaceId={s.workspaceId} value={v.image_urls} onBusyChange={setUploading}
+                onRemove={(p) => discardUnsaved([p])}
+                onChange={(next) => setV((cur) => ({ ...cur, image_urls: typeof next === "function" ? next(cur.image_urls) : next }))} />
+            </Field>
           )}
           <Field label="الحالة">
             <Select value={v.status} onValueChange={(x) => setV({ ...v, status: x as ItemStatus })}>
@@ -76,7 +89,9 @@ export function ItemFormDialog({ trigger, item, onSaved }: { trigger: ReactNode;
             </Select>
           </Field>
           {cf.inputs}
-          <Button type="submit" className="w-full" disabled={save.isPending || cf.busy || !v.name.trim()}>حفظ</Button>
+          <Button type="submit" className="w-full" disabled={save.isPending || cf.busy || uploading || !v.name.trim()}>
+            {uploading ? "انتظر اكتمال رفع الصور…" : save.isPending ? "جارٍ الحفظ…" : "حفظ"}
+          </Button>
         </form>
       </DialogContent>
     </Dialog>
