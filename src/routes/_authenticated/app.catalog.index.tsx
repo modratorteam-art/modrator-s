@@ -15,6 +15,13 @@ import { ItemFormDialog } from "@/components/app/item-form";
 import { CatalogImage } from "@/components/app/catalog-image";
 import { itemImages } from "@/core/catalog-image";
 
+/** Base price, or each priced option (e.g. جملة / بالقطعة) when the price lives in the options. */
+function listPrice(i: { price: number | null; currency: string; item_variants?: { name: string; price: number | null; status: string | null }[] | null }) {
+  if (i.price != null) return fmtMoney(i.price, i.currency);
+  const opts = (i.item_variants ?? []).filter((v) => v.price != null && (v.status ?? "active") === "active");
+  return opts.length ? opts.map((v) => `${v.name}: ${fmtMoney(v.price, i.currency)}`).join(" · ") : "—";
+}
+
 export const Route = createFileRoute("/_authenticated/app/catalog/")({
   head: () => ({
     meta: [
@@ -67,7 +74,7 @@ function Catalog() {
               <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold">{i.name}</p>
                 <p className="truncate text-sm text-muted-foreground">
-                  {isShop ? fmtMoney(i.price, i.currency) : (i.summary ?? "—")}
+                  {isShop ? listPrice(i) : (i.summary ?? "—")}
                 </p>
                 <Badge variant={i.status === "active" ? "default" : "secondary"} className="mt-1">{ITEM_STATUS[i.status]}</Badge>
               </div>

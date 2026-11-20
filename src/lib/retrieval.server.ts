@@ -227,9 +227,13 @@ export async function retrieve(db: DB, conv: Conv, plan: DataPlan, x: { cards: C
           break;
         }
         case "catalog": {
-          const it = await db.from("catalog_items").select("id, name, price, currency").eq("workspace_id", scope.ws).eq("system", scope.sys).eq("status", "active").order("name").limit(50);
+          const it = await db.from("catalog_items").select("id, name, price, currency, item_variants(name, price, status)").eq("workspace_id", scope.ws).eq("system", scope.sys).eq("status", "active").order("name").limit(50);
           if (it.error) throw new Error(it.error.message);
-          const listing = (it.data ?? []).map((i) => `${i.name}${i.price != null ? ` — ${i.price} ${i.currency}` : ""}`);
+          // Price lives either on the item or on its options (e.g. جملة / بالقطعة): list whichever exists.
+          const listing = (it.data ?? []).map((i) => {
+            const opts = (i.item_variants ?? []).filter((v) => v.price != null && (v.status ?? "active") === "active").map((v) => `${v.name}: ${v.price} ${i.currency}`);
+            return `${i.name}${i.price != null ? ` — ${i.price} ${i.currency}` : opts.length ? ` — ${opts.join("، ")}` : ""}`;
+          });
           const content = pick({ items_list: listing }, r.field_ids);
           if (!Object.keys(content).length) { push({ status: "not_found", content: null, updated_at: null }); break; }
           push({ status: "success", content, updated_at: null });

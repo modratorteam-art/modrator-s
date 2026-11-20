@@ -276,24 +276,30 @@ Return ONLY JSON: {"section":"product|variant|customer|order|general"}`,
   return { verdict: parseJson(text), usage };
 }
 
-/** Order taking: extract the delivery details the customer has given so far (current message + recent chat). */
+/** Order taking: the AI reads the chat + the owner's guidance cards and hands the system a structured order. The system validates every field. */
 export async function extractOrderDetails(a: {
   message: string; history: { direction: string; body: string }[]; itemName: string | null; known: Record<string, unknown>;
   openOrder: Record<string, unknown> | null; regions: string[];
+  options?: { name: string; price: number | null }[]; rules?: { id: string; title: string; do: string; dont: string }[];
 }): Promise<{ raw: unknown; usage: AiUsage }> {
   const { text, usage } = await ask(
-    `You read an Arabic (often Egyptian dialect) shop chat and extract order details the CUSTOMER wrote (inbound lines and current_message only; never the shop's lines). Never invent anything.
+    `You are the order desk of an Arabic (often Egyptian dialect) shop. Read the chat and send the SYSTEM the structured order it needs to create the order. Details come only from what the CUSTOMER wrote (inbound lines and current_message; never the shop's lines). Understand by meaning, not exact format, and never invent anything.
+"rules" are the owner's guidance cards: follow them to understand the order (e.g. what retail/wholesale means, delivery fees), but never copy values that are not stated.
 Return ONLY JSON:
-{"action":"order|cancel|modify|none","recipient_name":string|null,"phone":string|null,"governorate":string|null,"shipping_address":string|null,"quantity":number|null,"notes":string|null}
+{"action":"order|confirm|cancel|modify|none","recipient_name":string|null,"phone":string|null,"alt_phone":string|null,"governorate":string|null,"shipping_address":string|null,"quantity":number|null,"variant":string|null,"shipping_fee":number|null,"shipping_card_id":string|null,"notes":string|null}
 - action "order": the customer wants to buy/book or is giving delivery details for an order in progress.
+- action "confirm": an order is in progress ("known" has details) and the customer agrees with the summary or says there is nothing more to add (e.g. "تمام", "كدا تمام", "لا مفيش حاجه", "أكد", "ماشي").
 - action "cancel": the customer wants to cancel the order (open_order or the one in progress).
 - action "modify": the customer wants to change details of open_order (address, phone, name, quantity, governorate). Return ONLY the changed fields.
 - action "none": anything else (questions, small talk).
-- recipient_name: the person's name only. phone: digits as written. governorate: Egyptian governorate/city (match one of regions when possible). shipping_address: street/area/building details (without the governorate).
-- quantity: number of pieces. If the customer says "عايز واحدة" / "احجزلي" / "اطلب" without a number → 1. null only if they asked for several but the count is unclear.
+- recipient_name: the person's name only. phone: digits as written. alt_phone: a second/backup number if given.
+- governorate: the Egyptian governorate (match one of regions when possible); shipping_address: the rest (city/village/street/building) WITHOUT the governorate. Example: "المنيا مغاغة البلاعزتين" → governorate "المنيا", shipping_address "مغاغة البلاعزتين". "الشرقية كفر صقر الهمامشة" → "الشرقية" + "كفر صقر الهمامشة".
+- quantity: number of pieces. "شنطة" / "عايز واحدة" / "احجزلي" without a number → 1. null only if they asked for several but the count is unclear.
+- variant: when "options" is not empty, the EXACT name of the option this order is for (e.g. retail/قطاعي/قطعة واحدة → the per-piece option, wholesale/جملة → the wholesale option), from the customer's words, the chat and the rules; null if unclear.
+- shipping_fee + shipping_card_id: if a rule explicitly states a delivery fee that applies to THIS order (its place and type, e.g. "التوصيل للقطاعي في أي مكان في مصر 75"), return that number exactly as written and that rule's id. Respect rule limits (e.g. a retail-only fee never applies to wholesale). Otherwise both null. Never compute or guess.
 - Use values already in "known" only if the customer did not give a new one; return null for fields not stated anywhere.
-- notes: any delivery note the customer added (e.g. preferred time), else null.`,
-    JSON.stringify({ current_message: a.message, recent: a.history.slice(-20), product: a.itemName, known: a.known, open_order: a.openOrder, regions: a.regions.slice(0, 40) }),
+- notes: any delivery note the customer added (e.g. preferred time), else null. "مفيش" / "لا" is not a note.`,
+    JSON.stringify({ current_message: a.message, recent: a.history.slice(-20), product: a.itemName, options: a.options ?? [], known: a.known, open_order: a.openOrder, regions: a.regions.slice(0, 40), rules: a.rules ?? [] }),
   );
   return { raw: parseJson(text), usage };
 }

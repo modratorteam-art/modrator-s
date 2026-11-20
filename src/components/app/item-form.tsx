@@ -76,6 +76,11 @@ export function ItemFormDialog({ trigger, item, onSaved }: { trigger: ReactNode;
             <Field label="العملة"><Input dir="ltr" value={v.currency} onChange={(e) => setV({ ...v, currency: e.target.value.toUpperCase() })} /></Field>
           </div>
           {isShop && (
+            <p className="text-xs text-muted-foreground -mt-2">
+              لو المنتج له أكثر من سعر (مثلاً جملة وقطاعي): اترك السعر فاضي وأضف كل سعر كمتغير من قسم «المتغيرات» في صفحة المنتج (مثل «جملة» و«بالقطعة»).
+            </p>
+          )}
+          {isShop && (
             <Field label="صور المنتج (اختياري) — الأولى هي الرئيسية">
               <CatalogImagesField workspaceId={s.workspaceId} value={v.image_urls} onBusyChange={setUploading}
                 onRemove={(p) => discardUnsaved([p])}

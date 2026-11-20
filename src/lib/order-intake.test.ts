@@ -154,4 +154,68 @@ describe("conversational order taking", () => {
     expect(await handleOrderIntake(fake.db, s2.conv, ctx("بكام؟", "ask_price"))).toBeNull();
     expect(extract).not.toHaveBeenCalled();
   });
+
+  // The real failed conversation: price only in options (جملة 120 / بالقطعة 220), shipping only in a guidance card (75 anywhere).
+  const bag = { id: "bag", workspace_id: "w1", system: "ecommerce", name: "شنطة باسوورد", price: null, currency: "EGP", status: "active" } as any;
+  const card = { id: "card-ship", title: "الاستفسار عن التوصيل للطلبات القطاعى", description: "سعر التوصيل فى اى مكان فى مصر 75 يصلك للبيت من 3 الى 5 ايام", dont_text: "لا تحدثه عن اسعار التوصيل لطلبات الجملة", item_ids: [], status: "active" };
+  function bagSetup(convPatch: Row = {}) {
+    const s = setup({ item_id: "bag", ...convPatch });
+    s.tables["item_variants"] = [
+      { id: "v-whole", item_id: "bag", workspace_id: "w1", name: "جملة", price: 120, status: "active" },
+      { id: "v-piece", item_id: "bag", workspace_id: "w1", name: "بالقطعة", price: 220, status: "active" },
+    ];
+    s.tables["shipping_rates"] = [{ workspace_id: "w1", system: "ecommerce", region: "القاهرة", price: 75 }];
+    return s;
+  }
+  const bagCtx = (message: string, intent: string | null = "place_order"): IntakeCtx => ({ ...ctx(message, intent), item: bag, catalogItems: [{ id: "bag", name: bag.name }], cards: [card] });
+  const minya = { recipient_name: "راضى رضوان", phone: "01000000008", governorate: "المنيا", shipping_address: "مغاغة البلاعزتين", quantity: 1 };
+
+  it("retail order to المنيا: per-piece price 220 + card delivery fee 75 → order saved with total 295", async () => {
+    const { conv, tables } = bagSetup();
+    extract.mockResolvedValue({ raw: { action: "order", ...minya, variant: "قطاعي", shipping_fee: 75, shipping_card_id: "card-ship" }, usage: null });
+    await handleOrderIntake(fake.db, conv, bagCtx("محتاج شنطة\nراضى رضوان\nالمنيا مغاغة البلاعزتين\n01000000008"));
+    expect(tables["orders"]).toHaveLength(1);
+    expect(tables["orders"]![0]).toMatchObject({ subtotal: 220, shipping_amount: 75, total: 295, shipping_city: "المنيا" });
+    expect(tables["order_items"]![0]).toMatchObject({ unit_price: 220, item_name: "شنطة باسوورد — بالقطعة" });
+    expect(reply(tables)["body"]).toContain("295 ج.م");
+    expect(reply(tables)["body"]).toContain("(بالقطعة)");
+  });
+
+  it("a delivery fee the card does not state is rejected → staff, no order", async () => {
+    const { conv, tables } = bagSetup();
+    extract.mockResolvedValue({ raw: { action: "order", ...minya, variant: "بالقطعة", shipping_fee: 50, shipping_card_id: "card-ship" }, usage: null });
+    await handleOrderIntake(fake.db, conv, bagCtx("..."));
+    expect(tables["orders"]).toHaveLength(0);
+    expect(reply(tables)["mode"]).toBe("human");
+  });
+
+  it("wholesale or retail unclear → asks which price, then saves once the customer says", async () => {
+    const { conv, tables } = bagSetup();
+    extract.mockResolvedValueOnce({ raw: { action: "order", ...minya, shipping_fee: 75, shipping_card_id: "card-ship" }, usage: null });
+    await handleOrderIntake(fake.db, conv, bagCtx("..."));
+    expect(tables["orders"]).toHaveLength(0);
+    expect(reply(tables)["body"]).toContain("جملة: 120 ج.م");
+    expect(reply(tables)["body"]).toContain("بالقطعة: 220 ج.م");
+    extract.mockResolvedValueOnce({ raw: { action: "order", variant: "بالقطعة" }, usage: null });
+    await handleOrderIntake(fake.db, conv, bagCtx("بالقطعة", "other"));
+    expect(tables["orders"]![0]).toMatchObject({ total: 295 });
+  });
+
+  it("'لا مفيش حاجه كدا تمام' after a complete summary creates the order even if the AI misses it", async () => {
+    const { conv, tables } = bagSetup({ order_draft: { active: true, ...minya, variant_id: "v-piece", variant_name: "بالقطعة", card_shipping: { fee: 75, card_id: "card-ship" } } });
+    extract.mockResolvedValue({ raw: { action: "none" }, usage: null });
+    await handleOrderIntake(fake.db, conv, bagCtx("لا مفيش حاجه كدا تمام", "other"));
+    expect(tables["orders"]).toHaveLength(1);
+    expect(tables["orders"]![0]).toMatchObject({ total: 295 });
+    expect(reply(tables)["body"]).toContain("اتسجل بنجاح");
+  });
+
+  it("hands the AI the item's price options and the guidance cards", async () => {
+    const { conv } = bagSetup();
+    extract.mockResolvedValue({ raw: { action: "none" }, usage: null });
+    await handleOrderIntake(fake.db, conv, bagCtx("عايز اطلب"));
+    const args = extract.mock.calls[0]![0] as any;
+    expect(args.options).toEqual([{ name: "جملة", price: 120 }, { name: "بالقطعة", price: 220 }]);
+    expect(args.rules[0]).toMatchObject({ id: "card-ship" });
+  });
 });

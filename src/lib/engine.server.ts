@@ -548,7 +548,7 @@ async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
   {
     const { handleOrderIntake } = await import("./orders.server");
     const handled = await handleOrderIntake(db, conv, { eventId: c.eventId, nodeId: eff.nodeId, evalId: c.evalId, executionId: c.executionId, messageId: c.messageId, message: c.message,
-      history: c.history, item: c.item, settings: c.settings, intent: c.evaluation.primary_intent, catalogItems: c.catalogItems ?? [] });
+      history: c.history, item: c.item, settings: c.settings, intent: c.evaluation.primary_intent, catalogItems: c.catalogItems ?? [], cards: c.guidance?.cards ?? [] });
     if (handled) return handled;
   }
   // Guidance: detected situations → applicable cards (never by word similarity alone).

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askMissingText, confirmationText, intakeApplies, mergeDraft, missingSlots, normalizeEgyptPhone, orderReference, orderTotals, parseExtracted, shippingFor } from "./intake";
+import { askMissingText, confirmationText, feeFromCard, looksLikeConfirmation, pickOption, resolveShipping, intakeApplies, mergeDraft, missingSlots, normalizeEgyptPhone, orderReference, orderTotals, parseExtracted, shippingFor } from "./intake";
 
 describe("order taking", () => {
   it("accepts only 11-digit Egyptian mobiles", () => {
@@ -71,5 +71,39 @@ describe("order taking", () => {
 
   it("parses AI output defensively", () => {
     expect(parseExtracted({ action: "hack", quantity: "٢" })).toMatchObject({ action: "none", quantity: 2 });
+  });
+
+  it("price options: customer's choice, synonyms, the earlier choice, the only one, else ask", () => {
+    const opts = [{ id: "w", name: "جملة", price: 120 }, { id: "p", name: "بالقطعة", price: 220 }];
+    expect(pickOption(opts, "بالقطعة", null)).toMatchObject({ kind: "picked", option: { id: "p", price: 220 } });
+    expect(pickOption(opts, "قطاعي", null)).toMatchObject({ kind: "picked", option: { id: "p" } });
+    expect(pickOption(opts, "جمله", null)).toMatchObject({ kind: "picked", option: { id: "w" } });
+    expect(pickOption(opts, null, "w")).toMatchObject({ kind: "picked", option: { id: "w" } });
+    expect(pickOption(opts, null, null)).toMatchObject({ kind: "ask" });
+    expect(pickOption([opts[1]!], null, null)).toMatchObject({ kind: "picked", option: { id: "p" } });
+    expect(pickOption([], "قطاعي", null)).toEqual({ kind: "none" });
+  });
+
+  it("delivery fee from a card only when that number is written in it", () => {
+    const cards = [{ id: "c", description: "سعر التوصيل فى اى مكان فى مصر 75 يصلك للبيت من 3 الى 5 ايام" }];
+    expect(feeFromCard(75, "c", cards)).toBe(75);
+    expect(feeFromCard(50, "c", cards)).toBeNull();
+    expect(feeFromCard(75, "other", cards)).toBeNull();
+    expect(feeFromCard(75, null, cards)).toBeNull();
+  });
+
+  it("shipping: table region first, then the card fee, then the default", () => {
+    const rates = [{ region: "القاهرة", price: 60 }];
+    expect(resolveShipping("القاهرة", rates, 75, 90)).toMatchObject({ fee: 60, source: "rate" });
+    expect(resolveShipping("المنيا", rates, 75, 90)).toMatchObject({ fee: 75, source: "card" });
+    expect(resolveShipping("المنيا", rates, null, 90)).toMatchObject({ fee: 90, source: "default" });
+    expect(resolveShipping("المنيا", rates, null, null)).toMatchObject({ fee: null });
+  });
+
+  it("short agreements count as confirmation, cancels and questions do not", () => {
+    expect(looksLikeConfirmation("لا مفيش حاجه كدا تمام")).toBe(true);
+    expect(looksLikeConfirmation("تمام")).toBe(true);
+    expect(looksLikeConfirmation("لا خلاص الغي الطلب")).toBe(false);
+    expect(looksLikeConfirmation("الشحن بياخد كام يوم؟")).toBe(false);
   });
 });

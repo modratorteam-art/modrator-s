@@ -24,7 +24,7 @@ export const catalogListQuery = (s: Scope) =>
       must(
         await supabase
           .from("catalog_items")
-          .select("*")
+          .select("*, item_variants(name, price, status)")
           .eq("workspace_id", s.workspaceId)
           .eq("system", s.system)
           .order("updated_at", { ascending: false }),
