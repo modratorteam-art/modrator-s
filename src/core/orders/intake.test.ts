@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askMissingText, confirmationText, feeFromCard, looksLikeConfirmation, pickOption, resolveShipping, intakeApplies, mergeDraft, missingSlots, normalizeEgyptPhone, orderReference, orderTotals, parseExtracted, shippingFor } from "./intake";
+import { customerCanEdit, askMissingText, confirmationText, feeFromCard, looksLikeConfirmation, pickOption, resolveShipping, intakeApplies, mergeDraft, missingSlots, normalizeEgyptPhone, orderReference, orderTotals, parseExtracted, shippingFor } from "./intake";
 
 describe("order taking", () => {
   it("accepts only 11-digit Egyptian mobiles", () => {
@@ -67,6 +67,7 @@ describe("order taking", () => {
     expect(intakeApplies({ system: "ecommerce", intent: "ask_price", draftActive: true, hasOpenOrder: false, message: "" })).toBe(true);
     expect(intakeApplies({ system: "ecommerce", intent: "other", draftActive: false, hasOpenOrder: true, message: "عايز أغير العنوان" })).toBe(true);
     expect(intakeApplies({ system: "ecommerce", intent: "ask_price", draftActive: false, hasOpenOrder: false, message: "بكام" })).toBe(false);
+    expect(intakeApplies({ system: "ecommerce", intent: "other", draftActive: false, hasOpenOrder: false, hasShippedOrder: true, message: "عايز أغير العنوان" })).toBe(true);
   });
 
   it("parses AI output defensively", () => {
@@ -105,5 +106,15 @@ describe("order taking", () => {
     expect(looksLikeConfirmation("تمام")).toBe(true);
     expect(looksLikeConfirmation("لا خلاص الغي الطلب")).toBe(false);
     expect(looksLikeConfirmation("الشحن بياخد كام يوم؟")).toBe(false);
+  });
+});
+
+describe("customer self-edit window", () => {
+  it("allows changes only before the order ships", () => {
+    expect(customerCanEdit("pending")).toBe(true);
+    expect(customerCanEdit("confirmed")).toBe(true);
+    expect(customerCanEdit("shipped")).toBe(false);
+    expect(customerCanEdit("delivered")).toBe(false);
+    expect(customerCanEdit("cancelled")).toBe(false);
   });
 });

@@ -147,6 +147,29 @@ describe("conversational order taking", () => {
     expect(reply(tables)["body"]).toContain("عدّلنا");
   });
 
+  it("customer can still change the order after the owner confirms it (before shipping)", async () => {
+    const { conv, tables } = setup();
+    extract.mockResolvedValueOnce({ raw: { action: "order", recipient_name: "منى", phone: "01112345678", governorate: "القاهرة", shipping_address: "مدينة نصر شارع 10", quantity: 1 }, usage: null });
+    await handleOrderIntake(fake.db, conv, ctx("..."));
+    tables["orders"]![0]!["status"] = "confirmed";
+    extract.mockResolvedValueOnce({ raw: { action: "modify", quantity: 2 }, usage: null });
+    await handleOrderIntake(fake.db, conv, ctx("عايز أغير الكمية لاتنين", "other"));
+    expect(tables["order_items"]![0]!["quantity"]).toBe(2);
+    expect(tables["orders"]![0]!["total"]).toBe(650); // 2 × 300 + 50 shipping
+  });
+
+  it("customer cannot change a shipped order: nothing changes and they are told it already shipped", async () => {
+    const { conv, tables } = setup();
+    extract.mockResolvedValueOnce({ raw: { action: "order", recipient_name: "منى", phone: "01112345678", governorate: "القاهرة", shipping_address: "مدينة نصر شارع 10", quantity: 1 }, usage: null });
+    await handleOrderIntake(fake.db, conv, ctx("..."));
+    tables["orders"]![0]!["status"] = "shipped";
+    extract.mockResolvedValueOnce({ raw: { action: "modify", shipping_address: "المعادي شارع 9" }, usage: null });
+    const id = await handleOrderIntake(fake.db, conv, ctx("عايز أغير العنوان للمعادي شارع 9", "other"));
+    expect(id).not.toBeNull();
+    expect(tables["orders"]![0]!["shipping_address"]).toBe("مدينة نصر شارع 10");
+    expect(reply(tables)["body"]).toContain("اتشحن");
+  });
+
   it("services workspaces and unrelated questions are left to the normal reply path", async () => {
     const { conv } = setup({ system: "services" });
     expect(await handleOrderIntake(fake.db, conv, ctx("احجز"))).toBeNull();

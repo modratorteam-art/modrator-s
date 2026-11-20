@@ -2464,6 +2464,110 @@ export type Database = {
           },
         ]
       }
+      meta_pixel_events: {
+        Row: {
+          attempts: number
+          created_at: string
+          event_id: string
+          id: string
+          kind: string
+          last_error: string | null
+          occurred_at: string
+          order_id: string
+          sent_at: string | null
+          status: string
+          workspace_id: string
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          event_id: string
+          id?: string
+          kind: string
+          last_error?: string | null
+          occurred_at?: string
+          order_id: string
+          sent_at?: string | null
+          status?: string
+          workspace_id: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          event_id?: string
+          id?: string
+          kind?: string
+          last_error?: string | null
+          occurred_at?: string
+          order_id?: string
+          sent_at?: string | null
+          status?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meta_pixel_events_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meta_pixel_events_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      meta_pixel_settings: {
+        Row: {
+          created_at: string
+          enabled: boolean
+          pixel_id: string | null
+          test_event_code: string | null
+          token_ciphertext: string | null
+          token_iv: string | null
+          token_last4: string | null
+          updated_at: string
+          updated_by: string | null
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          enabled?: boolean
+          pixel_id?: string | null
+          test_event_code?: string | null
+          token_ciphertext?: string | null
+          token_iv?: string | null
+          token_last4?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          enabled?: boolean
+          pixel_id?: string | null
+          test_event_code?: string | null
+          token_ciphertext?: string | null
+          token_iv?: string | null
+          token_last4?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meta_pixel_settings_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: true
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       meta_settings: {
         Row: {
           app_id: string | null
@@ -4262,6 +4366,7 @@ export type Database = {
         | "shipped"
         | "delivered"
         | "cancelled"
+        | "returned"
       record_status: "active" | "archived"
       review_status: "pending" | "approved" | "rejected" | "edited"
       workspace_role: "owner" | "admin" | "member"
@@ -4413,6 +4518,7 @@ export const Constants = {
         "shipped",
         "delivered",
         "cancelled",
+        "returned",
       ],
       record_status: ["active", "archived"],
       review_status: ["pending", "approved", "rejected", "edited"],

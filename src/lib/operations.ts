@@ -54,15 +54,51 @@ function invalidateOps(qc: ReturnType<typeof useQueryClient>, s: Scope) {
   qc.invalidateQueries({ queryKey: ["dashboard", ...scopeKey(s)] });
 }
 
+export type OrderEdit = {
+  id: string;
+  prevStatus: OrderStatus;
+  order: Pick<T["orders"]["Update"], "reference" | "recipient_name" | "phone" | "shipping_address" | "shipping_city" | "shipping_amount" | "notes" | "subtotal" | "total"> & { status: OrderStatus };
+  lines: { id: string; quantity: number; unit_price: number | null }[];
+  removedLines: string[];
+};
+
+/** Full manual order edit (owner/admin; RLS enforces it): lines first, then the order row with recomputed money. */
 export function useUpdateOrder(s: Scope) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: { id: string; prevStatus: OrderStatus; status: OrderStatus; reference: string | null; total: number | null }) => {
-      const rows = must(await supabase.from("orders").update({ ...manualStatusPatch(v.prevStatus, v.status), reference: v.reference, total: v.total })
+    mutationFn: async (v: OrderEdit) => {
+      for (const l of v.lines) {
+        const total_price = l.unit_price == null ? null : Math.round(l.quantity * l.unit_price * 100) / 100;
+        const r = must(await supabase.from("order_items").update({ quantity: l.quantity, unit_price: l.unit_price, total_price })
+          .eq("id", l.id).eq("order_id", v.id).eq("workspace_id", s.workspaceId).select("id"));
+        if (!r?.length) throw new Error("لا تملك صلاحية التعديل");
+      }
+      if (v.removedLines.length) {
+        must(await supabase.from("order_items").delete().in("id", v.removedLines).eq("order_id", v.id).eq("workspace_id", s.workspaceId));
+      }
+      const { status, ...rest } = v.order;
+      const rows = must(await supabase.from("orders").update({ ...manualStatusPatch(v.prevStatus, status), ...rest })
         .eq("id", v.id).eq("workspace_id", s.workspaceId).select("id"));
       if (!rows?.length) throw new Error("لا تملك صلاحية التعديل");
     },
     onSuccess: () => invalidateOps(qc, s),
+  });
+}
+
+/** Applies a planned CSV status import; each row only changes if the order still has the status the file was planned against. */
+export function useImportOrderStatuses(s: Scope) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (changes: { id: string; from: OrderStatus; to: OrderStatus }[]) => {
+      let applied = 0, failed = 0;
+      for (const c of changes) {
+        const r = await supabase.from("orders").update(manualStatusPatch(c.from, c.to))
+          .eq("id", c.id).eq("workspace_id", s.workspaceId).eq("status", c.from).select("id");
+        if (r.error || !r.data?.length) failed++; else applied++;
+      }
+      return { applied, failed };
+    },
+    onSettled: () => invalidateOps(qc, s),
   });
 }
 

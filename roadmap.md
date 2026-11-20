@@ -8,3 +8,7 @@
 - [x] Product picture upload (device / drag & drop / camera), stored as relative storage paths
 - [x] Single active product auto-links to every conversation (no "which product?" question)
 - [x] Conversational order taking: collect 5 details, price from catalog + shipping, save order, then confirm
+- [x] Owner/admin full manual order editing (lines, recipient, address, shipping, notes, auto totals)
+- [x] Customer edits own order from chat only before it ships; shipped orders get a fixed "already shipped" reply
+- [x] Orders CSV download + CSV upload that bulk-updates order statuses (preview before applying)
+- [ ] Meta pixel (Conversions API): per-store pixel settings, send placed/delivered/returned orders, add "returned" order status

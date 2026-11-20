@@ -13,3 +13,21 @@ export function parseAmount(raw: string): number | null | "invalid" {
   const n = Number(t);
   return Number.isFinite(n) && n >= 0 ? n : "invalid";
 }
+
+/** Parses a typed line quantity: whole number ≥ 1, else invalid. */
+export function parseQuantity(raw: string): number | "invalid" {
+  const n = Number(raw.trim());
+  return Number.isInteger(n) && n >= 1 ? n : "invalid";
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Recomputes an edited order's money: subtotal = Σ quantity × unit price, total = subtotal + shipping.
+ * Returns null when there are no lines or any line has no price — then the total stays a manual field.
+ */
+export function orderTotals(lines: { quantity: number; unit_price: number | null }[], shipping: number | null): { subtotal: number; total: number } | null {
+  if (!lines.length || lines.some((l) => l.unit_price == null)) return null;
+  const subtotal = round2(lines.reduce((s, l) => s + l.quantity * (l.unit_price as number), 0));
+  return { subtotal, total: round2(subtotal + (shipping ?? 0)) };
+}

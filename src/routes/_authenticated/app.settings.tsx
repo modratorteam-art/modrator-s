@@ -15,6 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { LoadingState, ErrorState, PageHeader, Field } from "@/components/app/states";
 import { IntegrationSections } from "@/components/app/integrations-panel";
+import { PixelSettings } from "@/components/app/pixel-settings";
 
 export const Route = createFileRoute("/_authenticated/app/settings")({
   head: () => ({
@@ -108,6 +109,8 @@ function Settings() {
       )}
 
       <IntegrationSections />
+
+      <PixelSettings />
 
       <NewWorkspaceBox />
 

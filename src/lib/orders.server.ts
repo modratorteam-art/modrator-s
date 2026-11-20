@@ -4,7 +4,7 @@
 // The confirmation text is produced only after the order row is saved — never before.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
-import { askMissingText, askOptionText, cancelledText, confirmationText, feeFromCard, intakeApplies, looksLikeConfirmation, mergeDraft, missingSlots, orderReference, orderTotals, parseDraft, parseExtracted, pickOption, resolveShipping, type Extracted, type OptionPick, type OrderDraft, type PriceOption } from "@/core/orders/intake";
+import { askMissingText, askOptionText, cancelledText, confirmationText, customerCanEdit, CUSTOMER_EDITABLE_STATUSES, feeFromCard, intakeApplies, shippedLockedText, looksLikeConfirmation, mergeDraft, missingSlots, orderReference, orderTotals, parseDraft, parseExtracted, pickOption, resolveShipping, type Extracted, type OptionPick, type OrderDraft, type PriceOption } from "@/core/orders/intake";
 import { detectInjection, draftStatus } from "@/core/response";
 import { billedAiCall } from "./billing.server";
 import { estimateInputTokens } from "@/core/billing/pricing";
@@ -14,7 +14,7 @@ type Conv = Database["public"]["Tables"]["conversations"]["Row"];
 type Item = Database["public"]["Tables"]["catalog_items"]["Row"];
 type Settings = Database["public"]["Tables"]["system_settings"]["Row"];
 const j = (v: unknown) => v as Json;
-const OPEN: ("pending" | "confirmed")[] = ["pending", "confirmed"];
+const OPEN = [...CUSTOMER_EDITABLE_STATUSES];
 const MAX_INVALID = 3;
 
 export interface IntakeCtx {
@@ -37,8 +37,9 @@ export async function handleOrderIntake(db: DB, conv: Conv, c: IntakeCtx): Promi
   const order = conv.order_id
     ? (await db.from("orders").select("id, status, reference, recipient_name, phone, shipping_address, shipping_city, shipping_amount, currency, order_items(id, item_id, item_name, quantity, unit_price)").eq("id", conv.order_id).maybeSingle()).data
     : null;
-  const hasOpenOrder = !!order && (OPEN as string[]).includes(order.status);
-  if (!intakeApplies({ system: conv.system, intent: c.intent, draftActive: !!draft.active, hasOpenOrder, message: c.message })) return null;
+  const hasOpenOrder = !!order && customerCanEdit(order.status);
+  const hasShippedOrder = order?.status === "shipped";
+  if (!intakeApplies({ system: conv.system, intent: c.intent, draftActive: !!draft.active, hasOpenOrder, hasShippedOrder, message: c.message })) return null;
 
   const scope = { workspace_id: conv.workspace_id, system: conv.system };
   const { data: rates } = await db.from("shipping_rates").select("region, price").eq("workspace_id", conv.workspace_id).eq("system", conv.system).limit(100);
@@ -80,7 +81,8 @@ export async function handleOrderIntake(db: DB, conv: Conv, c: IntakeCtx): Promi
     else if (draft.active) { outcome = { kind: "reply", body: cancelledText(null), reason: "العميل أوقف الطلب قبل تسجيله" }; nextDraft = {}; }
     else return null;
   } else if (x.action === "modify" && order) {
-    if (!hasOpenOrder) outcome = { kind: "handoff", reason: "العميل يطلب تعديل طلب بعد شحنه/إغلاقه" };
+    if (order.status === "shipped") outcome = { kind: "reply", body: shippedLockedText(order.reference), reason: "العميل طلب تعديل طلب تم شحنه — التعديل مسموح فقط قبل الشحن", orderId: order.id };
+    else if (!hasOpenOrder) outcome = { kind: "handoff", reason: "العميل يطلب تعديل طلب بعد شحنه/إغلاقه" };
     else {
       const base: OrderDraft = { recipient_name: order.recipient_name, phone: order.phone, governorate: order.shipping_city, shipping_address: order.shipping_address, quantity: line?.quantity ?? null };
       const m = mergeDraft(base, x);
@@ -110,6 +112,7 @@ export async function handleOrderIntake(db: DB, conv: Conv, c: IntakeCtx): Promi
       nextDraft = d;
     } else {
       outcome = await createOrder(db, conv, c.item, d, pick, rates ?? [], c.settings);
+      if (outcome.kind === "reply" && !conv.is_test) await sendPixelNow(conv.workspace_id);
       nextDraft = outcome.kind === "reply" ? {} : d;
     }
   } else return null;
@@ -241,4 +244,12 @@ async function writeDraft(db: DB, conv: Conv, c: IntakeCtx, o: Outcome, x: { act
   }).select("id").single();
   if (row.error || !row.data) throw new Error(row.error?.message ?? "تعذر حفظ الرد");
   return row.data.id;
+}
+
+/** Sends the store's queued pixel events right after an order is saved (the scheduler retries anything left). */
+async function sendPixelNow(workspaceId: string) {
+  try {
+    const { dispatchPixelEvents } = await import("./pixel.server");
+    await dispatchPixelEvents(await admin(), { workspaceId, limit: 10 });
+  } catch (e) { console.error("pixel send failed", e instanceof Error ? e.message : e); }
 }

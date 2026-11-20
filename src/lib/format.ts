@@ -18,7 +18,7 @@ export const ITEM_STATUS: Record<string, string> = { draft: "مسودة", active
 export const CONV_STATUS: Record<string, string> = { open: "مفتوحة", needs_human: "تحتاج تدخلًا", closed: "مغلقة" };
 export const CHANNEL: Record<string, string> = { messenger: "Messenger", whatsapp: "WhatsApp", other: "أخرى" };
 export const ORDER_STATUS: Record<string, string> = {
-  pending: "قيد الانتظار", confirmed: "مؤكد", shipped: "تم الشحن", delivered: "تم التسليم", cancelled: "ملغي",
+  pending: "قيد الانتظار", confirmed: "مؤكد", shipped: "تم الشحن", delivered: "تم التسليم", returned: "مرتجع", cancelled: "ملغي",
 };
 export const BOOKING_STATUS: Record<string, string> = {
   pending: "قيد الانتظار", confirmed: "مؤكد", completed: "مكتمل", cancelled: "ملغي", no_show: "لم يحضر",

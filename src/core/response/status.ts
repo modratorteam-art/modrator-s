@@ -22,9 +22,9 @@ export interface StatusInput {
 }
 export type StatusAnswer = { action: "reply"; body: string; source: Source; recordId: string } | { action: "handoff"; reason: string };
 
-const ORDER_LABELS: Record<string, string> = { pending: "قيد المراجعة", confirmed: "مؤكد", shipped: "خرج للشحن", delivered: "مُسلَّم", cancelled: "ملغي" };
+const ORDER_LABELS: Record<string, string> = { pending: "قيد المراجعة", confirmed: "مؤكد", shipped: "خرج للشحن", delivered: "مُسلَّم", returned: "مرتجع", cancelled: "ملغي" };
 const BOOKING_LABELS: Record<string, string> = { pending: "قيد المراجعة", confirmed: "مؤكد", completed: "مكتمل", cancelled: "ملغي", no_show: "غياب عن الموعد" };
-const FINAL = ["delivered", "cancelled", "completed", "no_show"];
+const FINAL = ["delivered", "returned", "cancelled", "completed", "no_show"];
 
 const latin = (s: string) => s.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)));
 const normRef = (s: string) => latin(s).toLowerCase().replace(/[^a-z0-9]/g, "");

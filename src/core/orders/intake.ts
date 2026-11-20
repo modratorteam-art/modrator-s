@@ -219,11 +219,21 @@ export const mentionsOrderChange = (text: string) => CHANGE_RE.test(text);
 
 export const ORDER_INTENTS = ["place_order", "confirm_order"];
 /** Should this message go through order taking? */
-export function intakeApplies(a: { system: string; intent: string | null; draftActive: boolean; hasOpenOrder: boolean; message: string }): boolean {
+export function intakeApplies(a: { system: string; intent: string | null; draftActive: boolean; hasOpenOrder: boolean; hasShippedOrder?: boolean; message: string }): boolean {
   if (a.system !== "ecommerce") return false;
   if (a.draftActive) return true;
   if (a.intent && ORDER_INTENTS.includes(a.intent)) return true;
-  return a.hasOpenOrder && (a.intent === "cancel_order" || mentionsOrderChange(a.message));
+  // A shipped order still routes here so the customer is told plainly it can no longer be changed.
+  return (a.hasOpenOrder || !!a.hasShippedOrder) && (a.intent === "cancel_order" || mentionsOrderChange(a.message));
+}
+
+/** Customers may change their own order only until it leaves for shipping. */
+export const CUSTOMER_EDITABLE_STATUSES = ["pending", "confirmed"] as const;
+export const customerCanEdit = (status: string) => (CUSTOMER_EDITABLE_STATUSES as readonly string[]).includes(status);
+
+/** Fixed reply when a customer asks to change an order that has already shipped (nothing is changed). */
+export function shippedLockedText(reference: string | null): string {
+  return `طلبك${reference ? ` رقم #${reference}` : ""} اتشحن بالفعل يا فندم 🚚، فللأسف مش هنقدر نعدّل عليه دلوقتي. لو محتاج أي مساعدة تانية بخصوص الطلب ابعتلنا.`;
 }
 
 export function parseDraft(v: unknown): OrderDraft {

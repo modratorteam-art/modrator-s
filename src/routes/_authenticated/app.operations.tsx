@@ -3,11 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useScope } from "@/lib/scope";
 import { bookingsQuery, ordersQuery, useDeleteOperation, useUpdateBooking, useUpdateOrder } from "@/lib/operations";
-import { parseAmount } from "@/lib/manual-edit";
+import { orderTotals, parseAmount, parseQuantity } from "@/lib/manual-edit";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Pencil, Trash2 } from "lucide-react";
+import { ChevronDown, Pencil, Trash2, X } from "lucide-react";
 import { SYSTEMS } from "@/lib/systems";
 import { BOOKING_STATUS, ORDER_STATUS, fmtDate, fmtMoney } from "@/lib/format";
 import { Card } from "@/components/ui/card";
@@ -15,6 +15,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { FieldsTemplateButton, useCustomFields } from "@/components/app/dynamic-fields";
+import { OrdersCsvBar } from "@/components/app/orders-csv";
+import { useFlushPixel } from "@/lib/pixel";
 import { LoadingState, ErrorState, EmptyState, PageHeader, Confirm, Field } from "@/components/app/states";
 
 export const Route = createFileRoute("/_authenticated/app/operations")({
@@ -61,21 +63,30 @@ function Orders() {
   const { data, isLoading, error, refetch } = useQuery(ordersQuery(s));
   const [f, setF] = useState("all");
   const [editing, setEditing] = useState<string | null>(null);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const toggle = (id: string) => setOpen((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const list = (data ?? []).filter((o) => f === "all" || o.status === f);
   return (
     <>
+      {data && <OrdersCsvBar orders={data} />}
       <Filter value={f} set={setF} options={ORDER_STATUS} />
       {isLoading ? <LoadingState /> : error ? <ErrorState error={error} onRetry={() => refetch()} /> : list.length === 0 ? <EmptyState title="لا توجد طلبات" /> : (
         <div className="space-y-2">
           {list.map((o) => editing === o.id ? <OrderEditor key={o.id} o={o} onClose={() => setEditing(null)} /> : (
             <Card key={o.id} className="space-y-2 p-4 shadow-sm">
-              <div className="flex justify-between gap-2">
-                <p className="font-semibold">{o.reference ?? "بدون رقم"} · {fmtMoney(o.total, o.currency)}</p>
-                <span className="flex gap-1">
+              <button type="button" className="flex w-full items-start justify-between gap-2 text-start" aria-expanded={open.has(o.id)} onClick={() => toggle(o.id)}>
+                <div className="min-w-0">
+                  <p className="truncate font-semibold">{o.recipient_name ?? o.customers?.name ?? "عميل بدون اسم"}</p>
+                  <p className="text-sm text-muted-foreground"><span dir="ltr">{o.phone ?? "—"}</span> · {fmtMoney(o.total, o.currency)}</p>
+                </div>
+                <span className="flex shrink-0 items-center gap-1">
                   {o.is_test && <Badge variant="outline">تجريبي</Badge>}
                   <Badge variant="secondary">{ORDER_STATUS[o.status]}</Badge>
+                  <ChevronDown className={`size-4 text-muted-foreground transition-transform ${open.has(o.id) ? "rotate-180" : ""}`} />
                 </span>
-              </div>
+              </button>
+              {open.has(o.id) && (<>
+              <p className="text-sm font-medium">رقم الطلب: <span dir="ltr">{o.reference ?? "بدون رقم"}</span></p>
               {o.customers && <Link to="/app/customers/$id" params={{ id: o.customers.id }} className="text-sm text-link">{o.customers.name}</Link>}
               {o.order_items.length > 0 && (
                 <ul className="text-sm text-muted-foreground">
@@ -96,6 +107,7 @@ function Orders() {
               </p>
               <RecordFields id={o.id} />
               <OpActions id={o.id} label={`الطلب ${o.reference ?? ""}`.trim()} onEdit={() => setEditing(o.id)} />
+              </>)}
             </Card>
           ))}
         </div>
@@ -180,24 +192,104 @@ function StatusSelect({ value, onChange, options }: { value: string; onChange: (
   );
 }
 
-type OrderStatus = "pending" | "confirmed" | "shipped" | "delivered" | "cancelled";
-function OrderEditor({ o, onClose }: { o: { id: string; status: OrderStatus; reference: string | null; total: number | null; currency: string }; onClose: () => void }) {
+type OrderStatus = "pending" | "confirmed" | "shipped" | "delivered" | "returned" | "cancelled";
+type EditableOrder = {
+  id: string; status: OrderStatus; reference: string | null; total: number | null; currency: string;
+  recipient_name: string | null; phone: string | null; shipping_address: string | null; shipping_city: string | null;
+  shipping_amount: number | null; notes: string | null;
+  order_items: { id: string; item_name: string; quantity: number; unit_price: number | null }[];
+};
+const str = (n: number | null) => (n == null ? "" : String(n));
+
+function OrderEditor({ o, onClose }: { o: EditableOrder; onClose: () => void }) {
   const s = useScope();
   const save = useUpdateOrder(s);
-  const [v, setV] = useState({ status: o.status, reference: o.reference ?? "", total: o.total == null ? "" : String(o.total) });
-  const amount = parseAmount(v.total);
+  const pixel = useFlushPixel(s);
+  const [v, setV] = useState({
+    status: o.status, reference: o.reference ?? "", total: str(o.total),
+    recipient_name: o.recipient_name ?? "", phone: o.phone ?? "", shipping_address: o.shipping_address ?? "",
+    shipping_city: o.shipping_city ?? "", shipping: str(o.shipping_amount), notes: o.notes ?? "",
+  });
+  const [lines, setLines] = useState(o.order_items.map((i) => ({ id: i.id, name: i.item_name, qty: String(i.quantity), price: str(i.unit_price) })));
+  const [removed, setRemoved] = useState<string[]>([]);
+  const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV({ ...v, [k]: e.target.value });
+
+  const parsed = lines.map((l) => ({ id: l.id, quantity: parseQuantity(l.qty), unit_price: parseAmount(l.price) }));
+  const linesBad = parsed.some((l) => l.quantity === "invalid" || l.unit_price === "invalid");
+  const shipping = parseAmount(v.shipping);
+  const manualTotal = parseAmount(v.total);
+  const auto = linesBad || shipping === "invalid" ? null
+    : orderTotals(parsed as { quantity: number; unit_price: number | null }[], shipping);
+  const invalid = linesBad || shipping === "invalid" || (!auto && manualTotal === "invalid");
+
+  const submit = () => {
+    if (invalid) return;
+    save.mutate({
+      id: o.id, prevStatus: o.status, removedLines: removed,
+      lines: parsed as { id: string; quantity: number; unit_price: number | null }[],
+      order: {
+        status: v.status, reference: v.reference.trim() || null,
+        recipient_name: v.recipient_name.trim() || null, phone: v.phone.trim() || null,
+        shipping_address: v.shipping_address.trim() || null, shipping_city: v.shipping_city.trim() || null,
+        shipping_amount: shipping as number | null, notes: v.notes.trim() || null,
+        ...(auto ? { subtotal: auto.subtotal, total: auto.total } : { total: manualTotal as number | null }),
+      },
+    }, { onSuccess: () => { toast.success("تم حفظ الطلب"); onClose(); if (v.status !== o.status) pixel.mutate(); }, onError: (e) => toast.error(`فشل الحفظ: ${e.message}`) });
+  };
+
   return (
     <Card className="space-y-3 p-4 shadow-sm">
-      <Field label="الحالة"><StatusSelect value={v.status} onChange={(x) => setV({ ...v, status: x as OrderStatus })} options={ORDER_STATUS} /></Field>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="رقم الطلب"><Input dir="ltr" value={v.reference} onChange={(e) => setV({ ...v, reference: e.target.value })} /></Field>
-        <Field label={`الإجمالي (${o.currency})`}><Input dir="ltr" inputMode="decimal" value={v.total} onChange={(e) => setV({ ...v, total: e.target.value })} /></Field>
+        <Field label="الحالة"><StatusSelect value={v.status} onChange={(x) => setV({ ...v, status: x as OrderStatus })} options={ORDER_STATUS} /></Field>
+        <Field label="رقم الطلب"><Input dir="ltr" value={v.reference} onChange={set("reference")} /></Field>
       </div>
-      {amount === "invalid" && <p className="text-xs text-destructive">اكتب رقمًا صحيحًا أكبر من أو يساوي صفر.</p>}
+
+      {lines.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-sm font-medium">المنتجات</p>
+          {lines.map((l, idx) => (
+            <div key={l.id} className="space-y-2 rounded-lg border p-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm">{l.name}</p>
+                {lines.length > 1 && (
+                  <Button size="sm" variant="ghost" className="h-7 px-2 text-destructive hover:text-destructive" aria-label={`إزالة ${l.name}`}
+                    onClick={() => { setLines(lines.filter((x) => x.id !== l.id)); setRemoved([...removed, l.id]); }}>
+                    <X className="size-4" />
+                  </Button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="الكمية"><Input dir="ltr" inputMode="numeric" value={l.qty}
+                  onChange={(e) => setLines(lines.map((x, j) => (j === idx ? { ...x, qty: e.target.value } : x)))} /></Field>
+                <Field label={`سعر القطعة (${o.currency})`}><Input dir="ltr" inputMode="decimal" value={l.price}
+                  onChange={(e) => setLines(lines.map((x, j) => (j === idx ? { ...x, price: e.target.value } : x)))} /></Field>
+              </div>
+            </div>
+          ))}
+          {linesBad && <p className="text-xs text-destructive">الكمية رقم صحيح من 1 فأكثر، والسعر رقم أكبر من أو يساوي صفر.</p>}
+        </div>
+      )}
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="اسم المستلم"><Input value={v.recipient_name} onChange={set("recipient_name")} /></Field>
+        <Field label="الهاتف"><Input dir="ltr" inputMode="tel" value={v.phone} onChange={set("phone")} /></Field>
+        <Field label="العنوان"><Input value={v.shipping_address} onChange={set("shipping_address")} /></Field>
+        <Field label="المدينة / المحافظة"><Input value={v.shipping_city} onChange={set("shipping_city")} /></Field>
+        <Field label={`الشحن (${o.currency})`}><Input dir="ltr" inputMode="decimal" value={v.shipping} onChange={set("shipping")} /></Field>
+        {auto ? (
+          <Field label={`الإجمالي (${o.currency})`}>
+            <p className="rounded-md border bg-muted/50 px-3 py-2 text-sm" dir="ltr">{fmtMoney(auto.total, o.currency)}</p>
+          </Field>
+        ) : (
+          <Field label={`الإجمالي (${o.currency})`}><Input dir="ltr" inputMode="decimal" value={v.total} onChange={set("total")} /></Field>
+        )}
+      </div>
+      {auto && <p className="text-xs text-muted-foreground">الإجمالي يُحسب تلقائيًا: المنتجات {fmtMoney(auto.subtotal, o.currency)} + الشحن.</p>}
+      {(shipping === "invalid" || (!auto && manualTotal === "invalid")) && <p className="text-xs text-destructive">اكتب رقمًا صحيحًا أكبر من أو يساوي صفر.</p>}
+      <Field label="ملاحظات"><Textarea rows={2} value={v.notes} onChange={set("notes")} /></Field>
+
       <div className="flex gap-2">
-        <Button size="sm" disabled={save.isPending || amount === "invalid"} onClick={() => amount !== "invalid" && save.mutate(
-          { id: o.id, prevStatus: o.status, status: v.status, reference: v.reference.trim() || null, total: amount },
-          { onSuccess: () => { toast.success("تم حفظ الطلب"); onClose(); }, onError: (e) => toast.error(`فشل الحفظ: ${e.message}`) })}>حفظ</Button>
+        <Button size="sm" disabled={save.isPending || invalid} onClick={submit}>حفظ</Button>
         <Button size="sm" variant="ghost" onClick={onClose}>إلغاء</Button>
       </div>
     </Card>

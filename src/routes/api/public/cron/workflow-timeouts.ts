@@ -25,7 +25,9 @@ export const Route = createFileRoute("/api/public/cron/workflow-timeouts")({
           // Maintenance lives here, never on the webhook path: due webhook rows, send retries, idle auto-close.
           const { recoverDue } = await import("@/lib/channels.server");
           const rec = await recoverDue(supabaseAdmin, 25).catch((e) => { console.error("recovery sweep failed", e instanceof Error ? e.message : e); return null; });
-          return Response.json({ checkedAt: r.checkedAt, checked: r.checked, due: r.due, fired: r.fired, skipped: r.skipped, errors: r.errors.length, recovered: rec });
+          const { dispatchPixelEvents } = await import("@/lib/pixel.server");
+          const pixel = await dispatchPixelEvents(supabaseAdmin, { limit: 100 }).catch((e) => { console.error("pixel sweep failed", e instanceof Error ? e.message : e); return null; });
+          return Response.json({ checkedAt: r.checkedAt, checked: r.checked, due: r.due, fired: r.fired, skipped: r.skipped, errors: r.errors.length, recovered: rec, pixel });
         } catch (e) {
           console.error("timeout sweep failed", e instanceof Error ? e.message : e);
           return new Response("error", { status: 500 });
