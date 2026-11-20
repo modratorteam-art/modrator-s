@@ -7,6 +7,7 @@ import { CHANNEL, CONV_STATUS, fmtDate } from "@/lib/format";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { NeedsHumanCards } from "@/components/app/learning-cards";
 import { LoadingState, ErrorState, EmptyState, PageHeader } from "@/components/app/states";
 
 export const Route = createFileRoute("/_authenticated/app/conversations/")({
@@ -49,7 +50,7 @@ function Conversations() {
           ))}
         </div>
       </div>
-      {isLoading ? <LoadingState /> : error ? <ErrorState error={error} onRetry={() => refetch()} /> : list.length === 0 ? (
+      {f === "needs_human" ? <NeedsHumanCards /> : isLoading ? <LoadingState /> : error ? <ErrorState error={error} onRetry={() => refetch()} /> : list.length === 0 ? (
         <EmptyState title="لا توجد محادثات" hint="ستظهر المحادثات هنا بعد ربط القنوات في المرحلة الرابعة." />
       ) : (
         <div className="space-y-2">
