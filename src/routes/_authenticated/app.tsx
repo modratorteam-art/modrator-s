@@ -78,6 +78,8 @@ function AppLayout() {
     { to: "/app/catalog", label: t.items },
     { to: "/app/operations", label: t.orders },
     { to: "/app/guidance", label: "بطاقات التوجيه" },
+    { to: "/app/knowledge/assistant", label: "مساعد تطوير المعرفة" },
+    { to: "/app/knowledge/review", label: "مركز مراجعة المعرفة" },
     { to: "/app/offers", label: "العروض المرتبطة" },
     { to: "/app/policies", label: "السياسات" },
     { to: "/app/wallet", label: "المحفظة" },
