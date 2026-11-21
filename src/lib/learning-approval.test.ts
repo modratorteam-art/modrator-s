@@ -131,3 +131,54 @@ describe("reply supported by photos and voice", () => {
     expect(s.values.size).toBe(0); expect(s.delivered).toEqual([]);
   });
 });
+
+import { planDelivery } from "@/core/learning/approval";
+describe("approval checks the live chat before sending the old draft", () => {
+  const f = [{ id: "f1", label: "الحجم", scope: "item", active: true, data_type: "text" }];
+  it("owner replied manually after the question → old draft cancelled, nothing sent", async () => {
+    const { s, ports } = world(f, null);
+    const cancelled: string[] = []; const reprocessed: string[] = [];
+    ports.timeline = async () => ({ questionId: "m1", questionAt: "2026-01-01T10:00:00Z", after: [{ id: "m2", direction: "outbound", body: "ردّي اليدوي", created_at: "2026-01-01T10:05:00Z" }] });
+    ports.cancelDraft = async (id) => { cancelled.push(id); };
+    ports.reprocess = async (_c, m) => { reprocessed.push(m.id); return { status: "sent" }; };
+    const r = await runApproval(ports, input);
+    expect(s.delivered).toEqual([]);
+    expect(cancelled).toEqual(["d1"]);
+    expect(reprocessed).toEqual([]);
+    expect(r.status === "done" && r.plan).toBe("skip");
+    expect(s.values.get("i1:f1")).toBe("30 × 40 سم");
+  });
+  it("customer wrote again → old draft cancelled and the latest message is answered with the new card", async () => {
+    const { s, ports } = world(f, null);
+    const order: string[] = [];
+    ports.createGuidanceCard = async () => { order.push("card"); return "g1"; };
+    ports.timeline = async () => ({ questionId: "m1", questionAt: "t", after: [{ id: "m3", direction: "inbound", body: "طيب والسعر؟", created_at: "t2" }] });
+    ports.cancelDraft = async () => { order.push("cancel"); };
+    ports.reprocess = async (_c, m) => { order.push(`reprocess:${m.id}`); return { status: "sent" }; };
+    const r = await runApproval(ports, input);
+    expect(order).toEqual(["card", "cancel", "reprocess:m3"]);
+    expect(s.delivered).toEqual([]);
+    expect(r.status === "done" && r.delivered).toBe(true);
+  });
+  it("nothing new in the chat → old draft cancelled, the real question re-evaluated by the engine", async () => {
+    expect(planDelivery({ questionId: "m1", questionAt: "t", questionBody: "حجمها؟", after: [] }).action).toBe("reevaluate");
+    const { s, ports } = world(f, null);
+    const order: string[] = [];
+    ports.timeline = async () => ({ questionId: "m1", questionAt: "t", questionBody: "حجمها؟", after: [] });
+    ports.cancelDraft = async () => { order.push("cancel"); };
+    ports.reprocess = async (_c, m) => { order.push(`reprocess:${m.id}`); return { status: "sent" }; };
+    const r = await runApproval(ports, input);
+    expect(order).toEqual(["cancel", "reprocess:m1"]);
+    expect(s.delivered).toEqual([]);
+    expect(r.status === "done" && r.plan).toBe("reevaluate");
+  });
+  it("engine produces no valid reply → nothing is sent, old draft not used", async () => {
+    const { s, ports } = world(f, null);
+    ports.timeline = async () => ({ questionId: "m1", questionAt: "t", questionBody: "حجمها؟", after: [] });
+    ports.cancelDraft = async () => {};
+    ports.reprocess = async () => ({ status: "failed", error: "لم يُنتج المحرك ردًا جديدًا" });
+    const r = await runApproval(ports, input);
+    expect(s.delivered).toEqual([]);
+    expect(r.status === "done" && r.delivered).toBe(false);
+  });
+});

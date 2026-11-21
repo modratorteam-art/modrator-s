@@ -100,6 +100,12 @@ export interface ApprovalPorts {
   /** Rejects media outside this workspace/system or missing from storage. */
   checkMedia?(media: Attachment[]): Promise<void>;
   resume(conversationId: string): Promise<void>;
+  /** Live chat state at approval time: the draft's question and every message after it (oldest first). */
+  timeline?(): Promise<ApprovalTimeline>;
+  /** Cancels the held draft (never sent); reason is kept on the draft. */
+  cancelDraft?(draftId: string, reason: string): Promise<void>;
+  /** Runs the engine on the customer's latest message, so the card just saved applies to the current context. */
+  reprocess?(conversationId: string, latest: { id: string; body: string }): Promise<{ status: string; error?: string | null }>;
   createGuidanceCard?(card: GuidanceCardDef): Promise<string>;
   /** Existing active guidance card of this workspace/system; null when missing. */
   loadCard?(cardId: string): Promise<CardContent | null>;
@@ -111,7 +117,33 @@ export interface ApprovalPorts {
 }
 export type ApprovalResult =
   | { status: "conflict"; existing: string; fieldId: string | null }
-  | { status: "done"; target: Target; fieldCreated: { id: string; label: string } | null; aiUsed: boolean; delivery: string; deliveryError: string | null; delivered: boolean; resumed: boolean; guidanceCardId: string | null };
+  | { status: "done"; target: Target; fieldCreated: { id: string; label: string } | null; aiUsed: boolean; delivery: string; deliveryError: string | null; delivered: boolean; resumed: boolean; guidanceCardId: string | null; plan: DeliveryPlan["action"] };
+
+export interface TimelineMessage { id: string; direction: string; body: string; created_at: string }
+export interface ApprovalTimeline { questionId: string | null; questionAt: string | null; questionBody?: string | null; after: TimelineMessage[] }
+export type DeliveryPlan =
+  | { action: "send" }
+  | { action: "skip"; reason: string }
+  | { action: "reprocess"; latest: { id: string; body: string }; reason: string }
+  | { action: "reevaluate"; latest: { id: string; body: string }; reason: string };
+export const REPLIED_REASON = "تم الرد على العميل يدويًا بعد هذا السؤال — أُلغي الرد القديم ولم يُرسل";
+export const REEVALUATE_REASON = "اعتُمدت البطاقة — أُلغي الرد القديم وأُعيد تقييم سؤال العميل بالمحرك الحالي";
+export const NEWER_INBOUND_REASON = "أرسل العميل رسائل أحدث — أُلغي الرد القديم وأُعيدت المعالجة على آخر رسالة";
+
+/** Decides what approval does with the old held draft, from the live chat state (pure).
+ *  Newest customer message unanswered → reprocess it; already answered after the question → skip; nothing new → send. */
+export function planDelivery(t: ApprovalTimeline | null): DeliveryPlan {
+  if (!t) return { action: "send" };
+  const after = t.after.filter((m) => m.direction === "inbound" || m.direction === "outbound");
+  if (!after.length) {
+    // Nothing new: re-run the live engine on the customer's real question (never the old draft).
+    if (t.questionId && t.questionBody?.trim()) return { action: "reevaluate", latest: { id: t.questionId, body: t.questionBody }, reason: REEVALUATE_REASON };
+    return { action: "send" };
+  }
+  const last = after[after.length - 1]!;
+  if (last.direction === "inbound") return { action: "reprocess", latest: { id: last.id, body: last.body }, reason: NEWER_INBOUND_REASON };
+  return { action: "skip", reason: REPLIED_REASON };
+}
 
 /** Delivery outcomes that mean the customer got (or will get) the reply. */
 export const DELIVERED_STATES = ["simulated", "pending", "sending", "retry", "accepted", "sent", "delivered", "read"];
@@ -149,6 +181,36 @@ function knowledgeTarget(input: ApprovalInput, ctx: ApprovalContext): Target {
 
 function ownerFor(input: ApprovalInput, ctx: ApprovalContext, scope: ValueScope): string | null {
   return scope === "item" ? input.itemId ?? null : scope === "variant" ? input.variantId ?? null : scope === "customer" ? ctx.customerId : ctx.orderId;
+}
+
+type Outcome = { delivery: string; deliveryError: string | null; delivered: boolean; resumed: boolean; plan: DeliveryPlan["action"] };
+
+/** Phrase + send the old draft only when the chat is still waiting on that question; otherwise cancel it and,
+ *  when the customer wrote again, let the engine answer the latest message with the newly approved card. */
+async function finish(ports: ApprovalPorts, draftId: string, ctx: ApprovalContext, instruction: string, outgoing: Attachment[]): Promise<Outcome> {
+  let plan: DeliveryPlan;
+  try { plan = planDelivery(ports.timeline ? await ports.timeline() : null); } catch { plan = { action: "send" }; }
+  // Without an engine port (e.g. tests/legacy), re-evaluation falls back to phrasing the approved answer.
+  if (plan.action === "reevaluate" && !ports.reprocess) plan = { action: "send" };
+  if (plan.action !== "send") {
+    await ports.cancelDraft?.(draftId, plan.reason);
+    await ports.resume(ctx.conversationId);
+    if (plan.action === "skip") return { delivery: "skipped", deliveryError: null, delivered: false, resumed: true, plan: plan.action };
+    let r: { status: string; error?: string | null };
+    try { r = ports.reprocess ? await ports.reprocess(ctx.conversationId, plan.latest) : { status: "failed", error: "إعادة المعالجة غير متاحة" }; }
+    catch (e) { r = { status: "failed", error: e instanceof Error ? e.message : String(e) }; }
+    return { delivery: r.status, deliveryError: r.error ?? null, delivered: DELIVERED_STATES.includes(r.status), resumed: true, plan: plan.action };
+  }
+  let reply: string | null = null;
+  try { reply = ports.phrase ? await ports.phrase({ question: ctx.question, instruction: withMediaNote(instruction, outgoing), conversationId: ctx.conversationId }) : null; } catch { reply = null; }
+  let delivery: { status: string; error?: string | null };
+  if (!reply?.trim()) delivery = { status: "failed", error: "تعذرت صياغة الرد بالذكاء الاصطناعي — لم يُرسل شيء للعميل" };
+  else if (inventedLinks(reply, instruction).length) delivery = { status: "failed", error: `الرد المقترح احتوى على رابط غير موجود في تعليماتك (${inventedLinks(reply, instruction).join("، ")}) — لم يُرسل شيء للعميل` };
+  else try { delivery = await ports.deliver(draftId, reply.trim(), outgoing); }
+  catch (e) { delivery = { status: "failed", error: e instanceof Error ? e.message : String(e) }; }
+  const delivered = DELIVERED_STATES.includes(delivery.status);
+  if (delivered) await ports.resume(ctx.conversationId);
+  return { delivery: delivery.status, deliveryError: delivery.error ?? null, delivered, resumed: delivered, plan: "send" };
 }
 
 export async function runApproval(ports: ApprovalPorts, input: ApprovalInput): Promise<ApprovalResult> {
@@ -220,19 +282,9 @@ export async function runApproval(ports: ApprovalPorts, input: ApprovalInput): P
   await ports.save(target, value);
   const guidanceCardId = ports.createGuidanceCard ? await ports.createGuidanceCard(guidanceCardFor(input, ctx.question)) : null;
 
-  // 5) Send the approved reply, then 6) reopen automatic replies — only once the customer actually got it.
-  let delivery: { status: string; error?: string | null };
-  // The owner's text is an instruction, never the message itself: it is always rephrased by the AI first.
-  let reply: string | null = null;
-  const outgoing = sendableMedia(media);
-  try { reply = ports.phrase ? await ports.phrase({ question: ctx.question, instruction: withMediaNote(body, outgoing), conversationId: ctx.conversationId }) : null; } catch { reply = null; }
-  if (!reply?.trim()) delivery = { status: "failed", error: "تعذرت صياغة الرد بالذكاء الاصطناعي — لم يُرسل شيء للعميل" };
-  else if (inventedLinks(reply, body).length) delivery = { status: "failed", error: `الرد المقترح احتوى على رابط غير موجود في تعليماتك (${inventedLinks(reply, body).join("، ")}) — لم يُرسل شيء للعميل` };
-  else try { delivery = await ports.deliver(input.draftId, reply.trim(), outgoing); }
-  catch (e) { delivery = { status: "failed", error: e instanceof Error ? e.message : String(e) }; }
-  const delivered = DELIVERED_STATES.includes(delivery.status);
-  if (delivered) await ports.resume(ctx.conversationId);
-  return { status: "done", target, fieldCreated, aiUsed, delivery: delivery.status, deliveryError: delivery.error ?? null, delivered, resumed: delivered, guidanceCardId };
+  // 5) Send (or cancel/reprocess) based on the live chat, then 6) reopen automatic replies.
+  const out = await finish(ports, input.draftId, ctx, body, sendableMedia(media));
+  return { status: "done", target, fieldCreated, aiUsed, guidanceCardId, ...out };
 }
 
 /** Links the AI wrote that the owner's own text never contained (e.g. "your-image-link-here.com"). Pictures go as attachments. */
@@ -273,15 +325,6 @@ export async function runReuse(ports: ApprovalPorts, input: { draftId: string; c
   const instruction = [card.description, card.resolve_text ? `فك التعارض: ${card.resolve_text}` : "", card.dont_text ? `لا تفعل: ${card.dont_text}` : ""].filter(Boolean).join("\n").trim();
   if (!instruction) throw new Error("البطاقة المختارة لا تحتوي على توجيهات");
   const ctx = await ports.load(input.draftId);
-  let reply: string | null = null;
-  const outgoing = sendableMedia(card.do_media ?? [], card.dont_media);
-  try { reply = ports.phrase ? await ports.phrase({ question: ctx.question, instruction: withMediaNote(instruction, outgoing), conversationId: ctx.conversationId }) : null; } catch { reply = null; }
-  let delivery: { status: string; error?: string | null };
-  if (!reply?.trim()) delivery = { status: "failed", error: "تعذرت صياغة الرد بالذكاء الاصطناعي — لم يُرسل شيء للعميل" };
-  else if (inventedLinks(reply, instruction).length) delivery = { status: "failed", error: `الرد المقترح احتوى على رابط غير موجود في تعليماتك (${inventedLinks(reply, instruction).join("، ")}) — لم يُرسل شيء للعميل` };
-  else try { delivery = await ports.deliver(input.draftId, reply.trim(), outgoing); }
-  catch (e) { delivery = { status: "failed", error: e instanceof Error ? e.message : String(e) }; }
-  const delivered = DELIVERED_STATES.includes(delivery.status);
-  if (delivered) await ports.resume(ctx.conversationId);
-  return { status: "done", target: { kind: "workspace_knowledge", title: "", ruleKind: "faq" }, fieldCreated: null, aiUsed: true, delivery: delivery.status, deliveryError: delivery.error ?? null, delivered, resumed: delivered, guidanceCardId: card.id };
+  const out = await finish(ports, input.draftId, ctx, instruction, sendableMedia(card.do_media ?? [], card.dont_media));
+  return { status: "done", target: { kind: "workspace_knowledge", title: "", ruleKind: "faq" }, fieldCreated: null, aiUsed: true, guidanceCardId: card.id, ...out };
 }

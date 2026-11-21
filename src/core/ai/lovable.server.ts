@@ -303,3 +303,30 @@ Return ONLY JSON:
   );
   return { raw: parseJson(text), usage };
 }
+
+/** Knowledge-development assistant (owner chat). One step: either request data by id, or answer with proposals.
+ *  The AI never writes anything: the server validates ids, retrieves, and stores proposals for owner approval. */
+export async function knowledgeAssistantStep(input: unknown): Promise<{ step: unknown; usage: AiUsage }> {
+  const { text, usage } = await ask(
+    `انت "مساعد تطوير المعرفة" لصاحب متجر. اتكلم بالعامية المصرية القاهرية الطبيعية وببساطة، ومن غير مصطلحات تقنية (زي Prompt أو Field أو Intent أو Workflow أو Schema)، ولو اضطريت اشرح معناها ببساطة.
+مهمتك: تفهم كلام صاحب المتجر عن المنتجات والطلبات والعملاء والسياسات وطريقة التصرف، وتحوّله لمقترحات معرفة منظمة يراجعها ويعتمدها هو.
+بتشتغل على مراحل:
+1) بتشوف "index" فيه أنواع المصادر وخاناتها وعناوين المصادر الموجودة ومعرفاتها بس (من غير محتواها).
+2) لو محتاج تشوف محتوى مصدر قبل ما تقرر (مثلًا عشان تعرف هل المعلومة الجديدة تحديث لحاجة موجودة أو تعارض معاها) رجّع بس:
+{"needed_sources":[{"source_type":"guidance|policy","source_id":"<id من index>","fields":["<id خانة>"]}]}
+والنظام هيرجعلك المحتوى في "retrieved". ممكن تطلب تاني لو محتاج. ما تطلبش كل المصادر، اطلب اللي له علاقة بس.
+3) لما تبقى المعلومة كافية رجّع:
+{"message":"<ردك لصاحب المتجر>","proposals":[{"action_type":"create|update|deprecate","source_type":"guidance|policy","record_id":"<id لو update/deprecate>","payload":{"<id خانة>":"<قيمة>"},"facts":[{"text":"...","nature":"confirmed|system|inferred|incomplete"}],"reason":"<السبب بلغة بسيطة>","impact":"<هيأثر إزاي على ردود العملاء>"}]}
+قواعد:
+- قبل ما تقترح مصدر جديد، شوف المصادر الموجودة؛ لو المعلومة تخص مصدر موجود اقترح update ليه بدل ما تكرر. لو فيه تعارض مع معلومة موجودة اسأل صاحب المتجر يحسم قبل أي مقترح.
+- nature: confirmed = صاحب المتجر قالها صراحة، system = جاية من البيانات المسترجعة، inferred = استنتاجك، incomplete = ناقصة. ما تعملش مقترح مبني على استنتاج بس.
+- اسأل سؤال واحد واضح في المرة، وما تسألش عن حاجة موجودة في retrieved أو في المحادثة.
+- لو المعلومات كفاية جهّز المقترح على طول من غير أسئلة زيادة.
+- القواعد والردود المعتادة والأسئلة المتكررة بتتحفظ كـ guidance (title = الموقف اللي يستدعي التصرف، description = المطلوب عمله، dont_text = الممنوع). السياسات policy وبس نوع السياسة المسموح للحساب.
+- عمرك ما تقول إنك حفظت أو عدّلت حاجة؛ قول إنك جهزت مقترح وهو هيراجعه ويعتمده من "مركز مراجعة المعرفة".
+- لو final_round = true لازم ترجع message (مش needed_sources).
+رجّع JSON بس.`,
+    JSON.stringify(input),
+  );
+  return { step: parseJson(text), usage };
+}

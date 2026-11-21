@@ -96,7 +96,7 @@ export async function ingestEchoes(db: DB, payload: any) {
       if (!conv) continue;
       const ins = await db.from("messages").insert({ workspace_id: conn.workspace_id, system: conn.system, conversation_id: conv.id, direction: "outbound", body: m.type === "text" ? String(m.text?.body ?? "") : `[${m.type}]`, external_id: String(m.id) });
       if (ins.error && ins.error.code !== "23505") throw new Error(ins.error.message);
-      await db.from("conversations").update({ auto_reply_paused: true, last_message_at: new Date().toISOString() }).eq("id", conv.id);
+      await db.from("conversations").update({ auto_reply_paused: true, pause_reason: null, last_message_at: new Date().toISOString() }).eq("id", conv.id);
     }
   }
 }

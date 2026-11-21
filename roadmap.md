@@ -11,4 +11,4 @@
 - [x] Owner/admin full manual order editing (lines, recipient, address, shipping, notes, auto totals)
 - [x] Customer edits own order from chat only before it ships; shipped orders get a fixed "already shipped" reply
 - [x] Orders CSV download + CSV upload that bulk-updates order statuses (preview before applying)
-- [ ] Meta pixel (Conversions API): per-store pixel settings, send placed/delivered/returned orders, add "returned" order status
+- [x] Meta pixel (Conversions API): per-store pixel settings, send placed/delivered/returned orders, add "returned" order status

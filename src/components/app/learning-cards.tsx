@@ -68,7 +68,9 @@ export function CandidateCard({ c, onGuidance, collapsible = false }: { c: Candi
         const parts = ["تم الاعتماد وأُضيف كبطاقة توجيه"];
         if (r.fieldCreated) parts.push(`أُنشئت خانة «${r.fieldCreated.label}» تلقائيًا`);
         else if (r.target.kind === "field_value" && r.target.fieldLabel) parts.push(`حُفظ في خانة «${r.target.fieldLabel}»`);
-        if (r.delivered) { parts.push("وأُرسل الرد للعميل مع تشغيل الرد الآلي"); toast.success(parts.join("، ")); }
+        if (r.plan === "skip") toast.success(`${parts.join("، ")} — تم الرد على العميل يدويًا بعد هذا السؤال، فأُلغي الرد القديم ولم يُرسل`);
+        else if (r.plan === "reprocess" && r.delivered) toast.success(`${parts.join("، ")} — أرسل العميل رسالة أحدث، فأُلغي الرد القديم ورُدّ على آخر رسالة بالبطاقة الجديدة`);
+        else if (r.delivered) { parts.push("وأُرسل الرد للعميل مع تشغيل الرد الآلي"); toast.success(parts.join("، ")); }
         else toast.warning(`${parts.join("، ")} — لكن تعذّر إرسال الرد${r.deliveryError ? `: ${r.deliveryError}` : ""}`);
       },
       onError: (e) => toast.error(e.message),
@@ -99,7 +101,9 @@ export function CandidateCard({ c, onGuidance, collapsible = false }: { c: Candi
       onSuccess: async (r) => {
         if (r.status !== "done") return;
         try { await cf.persist(cardId); } catch (e) { toast.error((e as Error).message); }
-        if (r.delivered) toast.success("حُدّثت نفس البطاقة (بدون نسخة جديدة) وأُرسل رد مصاغ للعميل وعاد الرد الآلي");
+        if (r.plan === "skip") toast.success("حُدّثت البطاقة — تم الرد على العميل يدويًا بعد هذا السؤال، فأُلغي الرد القديم ولم يُرسل");
+        else if (r.plan === "reprocess" && r.delivered) toast.success("حُدّثت البطاقة — أُلغي الرد القديم ورُدّ على آخر رسالة للعميل بالبطاقة");
+        else if (r.delivered) toast.success("حُدّثت نفس البطاقة (بدون نسخة جديدة) وأُرسل رد مصاغ للعميل وعاد الرد الآلي");
         else toast.warning(`حُدّثت البطاقة — لكن تعذّر إرسال الرد${r.deliveryError ? `: ${r.deliveryError}` : ""}`);
       },
       onError: (e) => toast.error(e.message),

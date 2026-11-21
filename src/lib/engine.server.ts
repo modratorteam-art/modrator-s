@@ -5,7 +5,7 @@ import type { Database, Json } from "@/integrations/supabase/types";
 import { finalizeIntent, unavailableEvaluation, intentInputHash, INTENT_RULES_VERSION, type IntentEvaluation, type IntentInput, type IntentProvider } from "@/core/intent";
 import { applyInOrder, canHandoff, parseDefinition, runWorkflow, selectFlow, shouldLeaveFlow, WAIT_UNTIL_KEY, type Effect, type FlowCandidate, type RunResult } from "@/core/workflow";
 import { choosePath, cleanNeeds, guidanceForPrompt, priceNeedsItem, resolveCurrentItem, resolveSituations, resolveGeneralIntent, selectCards, sourceKindsFor, validateDecision, type GuidanceCard, type Situation } from "@/core/guidance";
-import { cleanFollowup } from "@/core/workflow/followup";
+import { autoResumeOnReply, cleanFollowup, pauseReasonFor } from "@/core/workflow/followup";
 import { decideReply, detectInjection, draftStatus, filterCited, validateReply, allowedReplySources, numbersIn, type Source } from "@/core/response";
 import { answerStatusInquiry, isStatusInquiry, type StatusRecord } from "@/core/response/status";
 import { replyGuidanceMedia } from "@/core/guidance/media";
@@ -106,7 +106,17 @@ async function loadHistory(db: DB, conversationId: string) {
 async function pipeline(db: DB, conv: Conv, eventId: string, a: ProcessArgs, intentProvider: IntentProvider) {
   const scope = { workspace_id: conv.workspace_id, system: conv.system };
   // Guard before classification, card selection, workflow effects and paid generation.
-  const live = must(await db.from("conversations").select("auto_reply_paused, status").eq("id", conv.id).single());
+  const live = must(await db.from("conversations").select("auto_reply_paused, status, pause_reason").eq("id", conv.id).single());
+  // Customer came back after the follow-up handed over for silence: resume so their order/question is handled.
+  if (autoResumeOnReply(live, a.eventType)) {
+    must(await db.from("conversations").update({ auto_reply_paused: false, status: "open", pause_reason: null }).eq("id", conv.id));
+    must(await db.from("workflow_executions").update({ status: "waiting" }).eq("conversation_id", conv.id).eq("status", "paused"));
+    const ce = await db.from("conversation_events").insert({ ...scope, conversation_id: conv.id, event: "auto_resumed",
+      details: j({ reason: "عاد العميل بعد انتهاء مهلة المتابعة — استؤنف الرد التلقائي", event_id: eventId }) });
+    if (ce.error) console.error("auto resume log failed", ce.error.message);
+    live.auto_reply_paused = false; live.status = "open";
+    conv.auto_reply_paused = false; conv.status = "open";
+  }
   if (live.auto_reply_paused) return { drafts: [], workflow: { status: "paused", error: null }, intentError: null };
   const transcript = await loadHistory(db, conv.id);
   let currentIndex = a.messageId ? transcript.findIndex((m) => m.id === a.messageId) : -1;
@@ -254,7 +264,7 @@ async function pipeline(db: DB, conv: Conv, eventId: string, a: ProcessArgs, int
   // 5. Effects (registered actions only, idempotent per event+node+index)
   const drafts: string[] = [];
   const res = await applyInOrder(run.effects, async (eff) => {
-    const r = await applyEffect(db, conv, eff, { eventId, evaluation, evalId: evalRow.id, executionId: run.executionId, message, history, item: item.data, settings: settings.data, providerAvailable: intentProvider.available() && !intentError, messageId: a.messageId ?? null, guidance, catalogItems });
+    const r = await applyEffect(db, conv, eff, { eventId, evaluation, evalId: evalRow.id, executionId: run.executionId, message, history, item: item.data, settings: settings.data, providerAvailable: intentProvider.available() && !intentError, messageId: a.messageId ?? null, guidance, catalogItems, eventType: a.eventType });
     if (r) drafts.push(r);
   });
   if (res.failed && run.executionId) {
@@ -266,7 +276,7 @@ async function pipeline(db: DB, conv: Conv, eventId: string, a: ProcessArgs, int
   // No workflow active → still produce a reply decision directly.
   if (!run.executionId && a.eventType !== "resume" && a.eventType !== "timeout") {
     const r = await applyEffect(db, conv, { idempotencyKey: `${eventId}:direct:0`, nodeId: "direct", action: { type: "draft_reply" } },
-      { eventId, evaluation, evalId: evalRow.id, executionId: null, message, history, item: item.data, settings: settings.data, providerAvailable: intentProvider.available() && !intentError, messageId: a.messageId ?? null, guidance, catalogItems });
+      { eventId, evaluation, evalId: evalRow.id, executionId: null, message, history, item: item.data, settings: settings.data, providerAvailable: intentProvider.available() && !intentError, messageId: a.messageId ?? null, guidance, catalogItems, eventType: a.eventType });
     if (r) drafts.push(r);
   }
   return { intent: evaluation, workflow: { status: run.status, current: run.current, error: run.error ?? null, executionId: run.executionId }, drafts, intentError };
@@ -523,13 +533,14 @@ async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
   settings: Database["public"]["Tables"]["system_settings"]["Row"] | null; providerAvailable: boolean; messageId: string | null;
   guidance?: { cards: GuidanceCard[]; situations: Situation[] };
   catalogItems?: { id: string; name: string }[];
+  eventType?: ProcessArgs["eventType"];
 }): Promise<string | null> {
   const scope = { workspace_id: conv.workspace_id, system: conv.system };
   if (eff.action.type === "request_human" || eff.action.type === "pause_auto_reply") {
     // Re-read live state before acting
     const live = must(await db.from("conversations").select("auto_reply_paused, status").eq("id", conv.id).single());
     if (!live.auto_reply_paused || (eff.action.type === "request_human" && live.status !== "needs_human"))
-      must(await db.from("conversations").update({ auto_reply_paused: true, ...(eff.action.type === "request_human" ? { status: "needs_human" as const } : {}) }).eq("id", conv.id));
+      must(await db.from("conversations").update({ auto_reply_paused: true, pause_reason: pauseReasonFor(c.eventType ?? ""), ...(eff.action.type === "request_human" ? { status: "needs_human" as const } : {}) }).eq("id", conv.id));
     conv.auto_reply_paused = true;
     return null;
   }
@@ -727,8 +738,9 @@ export async function manualReply(db: DB, userId: string, a: { conversationId: s
   const conv = must(await db.from("conversations").select("*").eq("id", a.conversationId).maybeSingle());
   if (!conv) throw new Error("المحادثة غير موجودة");
   const scope = { workspace_id: conv.workspace_id, system: conv.system };
-  if (!conv.auto_reply_paused || conv.status !== "needs_human")
-    must(await db.from("conversations").update({ auto_reply_paused: true, status: "needs_human" }).eq("id", conv.id));
+  // The owner took over: never auto-resume this pause (clears a follow-up pause reason).
+  if (!conv.auto_reply_paused || conv.status !== "needs_human" || conv.pause_reason)
+    must(await db.from("conversations").update({ auto_reply_paused: true, status: "needs_human", pause_reason: null }).eq("id", conv.id));
   const [ev, exec, lastIn] = await Promise.all([
     db.from("intent_evaluations").select("id, primary_intent").eq("conversation_id", conv.id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
     db.from("workflow_executions").select("id, current_node, flows(name)").eq("conversation_id", conv.id).in("status", ["running", "waiting", "paused"]).order("created_at", { ascending: false }).limit(1).maybeSingle(),

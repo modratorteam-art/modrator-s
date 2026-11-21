@@ -19,7 +19,7 @@ const valueTable = (s: ValueScope) => s === "item" ? { table: "item_field_values
 
 export async function learningPorts(db: DB, userId: string, draftId: string): Promise<ApprovalPorts> {
   const d = (await db.from("reply_drafts")
-    .select("id, workspace_id, system, conversation_id, status, mode, origin, messages(body), conversations(customer_id, item_id, catalog_items(name))")
+    .select("id, workspace_id, system, conversation_id, status, mode, origin, message_id, created_at, messages(body, created_at), conversations(customer_id, item_id, catalog_items(name))")
     .eq("id", draftId).maybeSingle()).data;
   if (!d) throw new Error("الرد غير موجود أو لا تملك صلاحية الوصول");
   if (d.status !== "draft" || d.origin !== "engine" || (d.mode !== "held" && d.mode !== "human")) throw new Error("تم التعامل مع هذا السؤال مسبقًا");
@@ -27,7 +27,8 @@ export async function learningPorts(db: DB, userId: string, draftId: string): Pr
   if (role.error || !role.data) throw new Error("الاعتماد متاح لمالك المساحة أو المدير فقط");
   const ws = d.workspace_id, system = d.system;
   const conv = d.conversations as { customer_id: string | null; item_id: string | null; catalog_items: { name: string } | null } | null;
-  const question = ((d.messages as { body: string | null } | null)?.body ?? "").trim();
+  const qMsg = d.messages as { body: string | null; created_at: string } | null;
+  const question = (qMsg?.body ?? "").trim();
 
   return {
     async load() {
@@ -148,6 +149,31 @@ export async function learningPorts(db: DB, userId: string, draftId: string): Pr
     async updateCard(cardId, patch) {
       const rows = must(await db.from("guidance_cards").update({ description: patch.description, dont_text: patch.dont_text, item_ids: patch.item_ids, ...(patch.do_media ? { do_media: patch.do_media as unknown as Json } : {}) }).eq("id", cardId).eq("workspace_id", ws).eq("system", system).eq("status", "active").select("id"));
       if (!rows.length) throw new Error("لا تملك صلاحية تعديل هذه البطاقة");
+    },
+    async timeline() {
+      const since = qMsg?.created_at ?? d.created_at;
+      const r = must(await db.from("messages").select("id, direction, body, created_at").eq("conversation_id", d.conversation_id).gt("created_at", since).order("created_at", { ascending: true }).limit(50));
+      return { questionId: d.message_id, questionAt: since, questionBody: question, after: r.filter((m) => m.id !== d.message_id).map((m) => ({ id: m.id, direction: m.direction, body: m.body ?? "", created_at: m.created_at })) };
+    },
+    async cancelDraft(id, reason) {
+      must(await db.from("reply_drafts").update({ status: "cancelled", hold_reason: reason }).eq("id", id).eq("status", "draft").select("id"));
+    },
+    async reprocess(conversationId, latest) {
+      // Same path as a fresh inbound: process + send under one lease; the new card is already saved, so it applies.
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { processEvent } = await import("./engine.server");
+      const { deliverDraft } = await import("./channels.server");
+      const { lovableIntentProvider } = await import("@/core/ai/lovable.server");
+      const { withConversationLease } = await import("./lease.server");
+      let status = "failed"; let error: string | null = "لم يُنتج المحرك ردًا جديدًا";
+      await withConversationLease(conversationId, async (lease) => {
+        const out = await processEvent(supabaseAdmin, null, { conversationId, eventType: "customer_message", text: latest.body, messageId: latest.id, dedupeKey: `relearn:${draftId}:${latest.id}` }, lovableIntentProvider, { lease });
+        for (const id of (out as { drafts?: string[] }).drafts ?? []) {
+          const r = await deliverDraft(supabaseAdmin, id, { onlyAuto: true, lease }) as { status: string; error?: string | null };
+          status = r.status; error = r.error ?? null;
+        }
+      });
+      return { status, error };
     },
     async resume(conversationId) {
       const { resumeAuto } = await import("./engine.server");

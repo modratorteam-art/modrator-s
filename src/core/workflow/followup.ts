@@ -87,3 +87,15 @@ export function settingsFromPreviews(prev: MigrationPreview[], base: FollowupSet
     pause_after_handoff: prev.some((p) => p.pause) || base.pause_after_handoff,
   });
 }
+
+/** Pause caused only by the follow-up running out (customer went quiet), not by a person or a problem. */
+export const FOLLOWUP_PAUSE_REASON = "followup_timeout";
+/**
+ * The customer coming back after a follow-up handover resumes automation for that message, so orders and
+ * questions are handled again. Any other pause (manual reply, conflict, missing data, repetition) stays manual.
+ */
+export function autoResumeOnReply(conv: { auto_reply_paused: boolean; pause_reason: string | null }, eventType: string): boolean {
+  return conv.auto_reply_paused && conv.pause_reason === FOLLOWUP_PAUSE_REASON && (eventType === "customer_message" || eventType === "test_message");
+}
+/** Reason to store when an effect pauses the chat: only a timeout-driven handover is the follow-up kind. */
+export const pauseReasonFor = (eventType: string): string | null => (eventType === "timeout" ? FOLLOWUP_PAUSE_REASON : null);

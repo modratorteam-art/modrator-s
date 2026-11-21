@@ -96,7 +96,7 @@ async function closeCandidate(s: Scope, id: string) {
 
 export type ApproveOutcome =
   | { status: "conflict"; existing: string; fieldId: string | null }
-  | { status: "done"; fieldCreated: { id: string; label: string } | null; delivered: boolean; resumed: boolean; deliveryError: string | null; target: { kind: string; fieldLabel?: string }; guidanceCardId: string | null };
+  | { status: "done"; fieldCreated: { id: string; label: string } | null; delivered: boolean; resumed: boolean; deliveryError: string | null; target: { kind: string; fieldLabel?: string }; guidanceCardId: string | null; plan?: "send" | "skip" | "reprocess" };
 
 /** Answer with an existing guidance card (optionally edited in place): the AI phrases its instruction, no new card is created. */
 export function useReuseGuidance(_s: Scope) {
