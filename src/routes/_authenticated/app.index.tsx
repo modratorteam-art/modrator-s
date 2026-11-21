@@ -4,6 +4,7 @@ import { useScope } from "@/lib/scope";
 import { dashboardQuery } from "@/lib/operations";
 import { SYSTEMS } from "@/lib/systems";
 import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { LoadingState, ErrorState, PageHeader, NotActiveNote } from "@/components/app/states";
 
 export const Route = createFileRoute("/_authenticated/app/")({
@@ -46,7 +47,10 @@ function Dashboard() {
   const { data, isLoading, error, refetch } = useQuery(dashboardQuery(s));
   return (
     <>
-      <PageHeader title="الرئيسية" />
+      <PageHeader
+        title="الرئيسية"
+        action={<Button asChild size="sm"><Link to="/app/knowledge/assistant">المساعد الذكي</Link></Button>}
+      />
       {isLoading ? (
         <LoadingState rows={2} />
       ) : error || !data ? (

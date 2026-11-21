@@ -61,6 +61,7 @@
   --color-turquoise-foreground: var(--turquoise-foreground);
   --color-aqua: var(--aqua);
   --color-gold: var(--gold);
+  --color-success: var(--success);
   --color-sky: var(--sky);
   --color-link: var(--link);
   --color-on-brand: var(--on-brand);
@@ -103,6 +104,7 @@
   --turquoise-foreground: oklch(0.391 0.088 241.3);
   --aqua: oklch(0.784 0.144 178.8);         /* #00D6BA */
   --gold: oklch(0.85 0.174 86.6);           /* #FFC400 */
+  --success: oklch(0.55 0.15 150);
   --sky: oklch(0.659 0.181 248.8);          /* #0096FA */
   --link: oklch(0.605 0.217 257.2);         /* #007BFF */
   --on-brand: oklch(1 0 0);

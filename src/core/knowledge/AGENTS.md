@@ -1,0 +1,2 @@
+# src/core/knowledge rules
+- Held replies are auto-reviewed before the owner sees them (`review.ts` pure, `src/lib/knowledge-gap-review.server.ts` runs it from the assistant page and the cron route): one review per draft claimed by `knowledge_threads.origin_ref = draft:<id>`; only `needs_owner` becomes a visible `operational` topic, other verdicts are hidden `origin = review` threads (no new table/migration). `resolved` needs a retrieved evidence id, else `uncertain`, so unproven answers never skip the owner.

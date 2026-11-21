@@ -1,41 +1,32 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+// Knowledge proposals awaiting approval + history + versions, shown inside the smart assistant page.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useScope } from "@/lib/scope";
-import { knowledgeProposalsQuery, knowledgeVersionsQuery, diffFields, type KProposal } from "@/lib/knowledge-review";
+import { knowledgeProposalsQuery, knowledgeVersionsQuery, diffFields, proposalView, type KProposal } from "@/lib/knowledge-review";
 import { approveKnowledgeProposal, rejectKnowledgeProposal, rollbackKnowledgeVersion } from "@/lib/knowledge.functions";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
-import { PageHeader, LoadingState, ErrorState, EmptyState, Confirm } from "@/components/app/states";
-
-const T = "مركز مراجعة المعرفة — Modrator";
-const D = "راجع مقترحات المعرفة: اعتمد أو عدّل أو ارفض، وتراجع عن أي نسخة سابقة.";
-export const Route = createFileRoute("/_authenticated/app/knowledge/review")({
-  head: () => ({ meta: [{ title: T }, { name: "description", content: D }, { property: "og:title", content: T }, { property: "og:description", content: D }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
-  component: ReviewPage,
-});
+import { LoadingState, ErrorState, EmptyState, Confirm } from "@/components/app/states";
 
 const ACTION: Record<string, string> = { create: "إضافة", update: "تعديل", merge: "دمج", split: "تقسيم", deprecate: "إيقاف", schema_change: "تغيير حقول" };
 const NATURE: Record<string, string> = { confirmed: "مؤكد", system: "من النظام", inferred: "استنتاج", incomplete: "ناقص" };
 
-function ReviewPage() {
+export function KnowledgeApprovals() {
   const s = useScope();
   const [tab, setTab] = useState<"open" | "done" | "versions">("open");
   return (
-    <div className="space-y-4">
-      <PageHeader title="مركز مراجعة المعرفة" subtitle={D} />
+    <Card className="space-y-3 p-4">
       <div className="flex flex-wrap gap-2">
-        <Button variant={tab === "open" ? "default" : "outline"} onClick={() => setTab("open")}>بانتظار الاعتماد</Button>
-        <Button variant={tab === "done" ? "default" : "outline"} onClick={() => setTab("done")}>تم التعامل معها</Button>
-        <Button variant={tab === "versions" ? "default" : "outline"} onClick={() => setTab("versions")}>سجل النسخ</Button>
-        <Button variant="ghost" asChild><Link to="/app/knowledge/assistant">مساعد تطوير المعرفة</Link></Button>
+        <Button size="sm" variant={tab === "open" ? "default" : "outline"} onClick={() => setTab("open")}>بانتظار الاعتماد</Button>
+        <Button size="sm" variant={tab === "done" ? "default" : "outline"} onClick={() => setTab("done")}>تم التعامل معها</Button>
+        <Button size="sm" variant={tab === "versions" ? "default" : "outline"} onClick={() => setTab("versions")}>سجل النسخ</Button>
       </div>
       {tab === "versions" ? <Versions /> : <Proposals open={tab === "open"} key={tab + s.workspaceId} />}
-    </div>
+    </Card>
   );
 }
 
@@ -57,6 +48,7 @@ function ProposalCard({ p, open }: { p: KProposal; open: boolean }) {
   const [draft, setDraft] = useState(() => JSON.stringify(p.proposed_payload, null, 2));
   const [busy, setBusy] = useState(false);
   const diff = diffFields(p.base_snapshot, p.proposed_payload);
+  const view = proposalView(p);
 
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     setBusy(true);
@@ -81,6 +73,7 @@ function ProposalCard({ p, open }: { p: KProposal; open: boolean }) {
       {p.reason_context ? <p className="text-sm"><b>السبب: </b>{p.reason_context}</p> : null}
       {p.impact ? <p className="text-sm"><b>الأثر: </b>{p.impact}</p> : null}
       {p.facts?.length ? <ul className="space-y-1 text-sm">{p.facts.map((f, i) => <li key={i}><Badge variant="outline" className="me-2">{NATURE[f.nature] ?? f.nature}</Badge>{f.text}</li>)}</ul> : null}
+      {view.kind === "diff" ? (
       <div className="space-y-2">
         {diff.map((d) => (
           <div key={d.key} className="grid gap-2 rounded-md border p-2 text-sm md:grid-cols-[120px_1fr_1fr]">
@@ -90,6 +83,7 @@ function ProposalCard({ p, open }: { p: KProposal; open: boolean }) {
           </div>
         ))}
       </div>
+      ) : <AdvancedView view={view} />}
       {open ? (
         <>
           {edit ? <Textarea dir="ltr" rows={6} value={draft} onChange={(e) => setDraft(e.target.value)} /> : null}
@@ -101,6 +95,47 @@ function ProposalCard({ p, open }: { p: KProposal; open: boolean }) {
         </>
       ) : null}
     </Card>
+  );
+}
+
+function Row({ k, v }: { k: string; v: string }) {
+  return <div className="grid grid-cols-[110px_1fr] gap-2 text-sm"><span className="text-muted-foreground">{k}</span><span className="whitespace-pre-wrap break-words">{v || "—"}</span></div>;
+}
+
+function AdvancedView({ view }: { view: Exclude<ReturnType<typeof proposalView>, { kind: "diff" }> }) {
+  if (view.kind === "split") return (
+    <div className="space-y-2">
+      <p className="text-sm font-medium">ستُقسَّم البطاقة إلى {view.parts.length} بطاقات جديدة، وتُؤرشف الأصلية:</p>
+      <div className="grid gap-2 md:grid-cols-2">
+        {view.parts.map((x, i) => (
+          <div key={i} className="space-y-1 rounded-md border bg-primary/5 p-3">
+            <Badge variant="outline">جزء {i + 1}</Badge>
+            <Row k="العنوان" v={x.title} /><Row k="المحتوى" v={x.description} />{x.purpose ? <Row k="الهدف" v={x.purpose} /> : null}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+  if (view.kind === "merge") return (
+    <div className="grid gap-2 md:grid-cols-2">
+      <div className="space-y-1 rounded-md border bg-primary/5 p-3">
+        <Badge>البطاقة المستهدفة (تبقى)</Badge>
+        <p className="font-mono text-xs text-muted-foreground" dir="ltr">{view.targetId ?? "—"}</p>
+        <p className="pt-1 text-sm font-medium">المحتوى بعد الدمج:</p>
+        {view.merged.map((m) => <Row key={m.key} k={m.key} v={m.value} />)}
+      </div>
+      <div className="space-y-1 rounded-md border bg-destructive/5 p-3">
+        <Badge variant="destructive">ستُؤرشف ({view.mergeIds.length})</Badge>
+        {view.mergeIds.map((id) => <p key={id} className="font-mono text-xs" dir="ltr">{id}</p>)}
+      </div>
+    </div>
+  );
+  return (
+    <div className="space-y-1 rounded-md border bg-muted/40 p-3">
+      <Badge variant="outline">{view.mode === "create" ? "إنشاء خانة جديدة" : "إعادة تسمية خانة"}</Badge>
+      <Row k="اسم الخانة" v={view.field_name} /><Row k="النطاق" v={view.scope} /><Row k="المفتاح" v={view.field_key} />
+      {view.data_type ? <Row k="نوع القيمة" v={view.data_type} /> : null}{view.description ? <Row k="الوصف" v={view.description} /> : null}
+    </div>
   );
 }
 

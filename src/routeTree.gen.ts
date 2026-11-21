@@ -41,7 +41,6 @@ import { Route as AuthenticatedAppCustomersIdRouteImport } from './routes/_authe
 import { Route as AuthenticatedAppFlowsIndexRouteImport } from './routes/_authenticated/app.flows.index'
 import { Route as AuthenticatedAppFlowsIdRouteImport } from './routes/_authenticated/app.flows.$id'
 import { Route as AuthenticatedAppKnowledgeAssistantRouteImport } from './routes/_authenticated/app.knowledge.assistant'
-import { Route as AuthenticatedAppKnowledgeReviewRouteImport } from './routes/_authenticated/app.knowledge.review'
 import { Route as ApiPublicCronWorkflowTimeoutsRouteImport } from './routes/api/public/cron/workflow-timeouts'
 import { Route as ApiPublicMessengerWebhookRouteImport } from './routes/api/public/messenger/webhook'
 import { Route as ApiPublicMetaDataDeletionRouteImport } from './routes/api/public/meta/data-deletion'
@@ -230,12 +229,6 @@ const AuthenticatedAppKnowledgeAssistantRoute =
     path: '/knowledge/assistant',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
-const AuthenticatedAppKnowledgeReviewRoute =
-  AuthenticatedAppKnowledgeReviewRouteImport.update({
-    id: '/knowledge/review',
-    path: '/knowledge/review',
-    getParentRoute: () => AuthenticatedAppRoute,
-  } as any)
 const ApiPublicCronWorkflowTimeoutsRoute =
   ApiPublicCronWorkflowTimeoutsRouteImport.update({
     id: '/api/public/cron/workflow-timeouts',
@@ -312,7 +305,6 @@ export interface FileRoutesByFullPath {
   '/app/customers/$id': typeof AuthenticatedAppCustomersIdRoute
   '/app/flows/$id': typeof AuthenticatedAppFlowsIdRoute
   '/app/knowledge/assistant': typeof AuthenticatedAppKnowledgeAssistantRoute
-  '/app/knowledge/review': typeof AuthenticatedAppKnowledgeReviewRoute
   '/api/public/cron/workflow-timeouts': typeof ApiPublicCronWorkflowTimeoutsRoute
   '/api/public/messenger/webhook': typeof ApiPublicMessengerWebhookRoute
   '/api/public/meta/data-deletion': typeof ApiPublicMetaDataDeletionRoute
@@ -352,7 +344,6 @@ export interface FileRoutesByTo {
   '/app/customers/$id': typeof AuthenticatedAppCustomersIdRoute
   '/app/flows/$id': typeof AuthenticatedAppFlowsIdRoute
   '/app/knowledge/assistant': typeof AuthenticatedAppKnowledgeAssistantRoute
-  '/app/knowledge/review': typeof AuthenticatedAppKnowledgeReviewRoute
   '/api/public/cron/workflow-timeouts': typeof ApiPublicCronWorkflowTimeoutsRoute
   '/api/public/messenger/webhook': typeof ApiPublicMessengerWebhookRoute
   '/api/public/meta/data-deletion': typeof ApiPublicMetaDataDeletionRoute
@@ -396,7 +387,6 @@ export interface FileRoutesById {
   '/_authenticated/app/customers/$id': typeof AuthenticatedAppCustomersIdRoute
   '/_authenticated/app/flows/$id': typeof AuthenticatedAppFlowsIdRoute
   '/_authenticated/app/knowledge/assistant': typeof AuthenticatedAppKnowledgeAssistantRoute
-  '/_authenticated/app/knowledge/review': typeof AuthenticatedAppKnowledgeReviewRoute
   '/api/public/cron/workflow-timeouts': typeof ApiPublicCronWorkflowTimeoutsRoute
   '/api/public/messenger/webhook': typeof ApiPublicMessengerWebhookRoute
   '/api/public/meta/data-deletion': typeof ApiPublicMetaDataDeletionRoute
@@ -440,7 +430,6 @@ export interface FileRouteTypes {
     | '/app/customers/$id'
     | '/app/flows/$id'
     | '/app/knowledge/assistant'
-    | '/app/knowledge/review'
     | '/api/public/cron/workflow-timeouts'
     | '/api/public/messenger/webhook'
     | '/api/public/meta/data-deletion'
@@ -480,7 +469,6 @@ export interface FileRouteTypes {
     | '/app/customers/$id'
     | '/app/flows/$id'
     | '/app/knowledge/assistant'
-    | '/app/knowledge/review'
     | '/api/public/cron/workflow-timeouts'
     | '/api/public/messenger/webhook'
     | '/api/public/meta/data-deletion'
@@ -523,7 +511,6 @@ export interface FileRouteTypes {
     | '/_authenticated/app/customers/$id'
     | '/_authenticated/app/flows/$id'
     | '/_authenticated/app/knowledge/assistant'
-    | '/_authenticated/app/knowledge/review'
     | '/api/public/cron/workflow-timeouts'
     | '/api/public/messenger/webhook'
     | '/api/public/meta/data-deletion'
@@ -778,13 +765,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppKnowledgeAssistantRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
-    '/_authenticated/app/knowledge/review': {
-      id: '/_authenticated/app/knowledge/review'
-      path: '/knowledge/review'
-      fullPath: '/app/knowledge/review'
-      preLoaderRoute: typeof AuthenticatedAppKnowledgeReviewRouteImport
-      parentRoute: typeof AuthenticatedAppRoute
-    }
     '/api/public/cron/workflow-timeouts': {
       id: '/api/public/cron/workflow-timeouts'
       path: '/api/public/cron/workflow-timeouts'
@@ -886,7 +866,6 @@ interface AuthenticatedAppRouteChildren {
   AuthenticatedAppCustomersIdRoute: typeof AuthenticatedAppCustomersIdRoute
   AuthenticatedAppFlowsIdRoute: typeof AuthenticatedAppFlowsIdRoute
   AuthenticatedAppKnowledgeAssistantRoute: typeof AuthenticatedAppKnowledgeAssistantRoute
-  AuthenticatedAppKnowledgeReviewRoute: typeof AuthenticatedAppKnowledgeReviewRoute
   AuthenticatedAppCatalogIndexRoute: typeof AuthenticatedAppCatalogIndexRoute
   AuthenticatedAppConversationsIndexRoute: typeof AuthenticatedAppConversationsIndexRoute
   AuthenticatedAppCustomersIndexRoute: typeof AuthenticatedAppCustomersIndexRoute
@@ -909,7 +888,6 @@ const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
   AuthenticatedAppFlowsIdRoute: AuthenticatedAppFlowsIdRoute,
   AuthenticatedAppKnowledgeAssistantRoute:
     AuthenticatedAppKnowledgeAssistantRoute,
-  AuthenticatedAppKnowledgeReviewRoute: AuthenticatedAppKnowledgeReviewRoute,
   AuthenticatedAppCatalogIndexRoute: AuthenticatedAppCatalogIndexRoute,
   AuthenticatedAppConversationsIndexRoute:
     AuthenticatedAppConversationsIndexRoute,

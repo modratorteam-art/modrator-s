@@ -5,13 +5,23 @@ import { policyAllowed } from "@/core/policies";
 
 // Only types the live reply engine reads through the registry (guidance cards, account policies), so every
 // approved change actually reaches customers. Rules/FAQs become guidance cards.
-export type KnowledgeType = "guidance" | "policy";
+// Catalog, variants, shipping and offers are read-only context (edited on their own pages); custom fields
+// ("field") are changed through schema_change proposals.
+export type KnowledgeType = "guidance" | "policy" | "item" | "variant" | "shipping" | "offer" | "field";
+export const WRITABLE_TYPES: KnowledgeType[] = ["guidance", "policy", "field"];
+export const FIELD_PROPOSAL_SCOPES = ["item", "variant", "customer", "order", "guidance", "offer", "faq"] as const;
+export const FIELD_PROPOSAL_TYPES = ["text", "long_text", "number", "money", "list", "boolean", "date"] as const;
 export type BusinessSystem = "ecommerce" | "services";
 
 /** Editable fields per source type, exactly as the DB's knowledge_row/knowledge_write handle them. */
 export const KNOWLEDGE_TYPES: Record<KnowledgeType, { name: string; fields: Record<string, string> }> = {
   guidance: { name: "بطاقة توجيه", fields: { title: "الحالة التي تستدعي التصرف", description: "ما يجب فعله", dont_text: "ما لا يجب فعله", resolve_text: "فك التعارض", item_ids: "المنتجات المرتبطة", status: "الحالة" } },
   policy: { name: "سياسة", fields: { policy_key: "نوع السياسة", title: "العنوان", content: "نص السياسة", active: "مفعلة" } },
+  item: { name: "منتج/خدمة", fields: { name: "الاسم", summary: "الملخص", description: "الوصف", price: "السعر", currency: "العملة", status: "الحالة" } },
+  variant: { name: "متغير", fields: { name: "الاسم", option_type: "نوع الخيار", price: "السعر", stock: "المخزون", notes: "ملاحظات", status: "الحالة", item_id: "المنتج" } },
+  shipping: { name: "سعر شحن", fields: { region: "المنطقة", price: "السعر" } },
+  offer: { name: "عرض/ترشيح", fields: { name: "الاسم", offer_type: "النوع", description: "الوصف", terms: "الشروط", item_id: "المنتج", active: "مفعل" } },
+  field: { name: "خانة بيانات", fields: { scope: "مكان الخانة", label: "اسم الخانة", description: "الوصف", data_type: "نوع القيمة", active: "مفعلة" } },
 };
 export const MAX_NEEDS = 10;
 /** Safety cap on index→retrieve cycles per owner message (the AI stops earlier when it has enough). */
@@ -52,35 +62,58 @@ export function validateNeeds(raw: unknown, index: KnowledgeIndex): { accepted: 
 
 export type FactNature = "confirmed" | "system" | "inferred" | "incomplete";
 export interface Fact { text: string; nature: FactNature }
-export interface Proposal { action_type: "create" | "update" | "deprecate"; source_type: KnowledgeType; record_id: string | null; payload: Record<string, unknown>; facts: Fact[]; reason: string; impact: string }
+export type ActionType = "create" | "update" | "deprecate" | "merge" | "split" | "schema_change";
+export interface Proposal { action_type: ActionType; source_type: KnowledgeType; record_id: string | null; payload: Record<string, unknown>; facts: Fact[]; reason: string; impact: string }
 
 /** Turns the AI's proposal into a safe one, or explains why it was dropped.
  *  Only owner-confirmed (or system) facts may become an operating rule; inferences alone never do. */
 export function validateProposal(raw: unknown, index: KnowledgeIndex, system: BusinessSystem): { ok: true; proposal: Proposal } | { ok: false; error: string } {
   const r = obj(raw);
   const action = r["action_type"];
-  if (action !== "create" && action !== "update" && action !== "deprecate") return { ok: false, error: "نوع تغيير غير مدعوم" };
+  if (!["create", "update", "deprecate", "merge", "split", "schema_change"].includes(String(action))) return { ok: false, error: "نوع تغيير غير مدعوم" };
   if (!isType(r["source_type"])) return { ok: false, error: "نوع مصدر غير مدعوم" };
   const type = r["source_type"];
+  if (!WRITABLE_TYPES.includes(type)) return { ok: false, error: "هذا المصدر يُعدَّل من صفحته فقط" };
+  if ((action === "merge" || action === "split") && type !== "guidance") return { ok: false, error: "الدمج والتقسيم لبطاقات التوجيه فقط" };
+  if ((type === "field") !== (action === "schema_change")) return { ok: false, error: "تغيير الخانات يتم بمقترح تغيير حقول فقط" };
   const facts: Fact[] = (Array.isArray(r["facts"]) ? r["facts"] : []).map((f) => obj(f)).filter((f) => typeof f["text"] === "string")
     .map((f) => ({ text: String(f["text"]).slice(0, 500), nature: (["confirmed", "system", "inferred", "incomplete"].includes(String(f["nature"])) ? f["nature"] : "inferred") as FactNature }));
   if (!facts.some((f) => f.nature === "confirmed" || f.nature === "system")) return { ok: false, error: "لا توجد معلومة أكدها صاحب المتجر" };
+  const isCreate = action === "create" || (action === "schema_change" && !r["record_id"]);
   let record: string | null = null;
-  if (action !== "create") {
+  if (!isCreate) {
     const s = index.sources.find((x) => x.source_id === r["record_id"] && x.source_type === type);
     if (!s) return { ok: false, error: "المصدر المطلوب تعديله غير موجود في هذا المتجر" };
     record = s.source_id;
   }
   const allowed = Object.keys(KNOWLEDGE_TYPES[type].fields);
-  const payload: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(obj(r["payload"]))) if (allowed.includes(k) && v !== undefined && v !== null) payload[k] = v;
-  if (action !== "deprecate" && !Object.keys(payload).length) return { ok: false, error: "المقترح لا يحتوي على تغييرات" };
-  if (type === "policy" && action !== "update") {
-    if (action === "create" && (typeof payload["policy_key"] !== "string" || !policyAllowed(system, payload["policy_key"] as string))) return { ok: false, error: "هذه السياسة لا تخص نوع حسابك" };
+  const raw0 = obj(r["payload"]);
+  const pick = (o: Record<string, unknown>) => { const out: Record<string, unknown> = {}; for (const [k, v] of Object.entries(o)) if (allowed.includes(k) && v !== undefined && v !== null) out[k] = v; return out; };
+  const payload: Record<string, unknown> = pick(raw0);
+  if (action === "merge") {
+    const ids = (Array.isArray(raw0["merge_ids"]) ? raw0["merge_ids"] : []).filter((id) => id !== record && index.sources.some((x) => x.source_id === id && x.source_type === "guidance"));
+    if (!ids.length) return { ok: false, error: "الدمج يحتاج بطاقة أخرى موجودة على الأقل" };
+    payload["merge_ids"] = [...new Set(ids)];
   }
+  if (action === "split") {
+    const parts = (Array.isArray(raw0["parts"]) ? raw0["parts"] : []).map((x) => pick(obj(x))).filter((x) => typeof x["title"] === "string" && (x["title"] as string).trim());
+    if (parts.length < 2) return { ok: false, error: "التقسيم يحتاج جزأين لهما عنوان على الأقل" };
+    for (const k of Object.keys(payload)) delete payload[k];
+    payload["parts"] = parts.slice(0, 10);
+  }
+  if (type === "field") {
+    if (record) { delete payload["scope"]; delete payload["data_type"]; }
+    else {
+      if (!FIELD_PROPOSAL_SCOPES.includes(payload["scope"] as never)) return { ok: false, error: "مكان الخانة غير صحيح" };
+      if (!FIELD_PROPOSAL_TYPES.includes((payload["data_type"] ?? "text") as never)) return { ok: false, error: "نوع قيمة الخانة غير صحيح" };
+      if (!(typeof payload["label"] === "string" && payload["label"].trim().length >= 2)) return { ok: false, error: "الخانة تحتاج اسمًا" };
+    }
+  }
+  if (action !== "deprecate" && !Object.keys(payload).length) return { ok: false, error: "المقترح لا يحتوي على تغييرات" };
+  if (type === "policy" && action === "create" && (typeof payload["policy_key"] !== "string" || !policyAllowed(system, payload["policy_key"] as string))) return { ok: false, error: "هذه السياسة لا تخص نوع حسابك" };
   if (type === "policy" && action === "update") delete payload["policy_key"];
   if (action === "create" && type === "guidance" && !(typeof payload["title"] === "string" && (payload["title"] as string).trim())) return { ok: false, error: "البطاقة تحتاج عنوانًا" };
-  return { ok: true, proposal: { action_type: action, source_type: type, record_id: record, payload, facts, reason: String(r["reason"] ?? "").slice(0, 1000), impact: String(r["impact"] ?? "").slice(0, 1000) } };
+  return { ok: true, proposal: { action_type: action as ActionType, source_type: type, record_id: record, payload, facts, reason: String(r["reason"] ?? "").slice(0, 1000), impact: String(r["impact"] ?? "").slice(0, 1000) } };
 }
 
 export type Step = { kind: "need_data"; needs: unknown } | { kind: "answer"; message: string; proposals: unknown[] };
@@ -95,7 +128,8 @@ export function parseStep(raw: unknown): Step {
 /** The base snapshot a proposal is checked against at approval: only the keys it changes. */
 export function baseSnapshot(current: Record<string, unknown> | null, payload: Record<string, unknown>): Record<string, unknown> | null {
   if (!current) return null;
-  const keys = Object.keys(payload).length ? Object.keys(payload) : Object.keys(current);
+  const own = Object.keys(payload).filter((k) => k in current);
+  const keys = own.length ? own : Object.keys(current);
   return Object.fromEntries(keys.filter((k) => k in current).map((k) => [k, current[k]]));
 }
 
@@ -124,4 +158,29 @@ export function conflictTopic(c: { id: string; question: string; a: string; b: s
     question: `لقينا معلومتين مختلفين لنفس الموقف: «${c.a.slice(0, 200)}» و«${c.b.slice(0, 200)}». أنهي واحدة الصح؟`,
     context: { kind: "conflict", decision_id: c.id, question: c.question, a: c.a, b: c.b },
   };
+}
+
+/** Held-draft reasons that are technical/behavioural, not a knowledge gap — never become assistant topics. */
+const NON_KNOWLEDGE_HOLDS = ["تكرار", "رسالة أحدث", "مزود الذكاء الاصطناعي", "موقوف", "تحاول تغيير التعليمات", "تدخل بشري"];
+export function isKnowledgeGap(reason: string | null): boolean {
+  const r = (reason ?? "").trim();
+  return !NON_KNOWLEDGE_HOLDS.some((k) => r.includes(k));
+}
+
+/** Pure topic extraction from loaded rows (question falls back to the conversation's latest inbound message). */
+export function topicsFromSignals(
+  drafts: { id: string; hold_reason: string | null; question: string | null; fallback: string | null; itemName: string | null }[],
+  conflicts: { id: string; message_intent: string | null; data_status: { conflict_alert?: { detected?: boolean; reply_a?: string; reply_b?: string } } | null }[],
+): OperationalTopic[] {
+  const out: OperationalTopic[] = [];
+  for (const d of drafts) {
+    if (!isKnowledgeGap(d.hold_reason)) continue;
+    const q = (d.question?.trim() || d.fallback?.trim() || "");
+    if (q) out.push(heldDraftTopic({ id: d.id, question: q, reason: d.hold_reason, itemName: d.itemName }));
+  }
+  for (const c of conflicts) {
+    const a = c.data_status?.conflict_alert;
+    if (a?.detected && a.reply_a && a.reply_b) out.push(conflictTopic({ id: c.id, question: c.message_intent ?? "", a: a.reply_a, b: a.reply_b }));
+  }
+  return out;
 }

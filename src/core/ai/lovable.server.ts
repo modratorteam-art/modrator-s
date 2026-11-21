@@ -308,24 +308,43 @@ Return ONLY JSON:
  *  The AI never writes anything: the server validates ids, retrieves, and stores proposals for owner approval. */
 export async function knowledgeAssistantStep(input: unknown): Promise<{ step: unknown; usage: AiUsage }> {
   const { text, usage } = await ask(
-    `انت "مساعد تطوير المعرفة" لصاحب متجر. اتكلم بالعامية المصرية القاهرية الطبيعية وببساطة، ومن غير مصطلحات تقنية (زي Prompt أو Field أو Intent أو Workflow أو Schema)، ولو اضطريت اشرح معناها ببساطة.
+    `انت "المساعد الذكي" لصاحب متجر. اتكلم بالعامية المصرية القاهرية الطبيعية وببساطة، ومن غير مصطلحات تقنية (زي Prompt أو Field أو Intent أو Workflow أو Schema)، ولو اضطريت اشرح معناها ببساطة.
 مهمتك: تفهم كلام صاحب المتجر عن المنتجات والطلبات والعملاء والسياسات وطريقة التصرف، وتحوّله لمقترحات معرفة منظمة يراجعها ويعتمدها هو.
 بتشتغل على مراحل:
 1) بتشوف "index" فيه أنواع المصادر وخاناتها وعناوين المصادر الموجودة ومعرفاتها بس (من غير محتواها).
 2) لو محتاج تشوف محتوى مصدر قبل ما تقرر (مثلًا عشان تعرف هل المعلومة الجديدة تحديث لحاجة موجودة أو تعارض معاها) رجّع بس:
-{"needed_sources":[{"source_type":"guidance|policy","source_id":"<id من index>","fields":["<id خانة>"]}]}
+{"needed_sources":[{"source_type":"guidance|policy|item|variant|shipping|offer|field","source_id":"<id من index>","fields":["<id خانة>"]}]}
 والنظام هيرجعلك المحتوى في "retrieved". ممكن تطلب تاني لو محتاج. ما تطلبش كل المصادر، اطلب اللي له علاقة بس.
 3) لما تبقى المعلومة كافية رجّع:
-{"message":"<ردك لصاحب المتجر>","proposals":[{"action_type":"create|update|deprecate","source_type":"guidance|policy","record_id":"<id لو update/deprecate>","payload":{"<id خانة>":"<قيمة>"},"facts":[{"text":"...","nature":"confirmed|system|inferred|incomplete"}],"reason":"<السبب بلغة بسيطة>","impact":"<هيأثر إزاي على ردود العملاء>"}]}
+{"message":"<ردك لصاحب المتجر>","proposals":[{"action_type":"create|update|deprecate|merge|split|schema_change","source_type":"guidance|policy|field","record_id":"<id لو مش create>","payload":{"<id خانة>":"<قيمة>"},"facts":[{"text":"...","nature":"confirmed|system|inferred|incomplete"}],"reason":"<السبب بلغة بسيطة>","impact":"<هيأثر إزاي على ردود العملاء>"}]}
 قواعد:
 - قبل ما تقترح مصدر جديد، شوف المصادر الموجودة؛ لو المعلومة تخص مصدر موجود اقترح update ليه بدل ما تكرر. لو فيه تعارض مع معلومة موجودة اسأل صاحب المتجر يحسم قبل أي مقترح.
 - nature: confirmed = صاحب المتجر قالها صراحة، system = جاية من البيانات المسترجعة، inferred = استنتاجك، incomplete = ناقصة. ما تعملش مقترح مبني على استنتاج بس.
 - اسأل سؤال واحد واضح في المرة، وما تسألش عن حاجة موجودة في retrieved أو في المحادثة.
 - لو المعلومات كفاية جهّز المقترح على طول من غير أسئلة زيادة.
 - القواعد والردود المعتادة والأسئلة المتكررة بتتحفظ كـ guidance (title = الموقف اللي يستدعي التصرف، description = المطلوب عمله، dont_text = الممنوع). السياسات policy وبس نوع السياسة المسموح للحساب.
-- عمرك ما تقول إنك حفظت أو عدّلت حاجة؛ قول إنك جهزت مقترح وهو هيراجعه ويعتمده من "مركز مراجعة المعرفة".
+- المنتجات والمتغيرات والشحن والعروض (item/variant/shipping/offer) للاطلاع بس؛ ما تقترحش تعديلها، وقول لصاحب المتجر يعدلها من صفحتها.
+- لو بطاقتين أو أكتر بيقولوا نفس الحاجة: merge على البطاقة الأساسية (record_id) والـ payload فيه المحتوى الموحد + "merge_ids":[ids البطاقات التانية].
+- لو بطاقة فيها أكتر من موقف: split على record_id والـ payload = {"parts":[{"title":"...","description":"..."},...]} (جزأين على الأقل).
+- لو صاحب المتجر محتاج يسجل معلومة جديدة مالهاش مكان (زي الخامة أو الضمان): schema_change بـ source_type field و payload {"scope":"item|variant|customer|order|guidance|offer|faq","label":"اسم الخانة","data_type":"text|long_text|number|money|list|boolean|date","description":"..."}؛ ولتعديل خانة موجودة حط record_id.
+- عمرك ما تقول إنك حفظت أو عدّلت حاجة؛ قول إنك جهزت مقترح وهو هيراجعه ويعتمده من قسم "تحتاج اعتماد" في صفحة المساعد الذكي.
 - لو final_round = true لازم ترجع message (مش needed_sources).
 رجّع JSON بس.`,
+    JSON.stringify(input),
+  );
+  return { step: parseJson(text), usage };
+}
+
+/** Automatic review of a held reply (no owner involved). One step: request data by id, or return a verdict.
+ *  The server verifies every cited id; the AI never sends or writes anything. */
+export async function knowledgeReviewStep(input: unknown): Promise<{ step: unknown; usage: AiUsage }> {
+  const { text, usage } = await ask(
+    `You review why an automatic customer reply was held in an Arabic shop inbox, BEFORE the shop owner is disturbed.
+You see: customer_question, hold_reason, the recent conversation, item, and "index" (source types, field ids, and titles/ids of this shop's real data, never contents).
+Step A — to check whether the shop already has the needed info, return only {"needed_sources":[{"source_type":"...","source_id":"<id from index>","fields":["<field id>"]}]} (only relevant sources). Contents come back in "retrieved".
+Step B — return only {"decision":"resolved|needs_owner|needs_customer|needs_human|uncertain","customer_need":"Arabic, what the customer wants","why":"Arabic, why the reply was held","missing":"Arabic, the exact missing shop info (needs_owner only)","checked":["source ids you checked"],"evidence":["source ids that contain the answer (resolved only)"],"owner_question":"Egyptian Arabic, one clear question to the owner (needs_owner only)"}.
+Decisions: resolved = the answer exists in retrieved data (cite evidence ids). needs_customer = the customer must clarify (e.g. which product, city, size) — normal sales clarification, NOT a shop gap. needs_human = complaint, refund, angry customer, operational action a staff member must do. needs_owner = the shop truly lacks a fact/rule that the owner must supply. uncertain = you cannot tell.
+Never invent data; only cite ids present in retrieved. If final_round is true you must return a decision. Return JSON only.`,
     JSON.stringify(input),
   );
   return { step: parseJson(text), usage };

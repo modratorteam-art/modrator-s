@@ -27,7 +27,9 @@ export const Route = createFileRoute("/api/public/cron/workflow-timeouts")({
           const rec = await recoverDue(supabaseAdmin, 25).catch((e) => { console.error("recovery sweep failed", e instanceof Error ? e.message : e); return null; });
           const { dispatchPixelEvents } = await import("@/lib/pixel.server");
           const pixel = await dispatchPixelEvents(supabaseAdmin, { limit: 100 }).catch((e) => { console.error("pixel sweep failed", e instanceof Error ? e.message : e); return null; });
-          return Response.json({ checkedAt: r.checkedAt, checked: r.checked, due: r.due, fired: r.fired, skipped: r.skipped, errors: r.errors.length, recovered: rec, pixel });
+          const { reviewAllHeld, billedReviewStep } = await import("@/lib/knowledge-gap-review.server");
+          const review = await reviewAllHeld(supabaseAdmin, billedReviewStep).catch((e) => { console.error("held review sweep failed", e instanceof Error ? e.message : e); return null; });
+          return Response.json({ review, checkedAt: r.checkedAt, checked: r.checked, due: r.due, fired: r.fired, skipped: r.skipped, errors: r.errors.length, recovered: rec, pixel });
         } catch (e) {
           console.error("timeout sweep failed", e instanceof Error ? e.message : e);
           return new Response("error", { status: 500 });

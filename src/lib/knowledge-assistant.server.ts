@@ -4,7 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import {
-  buildKnowledgeIndex, validateNeeds, validateProposal, parseStep, baseSnapshot, heldDraftTopic, conflictTopic,
+  buildKnowledgeIndex, validateNeeds, validateProposal, parseStep, baseSnapshot, topicsFromSignals,
   MAX_ROUNDS, type IndexEntry, type KnowledgeType, type OperationalTopic,
 } from "@/core/knowledge";
 
@@ -25,13 +25,25 @@ export async function scopeOf(db: DB, userId: string, workspaceId: string) {
 
 /** Stage-1 entries: every guidance card and policy of this store (titles + ids only). */
 export async function loadIndexEntries(db: DB, ws: string, system: string): Promise<IndexEntry[]> {
-  const [g, p] = await Promise.all([
+  const sel = (t: string, cols: string) => any(db).from(t).select(cols).eq("workspace_id", ws).eq("system", system).limit(300);
+  const [g, p, it, va, sh, of, fi] = await Promise.all([
     db.from("guidance_cards").select("id, title, status").eq("workspace_id", ws).eq("system", system as never).neq("status", "archived").limit(300),
     any(db).from("account_policies").select("id, title, policy_key").eq("workspace_id", ws).eq("system", system).limit(20),
+    sel("catalog_items", "id, name").neq("status", "archived"),
+    sel("item_variants", "id, name"),
+    sel("shipping_rates", "id, region"),
+    sel("product_recommendations", "id, name"),
+    sel("data_fields", "id, label, scope"),
   ]);
+  const rows = (r: unknown) => (must(r as { data: unknown; error: null }) ?? []) as Record<string, string>[];
   return [
     ...(must(g) ?? []).map((c) => ({ source_type: "guidance" as const, source_id: c.id, title: c.title || "(بطاقة بدون عنوان)" })),
     ...(must(p) as { id: string; title: string; policy_key: string }[]).map((x) => ({ source_type: "policy" as const, source_id: x.id, title: x.title || x.policy_key })),
+    ...rows(it).map((x) => ({ source_type: "item" as const, source_id: x["id"]!, title: x["name"] || "(منتج)" })),
+    ...rows(va).map((x) => ({ source_type: "variant" as const, source_id: x["id"]!, title: x["name"] || "(متغير)" })),
+    ...rows(sh).map((x) => ({ source_type: "shipping" as const, source_id: x["id"]!, title: x["region"] || "(منطقة)" })),
+    ...rows(of).map((x) => ({ source_type: "offer" as const, source_id: x["id"]!, title: x["name"] || "(عرض)" })),
+    ...rows(fi).map((x) => ({ source_type: "field" as const, source_id: x["id"]!, title: `${x["label"]} (${x["scope"]})` })),
   ];
 }
 
@@ -84,7 +96,7 @@ export async function runAssistantTurn(db: DB, scope: { workspaceId: string; sys
     proposalIds.push(ins.id);
   }
   let message = answer.message;
-  if (proposalIds.length) message += `\n\nجهزت ${proposalIds.length === 1 ? "مقترح" : `${proposalIds.length} مقترحات`} مستنيين مراجعتك في «مركز مراجعة المعرفة». مفيش حاجة هتتغير عند العملاء غير بعد ما تعتمد.`;
+  if (proposalIds.length) message += `\n\nجهزت ${proposalIds.length === 1 ? "مقترح" : `${proposalIds.length} مقترحات`} مستنيين مراجعتك في قسم «تحتاج اعتماد». مفيش حاجة هتتغير عند العملاء غير بعد ما تعتمد.`;
   return { message, proposalIds, meta: { two_stage: log, rejected, dropped, retrieved_ids: retrieved.map((r) => r.source_id) } };
 }
 
@@ -106,16 +118,21 @@ export async function syncTopics(db: DB, scope: { workspaceId: string; system: s
 /** Real operational signals: held unanswered customer questions and recorded information conflicts. */
 export async function collectTopics(db: DB, ws: string, system: string): Promise<OperationalTopic[]> {
   const [drafts, conflicts] = await Promise.all([
-    db.from("reply_drafts").select("id, hold_reason, messages(body), conversations!inner(is_test, catalog_items(name))").eq("workspace_id", ws).eq("system", system as never).eq("status", "draft").eq("mode", "held").eq("conversations.is_test", false).order("created_at", { ascending: false }).limit(20),
+    db.from("reply_drafts").select("id, hold_reason, conversation_id, messages(body), conversations!inner(is_test, catalog_items(name))").eq("workspace_id", ws).eq("system", system as never).eq("status", "draft").eq("mode", "held").eq("conversations.is_test", false).order("created_at", { ascending: false }).limit(20),
     db.from("guidance_decisions").select("id, message_intent, data_status").eq("workspace_id", ws).eq("system", system as never).not("data_status->conflict_alert", "is", null).order("created_at", { ascending: false }).limit(20),
   ]);
-  const out: OperationalTopic[] = [];
-  for (const d of (drafts.data ?? []) as unknown as { id: string; hold_reason: string | null; messages: { body: string | null } | null; conversations: { catalog_items: { name: string } | null } | null }[]) {
-    const q = d.messages?.body?.trim(); if (q) out.push(heldDraftTopic({ id: d.id, question: q, reason: d.hold_reason, itemName: d.conversations?.catalog_items?.name ?? null }));
+  if (drafts.error) throw new Error(drafts.error.message);
+  if (conflicts.error) throw new Error(conflicts.error.message);
+  const rows = (drafts.data ?? []) as unknown as { id: string; hold_reason: string | null; conversation_id: string; messages: { body: string | null } | null; conversations: { catalog_items: { name: string } | null } | null }[];
+  // Drafts not linked to a message: use the conversation's latest inbound customer message.
+  const missing = [...new Set(rows.filter((d) => !d.messages?.body?.trim()).map((d) => d.conversation_id))];
+  const latest = new Map<string, string>();
+  if (missing.length) {
+    const m = must(await any(db).from("messages").select("conversation_id, body, created_at").eq("workspace_id", ws).eq("direction", "inbound").in("conversation_id", missing).order("created_at", { ascending: false }).limit(200)) as { conversation_id: string; body: string | null }[];
+    for (const r of m) if (r.body?.trim() && !latest.has(r.conversation_id)) latest.set(r.conversation_id, r.body);
   }
-  for (const c of (conflicts.data ?? []) as { id: string; message_intent: string | null; data_status: { conflict_alert?: { detected?: boolean; reply_a?: string; reply_b?: string } } }[]) {
-    const a = c.data_status?.conflict_alert;
-    if (a?.detected && a.reply_a && a.reply_b) out.push(conflictTopic({ id: c.id, question: c.message_intent ?? "", a: a.reply_a, b: a.reply_b }));
-  }
-  return out;
+  return topicsFromSignals(
+    rows.map((d) => ({ id: d.id, hold_reason: d.hold_reason, question: d.messages?.body ?? null, fallback: latest.get(d.conversation_id) ?? null, itemName: d.conversations?.catalog_items?.name ?? null })),
+    (conflicts.data ?? []) as never,
+  );
 }

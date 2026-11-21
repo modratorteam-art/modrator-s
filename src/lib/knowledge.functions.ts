@@ -16,6 +16,18 @@ export const createKnowledgeThread = createServerFn({ method: "POST" })
     return { id: r.data.id as string };
   });
 
+export const setKnowledgeThreadStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ workspaceId: z.string().uuid(), threadId: z.string().uuid(), status: z.enum(["open", "resolved"]) }))
+  .handler(async ({ data, context }) => {
+    const { scopeOf } = await import("./knowledge-assistant.server");
+    const s = await scopeOf(context.supabase, context.userId, data.workspaceId);
+    const r = await anyDb(context.supabase).from("knowledge_threads").update({ status: data.status }).eq("id", data.threadId).eq("workspace_id", s.workspaceId).neq("origin", "review").select("id");
+    if (r.error) throw new Error(r.error.message);
+    if (!r.data?.length) throw new Error("المحادثة غير موجودة");
+    return { ok: true };
+  });
+
 export const sendKnowledgeMessage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(z.object({ workspaceId: z.string().uuid(), threadId: z.string().uuid(), text: z.string().trim().min(1, "اكتب رسالتك").max(4000), clientKey: z.string().min(8).max(80) }))
@@ -54,7 +66,11 @@ export const syncKnowledgeTopics = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { scopeOf, collectTopics, syncTopics } = await import("./knowledge-assistant.server");
     const s = await scopeOf(context.supabase, context.userId, data.workspaceId);
-    return { created: await syncTopics(context.supabase, s, await collectTopics(context.supabase, s.workspaceId, s.system)) };
+    // Held replies go through the automatic review first; only real store gaps become topics. Conflicts stay direct.
+    const { reviewHeldDrafts, billedReviewStep } = await import("./knowledge-gap-review.server");
+    const rev = await reviewHeldDrafts(context.supabase, s, billedReviewStep(s), 5).catch((e) => { console.error("held review failed", e instanceof Error ? e.message : e); return { reviewed: 0, owner: 0 }; });
+    const conflicts = (await collectTopics(context.supabase, s.workspaceId, s.system)).filter((t) => t.origin_ref.startsWith("conflict:"));
+    return { created: rev.owner + await syncTopics(context.supabase, s, conflicts), reviewed: rev.reviewed };
   });
 
 export const approveKnowledgeProposal = createServerFn({ method: "POST" })

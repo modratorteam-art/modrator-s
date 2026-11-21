@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { BRAND } from "@/lib/brand";
 import { createFileRoute, Link, Outlet, useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { accountQuery, useSetActiveWorkspace } from "@/lib/account";
@@ -8,9 +10,10 @@ import { SYSTEMS } from "@/lib/systems";
 import { usePlatformRole } from "@/lib/billing";
 import { ScopeContext, type Scope } from "@/lib/scope";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuButton,
-  SidebarMenuItem, SidebarProvider, SidebarTrigger, useSidebar,
+  SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem, SidebarProvider, SidebarTrigger, useSidebar,
 } from "@/components/ui/sidebar";
 import { LoadingState, ErrorState, EmptyState } from "@/components/app/states";
 import { HandoverAlert } from "@/components/app/handover-troubleshoot";
@@ -42,7 +45,22 @@ function NavLink({ to, label, exact }: { to: string; label: string; exact?: bool
   );
 }
 
+function SourceNavLink({ to, label }: { to: string; label: string }) {
+  const { setOpenMobile } = useSidebar();
+  const match = useMatchRoute();
+  const active = !!match({ to, fuzzy: true });
+  return (
+    <SidebarMenuSubItem>
+      <SidebarMenuSubButton asChild isActive={active} className="h-10 px-3 text-sm">
+        <Link to={to} onClick={() => setOpenMobile(false)}>{label}</Link>
+      </SidebarMenuSubButton>
+    </SidebarMenuSubItem>
+  );
+}
+
 function AppLayout() {
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const { data, isLoading, error, refetch } = useQuery(accountQuery);
   const setWorkspace = useSetActiveWorkspace();
   const navigate = useNavigate();
@@ -71,21 +89,22 @@ function AppLayout() {
   if (chatOpen) return <ScopeContext.Provider value={scope}><Outlet /></ScopeContext.Provider>;
 
   const t = SYSTEMS[scope.system].terms;
+  const sourceNav = [
+    { to: "/app/catalog", label: t.items },
+    { to: "/app/guidance", label: "بطاقات التوجيه" },
+    { to: "/app/knowledge/assistant", label: "المساعد الذكي" },
+    { to: "/app/offers", label: "العروض المرتبطة" },
+    { to: "/app/policies", label: "السياسات" },
+  ];
+  const settingsNav = [
+    { to: "/app/wallet", label: "المحفظة" },
+    { to: "/app/health", label: "سلامة الربط والإرسال" },
+    { to: "/app/settings", label: "الإعدادات" },
+  ];
   const nav = [
     { to: "/app", label: "الرئيسية", exact: true },
     { to: "/app/conversations", label: "المحادثات" },
     { to: "/app/customers", label: "العملاء" },
-    { to: "/app/catalog", label: t.items },
-    { to: "/app/operations", label: t.orders },
-    { to: "/app/guidance", label: "بطاقات التوجيه" },
-    { to: "/app/knowledge/assistant", label: "مساعد تطوير المعرفة" },
-    { to: "/app/knowledge/review", label: "مركز مراجعة المعرفة" },
-    { to: "/app/offers", label: "العروض المرتبطة" },
-    { to: "/app/policies", label: "السياسات" },
-    { to: "/app/wallet", label: "المحفظة" },
-    { to: "/app/health", label: "سلامة الربط والإرسال" },
-    { to: "/app/settings", label: "الإعدادات" },
-    ...(role.data?.isAdmin ? [{ to: "/admin/finance", label: "إدارة المنصة المالية" }] : []),
   ];
 
   return (
@@ -110,6 +129,38 @@ function AppLayout() {
           <SidebarContent className="px-2">
             <SidebarMenu className="gap-1.5">
               {nav.map((n) => <NavLink key={n.to} {...n} />)}
+              <NavLink to="/app/operations" label={t.orders} />
+              <SidebarMenuItem>
+                <Collapsible open={sourcesOpen} onOpenChange={setSourcesOpen}>
+                  <CollapsibleTrigger asChild>
+                    <SidebarMenuButton className="h-12 px-4 text-base" aria-label="مصادر التوجيه">
+                      <span>مصادر التوجيه</span>
+                      <ChevronDown aria-hidden="true" className={`mr-auto size-4 shrink-0 transition-transform ${sourcesOpen ? "rotate-180" : ""}`} />
+                    </SidebarMenuButton>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <SidebarMenuSub className="mx-2 my-1 translate-x-0 border-r border-l-0 px-2">
+                      {sourceNav.map((n) => <SourceNavLink key={n.to} {...n} />)}
+                    </SidebarMenuSub>
+                  </CollapsibleContent>
+                </Collapsible>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <Collapsible open={settingsOpen} onOpenChange={setSettingsOpen}>
+                  <CollapsibleTrigger asChild>
+                    <SidebarMenuButton className="h-12 px-4 text-base" aria-label="اعدادات الضبط">
+                      <span>اعدادات الضبط</span>
+                      <ChevronDown aria-hidden="true" className={`mr-auto size-4 shrink-0 transition-transform ${settingsOpen ? "rotate-180" : ""}`} />
+                    </SidebarMenuButton>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <SidebarMenuSub className="mx-2 my-1 translate-x-0 border-r border-l-0 px-2">
+                      {settingsNav.map((n) => <SourceNavLink key={n.to} {...n} />)}
+                    </SidebarMenuSub>
+                  </CollapsibleContent>
+                </Collapsible>
+              </SidebarMenuItem>
+              {role.data?.isAdmin && <NavLink to="/admin/finance" label="إدارة المنصة المالية" />}
             </SidebarMenu>
           </SidebarContent>
           <SidebarFooter className="p-3">
