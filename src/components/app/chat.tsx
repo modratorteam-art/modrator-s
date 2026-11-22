@@ -104,8 +104,8 @@ export function MessageMedia({ value }: { value: unknown }) {
   );
 }
 
-export function Composer({ workspaceId, conversationId, busy, placeholder = "اكتب رسالة…", onSend }: {
-  workspaceId: string; conversationId: string; busy: boolean; placeholder?: string;
+export function Composer({ workspaceId, conversationId, busy, placeholder = "اكتب رسالة…", onSend, enterSends = true }: {
+  workspaceId: string; conversationId: string; busy: boolean; placeholder?: string; enterSends?: boolean;
   onSend: (text: string, attachments: Attachment[]) => Promise<unknown>;
 }) {
   const [text, setText] = useState("");
@@ -147,6 +147,8 @@ export function Composer({ workspaceId, conversationId, busy, placeholder = "ا�
     const sentFiles = files;
     setUploading(true);
     setText("");
+    // Close the on-screen keyboard right away so the chat is visible.
+    area.current?.blur();
     setFiles([]);
     try {
       const atts: Attachment[] = [];
@@ -159,7 +161,6 @@ export function Composer({ workspaceId, conversationId, busy, placeholder = "ا�
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
       setUploading(false);
-      area.current?.focus();
     }
   }
 
@@ -186,9 +187,10 @@ export function Composer({ workspaceId, conversationId, busy, placeholder = "ا�
         <Button type="button" size="icon" variant={rec ? "destructive" : "ghost"} className="size-10 shrink-0" aria-label={rec ? "إيقاف التسجيل" : "تسجيل رسالة صوتية"} disabled={disabled} onClick={toggleRecord}>
           {rec ? <Square /> : <Mic />}
         </Button>
-        <textarea ref={area} autoFocus rows={1} value={text} placeholder={rec ? "جارٍ التسجيل…" : placeholder} onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(); } }}
-          className="h-10 max-h-10 min-w-0 flex-1 resize-none rounded-xl border bg-background px-3 py-2 text-base leading-6 outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+        <textarea ref={area} autoFocus rows={1} value={text} placeholder={rec ? "جارٍ التسجيل…" : placeholder} onChange={(e) => { setText(e.target.value); const el = e.currentTarget; el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 160)}px`; }}
+          onKeyDown={(e) => { if (enterSends && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(); } }}
+          style={text ? undefined : { height: 40 }}
+          className="max-h-40 min-h-10 min-w-0 flex-1 resize-none rounded-xl border bg-background px-3 py-2 text-base leading-6 outline-none focus-visible:ring-2 focus-visible:ring-ring" />
         <Button type="button" size="icon" className="size-10 shrink-0" aria-label="إرسال" disabled={disabled || !!rec || (!text.trim() && !files.length)} onClick={() => void submit()}><Send /></Button>
       </div>
     </div>

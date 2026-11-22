@@ -224,7 +224,7 @@ function Thread({ threadId, title, originRef, resolved, canToggle, onToggle, onB
     <ChatScreen
       header={header}
       scrollKey={`${msgs.data?.length ?? 0}:${shown.length}:${waiting}`}
-      composer={<Composer workspaceId={s.workspaceId} conversationId={`knowledge/${threadId}`} busy={false} placeholder="اكتب رسالتك، أو ابعت صورة أو تسجيل صوتي…" onSend={submit} />}
+      composer={<Composer workspaceId={s.workspaceId} conversationId={`knowledge/${threadId}`} busy={false} enterSends={false} placeholder="اكتب رسالتك، أو ابعت صورة أو تسجيل صوتي…" onSend={submit} />}
     >
       {msgs.isLoading ? <LoadingState /> : msgs.data?.length ? msgs.data.map((m) => (
         <div
