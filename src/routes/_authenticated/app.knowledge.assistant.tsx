@@ -12,6 +12,7 @@ import { ChatScreen, Composer, MessageMedia } from "@/components/app/chat";
 import { ArrowRight, Clock, MessageSquareText, RotateCw } from "lucide-react";
 import type { Attachment } from "@/core/media";
 import { KnowledgeApprovals } from "@/components/app/knowledge-approvals";
+import { InlineProposals } from "@/components/app/inline-proposals";
 import { PageHeader, LoadingState, ErrorState } from "@/components/app/states";
 
 const T = "المساعد الذكي — Modrator";
@@ -182,7 +183,7 @@ function Thread({ threadId, title, originRef, resolved, canToggle, onToggle, onB
       if (seen.current.has(m.id)) continue;
       seen.current.add(m.id);
       const n = Array.isArray(m.meta?.proposals) ? m.meta.proposals.length : 0;
-      if (m.role === "assistant" && n) toast.success(`تم تجهيز ${n} مقترح في «تحتاج اعتماد»`);
+      if (m.role === "assistant" && n) toast.success(`تم تجهيز ${n} مقترح — راجعه في الشات`);
     }
     qc.invalidateQueries({ queryKey: ["knowledge-threads"] });
     qc.invalidateQueries({ queryKey: ["knowledge-engaged"] });
@@ -236,6 +237,7 @@ function Thread({ threadId, title, originRef, resolved, canToggle, onToggle, onB
           <p className="mb-1 text-xs text-muted-foreground">{m.role === "owner" ? "أنت" : m.role === "assistant" ? "المساعد" : "النظام"}</p>
           <MessageMedia value={m.meta?.attachments} />
           {m.meta?.attachments ? m.meta.text : m.body}
+          {m.role === "assistant" && Array.isArray(m.meta?.proposals) && m.meta.proposals.length ? <InlineProposals ids={m.meta.proposals as string[]} /> : null}
         </div>
       )) : !shown.length ? <p className="self-center rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground">اكتب ما تريد تنبيه المساعد عليه أو تصحيحه</p> : null}
       {shown.map((p) => (

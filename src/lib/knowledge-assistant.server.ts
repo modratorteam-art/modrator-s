@@ -73,6 +73,8 @@ export async function runAssistantTurn(db: DB, scope: { workspaceId: string; sys
   const rejected: string[] = [];
   const log: { round: number; requested: unknown; accepted: number; rejected: string[] }[] = [];
   let answer: { message: string; proposals: unknown[] } | null = null;
+  // The owner writing again instead of approving in-chat means the still-pending proposal was not accepted.
+  must(await any(db).from("knowledge_proposals").update({ status: "rejected", decided_at: new Date().toISOString() }).eq("thread_id", threadId).eq("workspace_id", ws).in("status", ["draft", "pending_approval"]).select("id"));
   // Earlier proposals in this thread (with the owner's decision) so rejected ideas are never re-proposed.
   const prior = (must(await any(db).from("knowledge_proposals").select("action_type, target_source_type, target_record_id, proposed_payload, status").eq("thread_id", threadId).eq("workspace_id", ws).order("created_at", { ascending: false }).limit(15)) ?? []) as Record<string, unknown>[];
   const notices: string[] = [];
@@ -126,7 +128,7 @@ export async function runAssistantTurn(db: DB, scope: { workspaceId: string; sys
   // Internal check-first drops are a hidden step, not news for the owner; only real problems are shown, once.
   const shown = [...new Set(dropped)].filter((d) => d !== "مقترح قبل فحص البيانات الموجودة");
   if (!proposalIds.length && shown.length) message += `\n\nملحوظة: ما قدرتش أجهز المقترح بسبب: ${shown.join("، ")}.\nقولّي نعدّل إيه ونكمّل.`;
-  if (proposalIds.length) message += `\n\nجهزت ${proposalIds.length === 1 ? "مقترح" : `${proposalIds.length} مقترحات`} مستنيين مراجعتك في قسم «تحتاج اعتماد». مفيش حاجة هتتغير عند العملاء غير بعد ما تعتمد.`;
+  if (proposalIds.length) message += `\n\nجهزت ${proposalIds.length === 1 ? "مقترح" : `${proposalIds.length} مقترحات`} تحت. لو عجبك اضغط «اعتماد»، ولو لأ قولّي نعدّل إيه.`;
   return { message, proposalIds, meta: { two_stage: log, rejected, dropped, retrieved_ids: retrieved.map((r) => r.source_id) } };
 }
 

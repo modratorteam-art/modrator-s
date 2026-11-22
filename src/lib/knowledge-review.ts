@@ -95,3 +95,9 @@ export function proposalView(p: Pick<KProposal, "action_type" | "proposed_payloa
   }
   return { kind: "diff" };
 }
+
+/** Proposals attached to one assistant message (shown inline in the chat with an approve button). */
+export const proposalsByIdsQuery = (s: Scope, ids: string[]) => queryOptions({
+  queryKey: ["knowledge-proposals", s.workspaceId, "ids", ids.join(",")],
+  queryFn: () => rows<KProposal>(db.from("knowledge_proposals").select("*").eq("workspace_id", s.workspaceId).in("id", ids)),
+});
