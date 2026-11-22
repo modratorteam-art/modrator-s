@@ -172,7 +172,7 @@ async function pipeline(db: DB, conv: Conv, eventId: string, a: ProcessArgs, int
     conv.item_id ? db.from("catalog_items").select("*").eq("id", conv.item_id).eq("system", conv.system).maybeSingle() : Promise.resolve({ data: null, error: null }),
     db.from("system_settings").select("*").eq("workspace_id", conv.workspace_id).eq("system", conv.system).maybeSingle(),
     db.from("conversation_events").select("event").eq("conversation_id", conv.id).order("created_at", { ascending: false }).limit(10),
-    db.from("guidance_cards").select("*").eq("workspace_id", conv.workspace_id).eq("system", conv.system).eq("status", "active").limit(200),
+    db.from("guidance_cards").select("*").eq("workspace_id", conv.workspace_id).eq("system", conv.system).eq("status", "active"),
     db.from("guidance_situations").select("id, name").eq("workspace_id", conv.workspace_id).eq("system", conv.system).limit(500),
     db.from("catalog_items").select("id, name").eq("workspace_id", conv.workspace_id).eq("system", conv.system).eq("status", "active").limit(200),
     db.from("shipping_rates").select("region").eq("workspace_id", conv.workspace_id).eq("system", conv.system).limit(100),
@@ -562,10 +562,10 @@ async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
       history: c.history, item: c.item, settings: c.settings, intent: c.evaluation.primary_intent, catalogItems: c.catalogItems ?? [], cards: c.guidance?.cards ?? [] });
     if (handled) return handled;
   }
-  // Guidance: detected situations → applicable cards (never by word similarity alone).
+  // Legacy situation selection is a failure fallback only. Successful plans go straight to the writer.
   const gd = c.guidance ?? { cards: [], situations: [] };
   const detected = resolveSituations(c.evaluation.situations ?? [], gd.situations);
-  const sel = selectCards(gd.cards, detected, conv.item_id);
+  let sel: ReturnType<typeof selectCards> = { cards: [], overridden: [], duplicates: [], unresolved: [] };
   const needs = cleanNeeds(c.evaluation.needs);
   // Prices need an identified item: otherwise ask which one (no borrowed or guessed price).
   const priceGap = priceNeedsItem(needs, conv.item_id, c.catalogItems?.length);
@@ -574,30 +574,30 @@ async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
   let sources: Source[] = [];
   let dataFailed = false;
   // Two-stage: Stage 1 (index only) → validated requests → real retrieval. Falls back to the previous fixed collection only if Stage 1 fails.
-  let twoStage: { version: string; plan: DataPlan | null; rejected: RejectedRequest[]; retrieved: RetrievedData[]; error: string | null; fallback: boolean; engine_cards?: string[]; requested_operations?: string[] } = { version: REGISTRY_VERSION, plan: null, rejected: [], retrieved: [], error: null, fallback: false };
+  let twoStage: { version: string; plan: DataPlan | null; rejected: RejectedRequest[]; retrieved: RetrievedData[]; error: string | null; fallback: boolean; engine_cards?: string[]; requested_operations?: string[]; card_checks?: unknown[]; card_gate?: string[] } = { version: REGISTRY_VERSION, plan: null, rejected: [], retrieved: [], error: null, fallback: false };
   let stageCards: GuidanceCard[] = [];
   let stageContext: Record<string, unknown> = {};
   const askedPhotos = photoAsk ? photoAttachments(c.item, conv.workspace_id) : [];
-  let cardParts: Record<string, string[]> = {};
   try {
     const st = await stageOne(db, conv, { eventId: c.eventId, nodeId: eff.nodeId, message: c.message, history: c.history, cards: gd.cards, situations: gd.situations, items: c.catalogItems ?? [] });
     twoStage = { ...twoStage, plan: st.plan, rejected: st.rejected, retrieved: st.result.retrieved };
-    sources = st.result.sources; stageCards = st.result.cards; stageContext = st.result.context; cardParts = st.result.cardParts;
+    sources = st.result.sources; stageCards = st.result.cards; stageContext = st.result.context;
     if (st.result.retrieved.some((r) => r.status === "error" && st.plan.data_requests.find((q) => q.request_id === r.request_id)?.required)) dataFailed = true;
   } catch (e) {
     twoStage.error = (e instanceof Error ? e.message : String(e)).slice(0, 300); twoStage.fallback = true;
     console.error("stage 1 failed, using fixed collection", e);
+    sel = selectCards(gd.cards, detected, conv.item_id, [...(c.evaluation.situations ?? []).map((s) => s.name), c.evaluation.message_intent ?? ""].filter(Boolean));
     if (path.path !== "no_data") {
       try { const kinds = sourceKindsFor(path.path, needs); sources = (await collectSources(db, conv, c.item)).filter((x) => kinds.has(x.kind)); }
       catch (e2) { dataFailed = true; console.error("data fetch failed", e2); }
     }
   }
-  // Cards: situation-matched (engine rule, full card) ∪ cards Stage 1 requested (only their retrieved components); never a card scoped to a different item.
+  // No legacy pruning, dedupe or situation gate after a successful Stage-1 request.
   twoStage.engine_cards = sel.cards.map((x) => x.id);
-  const parts: Record<string, string[]> = {};
-  for (const card of stageCards) if (!sel.cards.some((x) => x.id === card.id) && (!card.item_ids.length || (conv.item_id && card.item_ids.includes(conv.item_id)))) { sel.cards.push(card); if (cardParts[card.id]) parts[card.id] = cardParts[card.id]!; }
-  const promptGuidance = guidanceForPrompt(sel.cards, parts);
-  sources.push(...promptGuidance.map((g): Source => ({ id: `guidance:${g.id}`, kind: "guidance", title: "بطاقة توجيه", body: [g.description, g.resolve].filter(Boolean).join("\n") })));
+  if (!twoStage.fallback) sel.cards = stageCards;
+  const promptGuidance = guidanceForPrompt(sel.cards);
+  sources.push(...promptGuidance.map((g): Source => ({ id: `guidance:${g.id}`, kind: "guidance", title: g.title, body: [g.description, g.resolve].filter(Boolean).join("\n") })));
+  stageContext["current_item_id"] = conv.item_id;
   const stageRetrieval = [...twoStage.retrieved, ...rejectedAsRetrieved(twoStage.rejected)].map((r) => ({ request_id: r.request_id, source_id: r.source_id, status: r.status, note: r.note, ...(r.status === "ambiguous" ? { candidates: r.content } : {}) }));
   const missingRequired = needs.includes("operation_status");
   const decision = decideReply({ systemAutoReply: c.settings?.auto_reply_enabled ?? false, conversationPaused: live.auto_reply_paused, intent: c.evaluation, sources, providerAvailable: c.providerAvailable, allowNoSources: path.path === "no_data",
@@ -619,7 +619,8 @@ async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
       { operation: "ai_reply_call", key: `${c.eventId}:${eff.nodeId}:${tag}`, reference: c.eventId, estInputTokens: estimateInputTokens(JSON.stringify(args).length + 6000) },
       () => rawWrite(args), (r) => r.usage);
     let w: Awaited<ReturnType<typeof rawWrite>>;
-    try { w = await writeReply({ system: conv.system, message: c.message, history: c.history, intent: c.evaluation.primary_intent ?? "", sources, clarify: decision.clarify ? { missing: priceGap ? [priceGap] : c.evaluation.missing_info } : null, guidance: promptGuidance, style: c.settings ? { tone: c.settings.ai_tone, dialect: c.settings.ai_language, instructions: c.settings.ai_instructions } : null, retrieval: stageRetrieval, context: { ...stageContext, photos_attached: askedPhotos.length > 0 && !decision.clarify } }, "reply"); }
+    const writeArgs: Parameters<typeof rawWrite>[0] = { system: conv.system, message: c.message, history: c.history, intent: c.evaluation.primary_intent ?? "", sources, clarify: decision.clarify ? { missing: priceGap ? [priceGap] : c.evaluation.missing_info } : null, guidance: promptGuidance, style: c.settings ? { tone: c.settings.ai_tone, dialect: c.settings.ai_language, instructions: c.settings.ai_instructions } : null, retrieval: stageRetrieval, context: { ...stageContext, photos_attached: askedPhotos.length > 0 && !decision.clarify } };
+    try { w = await writeReply(writeArgs, "reply"); }
     catch (e) {
       // Unfunded or failed AI call: no fabricated reply; hand over to a human with a clear reason.
       const reason = (e instanceof Error ? e.message : String(e)).slice(0, 300);
@@ -629,11 +630,27 @@ async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
       return row.id;
     }
     await recordAiUsage(scope, "reply", c.eventId, `${c.eventId}:${eff.nodeId}:reply`, w.usage);
+    // Owner rules before facts: an applicable card's unmet precondition (or a question left only in "missing")
+    // turns the reply into the existing clarify mode, which never states prices or restricted facts.
+    if (!w.conflict_alert && !decision.clarify) {
+      const { unmetCardPreconditions } = await import("@/core/response/card-gate");
+      const said = [...c.history.filter((m) => m.direction === "inbound").map((m) => m.body), c.message];
+      const gate = unmetCardPreconditions(w.card_checks, said);
+      const ask = gate.length ? gate : w.action === "ask_info" && !w.reply && w.missing.length ? w.missing : [];
+      if (ask.length) {
+        try {
+          const g = await writeReply({ ...writeArgs, clarify: { missing: ask }, context: { ...writeArgs.context, photos_attached: false } }, "gate");
+          await recordAiUsage(scope, "reply", c.eventId, `${c.eventId}:${eff.nodeId}:gate`, g.usage);
+          if (g.reply) { twoStage.card_gate = ask; g.card_checks = w.card_checks; w = { ...g, action: "ask_info" }; decision.clarify = true; decision.clarifyReason = `شرط بطاقة توجيه: ${ask.join("، ")}`; }
+        } catch (e) { console.error("card gate clarify failed", e); w = { ...w, reply: "", action: "ask_info", missing: ask }; }
+      }
+    }
     conflictAlert = w.conflict_alert;
     if (conflictAlert) { w.action = "handoff"; w.reason = conflictAlert.reason; w.reply = ""; }
     used = filterCited(sources, w.cited);
     body = w.reply;
     if (w.requested_operations.length) twoStage.requested_operations = w.requested_operations;
+    twoStage.card_checks = w.card_checks;
     gDecision = validateDecision({ action: w.action, reason: w.reason }, { unresolved: 0, dataFailed: false, missingRequired });
     if (gDecision.action === "handoff") { mode = "human"; hold = gDecision.reason; body = ""; }
     else if (!w.reply) { mode = "held"; hold = w.missing.length ? `معلومات ناقصة: ${w.missing.join("، ")}` : "تعذر صياغة رد"; }
@@ -659,7 +676,7 @@ async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
   const row = must(await db.from("reply_drafts").insert({
     ...scope, conversation_id: conv.id, message_id: c.messageId, event_id: c.eventId, intent_evaluation_id: c.evalId, execution_id: c.executionId,
     node_id: eff.nodeId, origin: "engine", mode, body, sources: j(used.map((s) => ({ id: s.id, kind: s.kind, title: s.title }))), hold_reason: hold,
-    status: draftStatus(mode), attachments: j(body && !decision.clarify && gDecision.action === "reply" && (mode === "auto" || mode === "review") ? dedupeMedia([...replyGuidanceMedia(sel.cards, conv.workspace_id, conv.system), ...askedPhotos]) : []),
+    status: draftStatus(mode), attachments: j(body && !decision.clarify && gDecision.action === "reply" && (mode === "auto" || mode === "review") ? dedupeMedia([...replyGuidanceMedia(twoStage.fallback ? sel.cards.filter((x) => x.situation_ids.length > 0 || used.some((u) => u.id === `guidance:${x.id}`)) : sel.cards, conv.workspace_id, conv.system), ...askedPhotos]) : []),
   }).select("id").single());
   return row.id;
 }
@@ -692,31 +709,31 @@ export async function loadIndexContext(db: DB, conv: Pick<Conv, "workspace_id" |
   const [vars, fields, offers, pols, offCards, rates] = await Promise.all([
     db.from("item_variants").select("id, item_id, name, option_type, status").eq("workspace_id", ws).eq("system", sys).order("sort_order").limit(500),
     db.from("data_fields").select("id, scope, field_key, label, description, data_type, active").eq("workspace_id", ws).eq("system", sys).order("sort_order").limit(300),
-    db.from("product_recommendations").select("id, offer_type, item_id, active").eq("workspace_id", ws).eq("system", sys).limit(500),
-    db.from("account_policies").select("policy_key, active").eq("workspace_id", ws).eq("system", sys),
+    db.from("product_recommendations").select("id, name, offer_type, item_id, active").eq("workspace_id", ws).eq("system", sys),
+    db.from("account_policies").select("policy_key, title, active").eq("workspace_id", ws).eq("system", sys),
     db.from("guidance_cards").select("id").eq("workspace_id", ws).eq("system", sys).eq("status", "inactive").limit(200),
     db.from("shipping_rates").select("id").eq("workspace_id", ws).eq("system", sys).limit(1),
   ]);
   for (const q of [vars, fields, offers, pols, offCards, rates]) if (q.error) throw new Error(q.error.message);
   const itemIds = new Set(items.map((i) => i.id));
   const liveOffers = (offers.data ?? []).filter((o) => o.active && (!o.item_id || itemIds.has(o.item_id)));
-  // Registry component ids map onto the card form: description → do_instructions, situations → activation_conditions.
-  const cardComponents = (c: GuidanceCard) => ([["do_instructions", c.description], ["dont_instructions", c.dont_text], ["activation_conditions", c.situation_ids.length ? "x" : ""], ["resolution_steps", c.resolve_text]] as const).filter(([, v]) => v && String(v).trim()).map(([k]) => k);
+  const cardComponents = (c: GuidanceCard) => ([["instructions", c.description], ["do_instructions", c.description], ["dont_instructions", c.dont_text], ["activation_conditions", c.title], ["resolution_steps", c.resolve_text], ["conflict_rules", c.resolve_text]] as const).filter(([, v]) => v && String(v).trim()).map(([k]) => k);
   return {
     system: sys,
     items,
     variants: (vars.data ?? []).map((v) => ({ id: v.id, item_id: v.item_id, name: v.name, option_type: v.option_type, active: v.status === "active" && itemIds.has(v.item_id) })),
     cards: [
-      ...cards.map((c) => ({ id: c.id, title: c.title ?? null, description: c.description || null, kind: "intent", item_ids: c.item_ids, priority: 0, active: true, components: cardComponents(c),
+      // Every active card is indexed by its real title + its own description (capped), with or without situation_ids.
+      ...cards.map((c) => ({ id: c.id, title: c.title?.trim() || null, description: c.description?.trim() ? c.description.trim().slice(0, 300) : null, kind: "intent", item_ids: c.item_ids, priority: 0, active: c.status == null || c.status === "active", components: cardComponents(c),
         situations: c.situation_ids.map((sid) => situations.find((x) => x.id === sid)?.name).filter(Boolean) as string[] })),
       ...(offCards.data ?? []).map((c) => ({ id: c.id, title: null, description: null, kind: "intent", item_ids: [], situations: [], priority: 0, active: false, components: [] })),
     ],
     customFields: (fields.data ?? []).map((f) => ({ id: f.id, scope: f.scope as "item" | "variant" | "offer", key: f.field_key, label: f.label, description: f.description, data_type: f.data_type, active: f.active })),
     recTypes: OFFER_TYPES.filter((t) => t.key !== "upgrade" || sys === "services").map((t) => ({ key: t.key, name: t.name, description: null, category: t.category, use_cases: null, active: true,
       item_ids: [...new Set(liveOffers.filter((o) => o.offer_type === t.key).flatMap((o) => (o.item_id ? [o.item_id] : [...itemIds])))] })),
-    offers: (offers.data ?? []).map((o) => ({ id: o.id, type_key: o.offer_type, base_item_id: o.item_id ?? "", active: liveOffers.some((l) => l.id === o.id) })),
+    offers: (offers.data ?? []).map((o) => ({ id: o.id, name: o.name, type_key: o.offer_type, base_item_id: o.item_id ?? "", active: liveOffers.some((l) => l.id === o.id) })),
     // Shipping prices make the shipping policy available even before its text is written.
-    policies: [...(pols.data ?? []).map((p) => ({ key: p.policy_key, active: p.active })),
+    policies: [...(pols.data ?? []).map((p) => ({ key: p.policy_key, title: p.title, active: p.active })),
       ...((rates.data ?? []).length && !(pols.data ?? []).some((p) => p.policy_key === "shipping_and_return_policy") ? [{ key: "shipping_and_return_policy", active: true }] : [])],
     hasCustomer: !!conv.customer_id,
   };

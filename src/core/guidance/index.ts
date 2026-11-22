@@ -72,7 +72,7 @@ const isGeneral = (c: GuidanceCard) => c.item_ids.length === 0;
 export function scopesOverlap(a: GuidanceCard, b: GuidanceCard) {
   return isGeneral(a) || isGeneral(b) || a.item_ids.some((i) => b.item_ids.includes(i));
 }
-const shareSituation = (a: GuidanceCard, b: GuidanceCard) => a.situation_ids.some((s) => b.situation_ids.includes(s));
+const shareSituation = (a: GuidanceCard, b: GuidanceCard) => a.situation_ids.some((s) => b.situation_ids.includes(s)) || (!!a.title.trim() && normalizeSituation(a.title) === normalizeSituation(b.title));
 /** "Do X" in one card vs "don't X" in the other (meaning-level match on normalized phrases). */
 export function contradicts(a: GuidanceCard, b: GuidanceCard): string | null {
   const hit = (doT: string, dontT: string) => {
@@ -149,17 +149,20 @@ const sameInstruction = (a: GuidanceCard, b: GuidanceCard) =>
   JSON.stringify(parseAttachments(a.do_media).map((x) => x.path).sort()) === JSON.stringify(parseAttachments(b.do_media).map((x) => x.path).sort()) &&
   JSON.stringify(parseAttachments(a.dont_media).map((x) => x.path).sort()) === JSON.stringify(parseAttachments(b.dont_media).map((x) => x.path).sort());
 /**
- * Every card whose situation was detected applies (several cards combine into one reply):
+ * Every card whose situation was detected, whose title fits a topic, that was requested, or that has no legacy
+ * situation link (title-only) applies (several cards combine into one reply):
  * - scope: general cards always; item cards only for the conversation's current item.
  * - identical instructions are kept once (no repetition).
  * - a general card never blocks a specific one: on contradiction the higher-priority card wins
  *   (specific > general). Equal priority without resolve text → unresolved (escalate).
  * Result is ordered by priority (most specific first).
  */
-export function selectCards(cards: GuidanceCard[], detected: DetectedSituation[], itemId: string | null) {
-  const matched = cards.filter((c) => c.status !== "archived" &&
-    (isGeneral(c) || (itemId != null && c.item_ids.includes(itemId))) &&
-    c.situation_ids.some((s) => detected.some((d) => d.id === s)))
+export function selectCards(cards: GuidanceCard[], detected: DetectedSituation[], itemId: string | null, topics: string[] = [], requested: string[] = []) {
+  // A title alone makes a card valid: empty situation_ids never drop it. Requested cards always apply.
+  const fits = (c: GuidanceCard) => requested.includes(c.id) || c.situation_ids.length === 0 ||
+    c.situation_ids.some((s) => detected.some((d) => d.id === s)) || topics.some((name) => matchSituation(name, [{ id: c.id, name: c.title }]) != null);
+  const matched = cards.filter((c) => (c.status == null || c.status === "active") &&
+    (isGeneral(c) || (itemId != null && c.item_ids.includes(itemId))) && fits(c))
     .sort((a, b) => priority(b) - priority(a));
   const dropped = new Set<string>();
   const duplicates: string[] = [];
@@ -169,6 +172,8 @@ export function selectCards(cards: GuidanceCard[], detected: DetectedSituation[]
     if (!a || !b) continue;
     if (dropped.has(a.id) || dropped.has(b.id)) continue;
     if (sameInstruction(a, b)) { dropped.add(b.id); duplicates.push(b.id); continue; }
+    // Contradictions only count between cards for the same situation/title (same rule as save-time conflicts).
+    if (!shareSituation(a, b)) continue;
     const c = contradicts(a, b);
     if (!c) continue;
     if (a.resolve_text?.trim() || b.resolve_text?.trim()) continue; // owner settled it; both go to the writer
@@ -230,14 +235,11 @@ export function validateDecision(raw: { action?: unknown; reason?: unknown }, ct
   return { action: a, reason: a === "handoff" && !reason ? "إجراء غير مسجل أو غير مصرح به" : reason };
 }
 
-/** Card content for stage 2. `parts` limits a card to the components stage 1 requested (component-level retrieval);
- * cards without an entry (matched by the engine's situation rule) send all their components. */
-export function guidanceForPrompt(cards: GuidanceCard[], parts: Record<string, string[]> = {}) {
+/** Requested cards reach Stage 2 intact; the writer, not legacy situation filtering, evaluates their applicability. */
+export function guidanceForPrompt(cards: GuidanceCard[]) {
   return cards.map((c) => {
-    const want = parts[c.id];
-    const has = (k: string) => !want || want.includes(k);
-    const description = has("description") ? [c.description, parseAttachments(c.do_media).length ? "مرفقات الوصف المعتمدة سترسل مع الإجابة (صور/صوت)، لا تدّعِ معرفة محتواها من اسم الملف." : ""].filter(Boolean).join("\n") : "";
-    const dont = has("dont") ? [c.dont_text, parseAttachments(c.dont_media).length ? "لا ترسل مرفقات لا تفعل." : ""].filter(Boolean).join("\n") : "";
-    return { id: c.id, title: c.title, scope: isGeneral(c) ? "عام" : "خاص", description, dont, resolve: has("resolve") ? c.resolve_text : null };
+    const description = [c.description, parseAttachments(c.do_media).length ? "مرفقات الوصف المعتمدة سترسل مع الإجابة (صور/صوت)، لا تدّعِ معرفة محتواها من اسم الملف." : ""].filter(Boolean).join("\n");
+    const dont = [c.dont_text, parseAttachments(c.dont_media).length ? "لا ترسل مرفقات لا تفعل." : ""].filter(Boolean).join("\n");
+    return { id: c.id, title: c.title, scope: isGeneral(c) ? "عام" : "خاص", item_ids: c.item_ids, description, dont, resolve: c.resolve_text };
   });
 }

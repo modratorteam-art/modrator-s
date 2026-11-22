@@ -91,3 +91,23 @@ describe("card engine v2", () => {
     expect(resolveCurrentItem("a", "b", ["a", "b"])).toEqual({ itemId: "b", changed: true });
   });
 });
+
+describe("legacy selection never drops title-only cards", () => {
+  it("a general card with empty situation_ids applies without any detected situation", () => {
+    const r = selectCards([card({ id: "price", title: "استفسار عن أسعار المنتجات", situation_ids: [] })], [], null);
+    expect(r.cards.map((c) => c.id)).toEqual(["price"]);
+  });
+  it("a card requested in the plan applies even if its legacy situation was not detected", () => {
+    expect(selectCards([card({ id: "a", situation_ids: ["s9"] })], [], null, [], ["a"]).cards.map((c) => c.id)).toEqual(["a"]);
+  });
+  it("a legacy-linked card whose situation was not detected stays out", () => {
+    expect(selectCards([card({ id: "a", situation_ids: ["s9"] })], [], null).cards).toEqual([]);
+  });
+  it("an item card for another item never applies", () => {
+    expect(selectCards([card({ id: "p", situation_ids: [], item_ids: ["i2"] })], [], "i1").cards).toEqual([]);
+  });
+  it("unrelated title-only cards do not escalate as a conflict", () => {
+    const r = selectCards([card({ id: "a", title: "تحية", situation_ids: [], description: "اعرض خصم" }), card({ id: "b", title: "شكوى", situation_ids: [], dont_text: "اعرض خصم" })], [], null);
+    expect(r.unresolved).toEqual([]);
+  });
+});

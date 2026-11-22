@@ -139,7 +139,8 @@ export async function learningPorts(db: DB, userId: string, draftId: string): Pr
       return { status: r.status, error: r.error ?? null };
     },
     async createGuidanceCard(card) {
-      const r = must(await db.from("guidance_cards").insert({ workspace_id: ws, system, status: "active", created_by: userId, ...card, do_media: card.do_media as unknown as Json }).select("id").single());
+      if (!card.title.trim()) throw new Error("عنوان بطاقة التوجيه إلزامي");
+      const r = must(await db.from("guidance_cards").insert({ ...card, title: card.title.trim(), workspace_id: ws, system, status: "active", situation_ids: [], created_by: userId, do_media: card.do_media as unknown as Json }).select("id").single());
       return r.id;
     },
     async loadCard(cardId) {

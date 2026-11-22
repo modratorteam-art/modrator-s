@@ -55,6 +55,10 @@ function GuidancePage() {
     <div dir="rtl">
       <PageHeader title="بطاقات التوجيه" subtitle={`عند حالة معينة، ماذا يفعل الذكاء الاصطناعي وماذا يتجنب`} action={<div className="flex gap-2"><FieldsTemplateButton scope="guidance" />{add}</div>} />
       {!canEdit && <p className="mb-4 text-sm text-muted-foreground">إضافة وتعديل البطاقات متاحة للمالك والمدير فقط.</p>}
+      {edit && data && (
+        <CardEditor inline key={edit.id ?? "new"} draft={edit} situations={data.situations} items={(items.data ?? []).map((i) => ({ id: i.id, name: i.name }))}
+          cards={data.cards} onClose={() => setEdit(null)} />
+      )}
       {isLoading ? <LoadingState /> : error ? <ErrorState error={error} onRetry={() => refetch()} /> : !data?.cards.length ? (
         <EmptyState title="لا توجد بطاقات توجيه" hint="أضف بطاقة: اختر الحالة، ثم اكتب افعل ولا تفعل." action={add} />
       ) : (
@@ -78,10 +82,6 @@ function GuidancePage() {
         </div>
       )}
       <FollowupPanel />
-      {edit && data && (
-        <CardEditor draft={edit} situations={data.situations} items={(items.data ?? []).map((i) => ({ id: i.id, name: i.name }))}
-          cards={data.cards} onClose={() => setEdit(null)} />
-      )}
     </div>
   );
 }

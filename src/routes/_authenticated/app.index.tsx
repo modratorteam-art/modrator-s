@@ -56,7 +56,7 @@ function Dashboard() {
           <div className="grid grid-cols-2 gap-3">
             <Stat featured label="كل المحادثات" value={data.conversations} to="/app/conversations" />
             <Stat label="محادثات بها رسائل جديدة" value={data.unread} to="/app/conversations" />
-            <Stat label="تحتاج تدخلًا بشريًا" value={data.needsHuman} to="/app/conversations" />
+            <Stat label="تحتاج تدخلًا بشريًا" value={data.needsHuman} to="/app/learning" />
             <Stat label="أسئلة ليس لها رد" value={data.unanswered} to="/app/unanswered" />
             <Stat label="محادثات مفتوحة" value={data.open} to="/app/conversations" />
             <Stat label={sys.terms.orders} value={data.ops} to="/app/operations" />

@@ -1,6 +1,7 @@
 // Central Data Registry (pure). Every id the AI may request maps to a real table/column here.
 // Stage 1 receives only the 11 official indexes + policy existence (names, ids, descriptions) — never stored values.
 // Owner-defined fields (public.data_fields) join the built-in fields at runtime as "cf_<field_key>".
+import { normalizeSituation } from "@/core/guidance";
 
 export type AccountType = "ecommerce" | "services";
 export type EntityType = "product" | "variant" | "guidance" | "recommendation" | "policy" | "customer" | "order" | "catalog" | "business" | "interaction" | "operation" | "style" | "message" | "conversation" | "rule";
@@ -23,7 +24,7 @@ export interface RegistrySource {
 const BOTH: AccountType[] = ["ecommerce", "services"];
 const f = (id: string, name: string, description: string, table: string, column: string, type = "text"): RegistryField => ({ id, name, description, table, column, type });
 
-export const REGISTRY_VERSION = "registry-v2";
+export const REGISTRY_VERSION = "registry-v3-title-executor";
 export const CUSTOM_PREFIX = "cf_";
 export const customFieldId = (key: string) => `${CUSTOM_PREFIX}${key}`;
 
@@ -162,7 +163,6 @@ export const DATA_REGISTRY: RegistrySource[] = [
     defaults: [], fields: [f("rules", "القواعد", "", "code", "STATIC_RULES", "list")] },
 ];
 
-export const MAX_DATA_REQUESTS = 12;
 const SOURCE_ALIASES: Record<string, string> = { product_guidance: "guidance", general_guidance: "guidance", offers: "recommendation", policies: "policy", product_variant: "variant" };
 const SELECTOR_ALIASES: Record<string, Selector> = { current_customer: "current", latest_order: "latest", active_orders: "active", order_by_id: "by_id" };
 
@@ -198,15 +198,19 @@ export interface IndexContext {
   cards: IndexCard[];
   customFields: CustomField[];
   recTypes: { key: string; name: string; description: string | null; category: string; use_cases: string | null; active: boolean; item_ids: string[] }[];
-  offers: { id: string; type_key: string; base_item_id: string; active: boolean }[];
+  offers: { id: string; name?: string; type_key: string; base_item_id: string; active: boolean }[];
   /** Policy rows that exist for this account (content never included). */
-  policies: { key: string; active: boolean }[];
+  policies: { key: string; title?: string; active: boolean }[];
   hasCustomer: boolean;
 }
 
 const fieldView = (x: RegistryField) => ({ field_id: x.id, name: x.name, ...(x.description ? { description: x.description } : {}), type: x.type });
 const customView = (c: CustomField) => ({ field_id: customFieldId(c.key), name: c.label, ...(c.description ? { description: c.description } : {}), type: c.data_type });
-const src = (id: string) => DATA_REGISTRY.find((s) => s.id === id)!;
+const src = (id: string) => {
+  const source = DATA_REGISTRY.find((s) => s.id === id);
+  if (!source) throw new Error(`Unknown registry source: ${id}`);
+  return source;
+};
 function allowedFields(s: RegistrySource, ctx: Pick<IndexContext, "customFields">, onlyActive = true) {
   return [...s.fields.map(fieldView), ...(s.dynamicScope ? ctx.customFields.filter((c) => c.scope === s.dynamicScope && (!onlyActive || c.active)).map(customView) : [])];
 }
@@ -234,9 +238,10 @@ export function buildStageOneIndex(ctx: IndexContext) {
       recommendation_types: ctx.recTypes.filter((t) => t.active).map((t) => ({ recommendation_type_id: t.key, name: t.name, ...(t.description ? { description: t.description } : {}), category: t.category, ...(t.use_cases ? { use_cases: t.use_cases } : {}), available_for_items: t.item_ids })),
       recommendation_fields: recFields,
     },
+    offers: ctx.offers.filter((o) => o.active).map((o) => ({ offer_id: o.id, name: o.name ?? o.id, type_id: o.type_key, item_id: o.base_item_id || null })),
     policies: policiesFor(ctx.system).map((p) => {
       const row = ctx.policies.find((x) => x.key === p.key);
-      return { policy_id: p.key, name: p.name, description: p.description, type: p.type, exists: !!row, active: !!row?.active };
+      return { policy_id: p.key, name: row?.title || p.name, description: p.description, type: p.type, exists: !!row, active: !!row?.active };
     }),
   };
 }
@@ -245,6 +250,8 @@ export interface DataRequest { request_id: string; source_id: string; field_ids:
 export interface DataPlan { intent: string | null; item_id: string | null; data_requests: DataRequest[]; clarification_required: boolean; missing: string[] }
 export type RetrievalStatus = "success" | "not_found" | "inactive" | "unauthorized" | "ambiguous" | "stale" | "error";
 export interface RejectedRequest { request_id: string; source_id: string; reason: string; status?: RetrievalStatus }
+
+const sameTitle = (a: string, b: string | null) => !!b && !!normalizeSituation(a) && normalizeSituation(a) === normalizeSituation(b);
 
 /** Validates raw Stage 1 output against the registry and this account's ids. Unknown/foreign/inactive ids are rejected, never "fixed". */
 export function validatePlan(raw: unknown, ctx: IndexContext): { plan: DataPlan; rejected: RejectedRequest[] } {
@@ -259,7 +266,6 @@ export function validatePlan(raw: unknown, ctx: IndexContext): { plan: DataPlan;
     const request_id = typeof x["request_id"] === "string" && x["request_id"] ? x["request_id"].slice(0, 40) : `req_${i + 1}`;
     const rawSource = String(x["source_id"] ?? "");
     const reject = (reason: string, status: RetrievalStatus = "not_found"): void => { rejected.push({ request_id, source_id: rawSource, reason, status }); };
-    if (out.length >= MAX_DATA_REQUESTS) return reject("تجاوز الحد الأقصى لعدد الطلبات", "unauthorized");
     const s = findSource(rawSource);
     if (!s) return reject("مصدر غير مسجل في الفهرس");
     if (s.auto) return reject("يُرسل تلقائيًا ولا يُطلب");
@@ -272,11 +278,12 @@ export function validatePlan(raw: unknown, ctx: IndexContext): { plan: DataPlan;
     if (unknown.length) return reject(`خانات غير موجودة في الفهرس: ${unknown.join(", ")}`);
     const off = asked.filter((id) => !active.has(id));
     if (off.length) return reject(`خانات غير نشطة: ${off.join(", ")}`, "inactive");
-    const field_ids = asked.length ? asked : s.defaults;
+    const field_ids = s.id === "guidance" ? CARD_COMPONENTS.map((f) => f.id) : s.id === "policy" ? ["content", "updated_at"] : asked.length ? asked : s.defaults;
     const rawSel = String(x["selector"] ?? "");
     const sel = (SELECTOR_ALIASES[rawSel] ?? rawSel) as Selector;
-    const selector = s.selectors.includes(sel) ? sel : s.selectors[0]!;
-    let entity_id = typeof x["entity_id"] === "string" && x["entity_id"] ? x["entity_id"].slice(0, 120) : null;
+    const selector = s.selectors.includes(sel) ? sel : s.selectors[0];
+    if (!selector) return reject("مصدر بلا محدد استرجاع");
+    let entity_id = typeof x["entity_id"] === "string" && x["entity_id"] ? x["entity_id"].trim() : typeof x["entity_title"] === "string" ? x["entity_title"].trim() : null;
     let type_id: string | null = null;
     switch (s.id) {
       case "product":
@@ -294,9 +301,14 @@ export function validatePlan(raw: unknown, ctx: IndexContext): { plan: DataPlan;
         }
         break;
       case "guidance": {
-        const c = ctx.cards.find((q) => q.id === entity_id);
+        // id → exact title → normalized title (spacing, hamza, ta marbuta, diacritics); duplicates are ambiguous.
+        const exact = ctx.cards.filter((q) => q.title?.trim() === entity_id);
+        const matches = exact.length ? exact : ctx.cards.filter((q) => !!q.title && sameTitle(q.title, entity_id));
+        const c = ctx.cards.find((q) => q.id === entity_id) ?? (matches.length === 1 ? matches[0] : undefined);
+        if (!c && matches.length > 1) return reject("عنوان بطاقة مكرر — اطلب المعرف المحدد", "ambiguous");
         if (!c) return reject("بطاقة غير معروفة لهذا الحساب");
         if (!c.active) return reject("البطاقة غير نشطة", "inactive");
+        entity_id = c.id;
         break;
       }
       case "recommendation":
@@ -317,6 +329,11 @@ export function validatePlan(raw: unknown, ctx: IndexContext): { plan: DataPlan;
         }
         break;
       case "policy": {
+        const exactRows = ctx.policies.filter((p) => p.title?.trim() === entity_id);
+        const rows = exactRows.length ? exactRows : ctx.policies.filter((p) => !!p.title && sameTitle(p.title, entity_id));
+        if (rows.length > 1) return reject("عنوان سياسة مكرر — اطلب المعرف المحدد", "ambiguous");
+        const named = policiesFor(ctx.system).find((p) => p.name === entity_id) ?? policiesFor(ctx.system).find((p) => sameTitle(p.name, entity_id));
+        entity_id = rows[0]?.key ?? named?.key ?? entity_id;
         const def = POLICY_DEFS.find((p) => p.key === entity_id);
         if (!def) return reject("سياسة غير معرفة");
         if (def.system !== ctx.system) return reject("هذه السياسة غير متاحة لنوع الحساب", "unauthorized");

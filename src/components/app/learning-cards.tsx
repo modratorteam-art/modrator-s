@@ -10,7 +10,7 @@ import { LEARN_SECTIONS, LEARN_KIND_LABELS, type LearnSection } from "@/core/lea
 import { catalogListQuery } from "@/lib/catalog";
 import { dataFieldsQuery } from "@/lib/fields";
 import { guidanceQuery } from "@/lib/guidance";
-import { CardEditor, emptyCard, Fold, AppliesTo } from "@/components/app/guidance-card-editor";
+import { CardEditor, emptyCard, AppliesTo } from "@/components/app/guidance-card-editor";
 import { TitleCombobox } from "@/components/app/title-combobox";
 import { GuidanceMediaEditor } from "@/components/app/guidance-media-editor";
 import { parseAttachments, type Attachment } from "@/core/media";
@@ -113,14 +113,14 @@ export function CandidateCard({ c, onGuidance, collapsible = false }: { c: Candi
   const openLink = <Link to="/app/conversations/$id" params={{ id: c.conversationId }}>فتح المحادثة</Link>;
 
   return (
-    <Card className={collapsible ? "overflow-hidden border-brand/40 bg-brand/5 p-0 shadow-soft" : "space-y-3 p-4 shadow-sm"}>
+    <Card className={collapsible ? "overflow-hidden p-0 shadow-sm" : "space-y-3 p-4 shadow-sm"}>
       {collapsible && (
         <Button
           type="button"
           variant="ghost"
           aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
-          className="h-auto w-full justify-between whitespace-normal rounded-none bg-brand/5 px-4 py-4 text-start transition-colors hover:bg-brand/10"
+          className="h-auto w-full justify-between whitespace-normal rounded-none px-4 py-4 text-start transition-colors hover:bg-muted/50"
         >
           <span className="min-w-0 space-y-2">
             <span className="block text-xs text-muted-foreground">احتياج العميل</span>
@@ -131,7 +131,7 @@ export function CandidateCard({ c, onGuidance, collapsible = false }: { c: Candi
           <ChevronDown className={`mt-1 size-4 shrink-0 text-muted-foreground transition-transform ${expanded ? "rotate-180" : ""}`} />
         </Button>
       )}
-      {(!collapsible || expanded) && <div className={collapsible ? "m-3 space-y-3 rounded-md border border-brand/30 bg-card p-4 shadow-sm [&_input]:border-brand/35 [&_input]:bg-background [&_select]:border-brand/35 [&_select]:bg-background [&_textarea]:border-brand/35 [&_textarea]:bg-background" : "space-y-3"}>
+      {(!collapsible || expanded) && <div className={collapsible ? "space-y-3 border-t p-4" : "space-y-3"}>
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline">{LEARN_KIND_LABELS[c.kind]}</Badge>
         {itemId && itemName && <Badge variant="secondary">{itemName}</Badge>}
@@ -147,20 +147,20 @@ export function CandidateCard({ c, onGuidance, collapsible = false }: { c: Candi
         <p className="text-sm text-muted-foreground">هذا موقف يحتاج قاعدة تصرف — اضغط «اعتماد» لإنشاء بطاقة توجيه.</p>
       ) : (
         <div className="space-y-3">
-          <Field label="عنوان البطاقة (إلزامي — اختر بطاقة موجودة لاستدعائها أو أضف عنوانًا جديدًا)"><TitleCombobox value={title} onChange={onTitle} options={[...(guidanceList.data?.cards ?? []).map((g) => g.title ?? ""), ...(guidanceList.data?.situations ?? []).map((x) => x.name)]} /></Field>
+          <Field label="عنوان البطاقة (اختر بطاقة موجودة لاستدعائها أو أضف عنوانًا جديدًا)"><TitleCombobox value={title} onChange={onTitle} options={[...(guidanceList.data?.cards ?? []).map((g) => g.title ?? ""), ...(guidanceList.data?.situations ?? []).map((x) => x.name)]} /></Field>
           {linkedCard && <div className="rounded-md border border-brand/40 bg-brand/5 p-3 text-xs">
             <p className="font-medium text-foreground">تم استدعاء بطاقة موجودة</p>
             <p className="text-muted-foreground">اعتمدها كما هي أو عدّل أي خانة؛ الاعتماد يحدّث نفس البطاقة ولا ينشئ نسخة جديدة، ثم يصيغ الذكاء الاصطناعي الرد للعميل.</p>
           </div>}
-          <Fold on={collapsible && !linkedCard} label="الرد (إلزامي)"><Field label="الرد (إلزامي)"><Textarea rows={linkedCard ? 5 : 3} placeholder={c.attribute && itemName ? `اكتب ${c.attribute} لـ ${itemName}` : "اكتب الرد الصحيح"} value={body} onChange={(e) => setBody(e.target.value)} />
+          <><Field label="الرد"><Textarea rows={linkedCard ? 5 : 3} placeholder={c.attribute && itemName ? `اكتب ${c.attribute} لـ ${itemName}` : "اكتب الرد الصحيح"} value={body} onChange={(e) => setBody(e.target.value)} />
             <div className="space-y-1 pt-1"><p className="text-xs text-muted-foreground">أرفق صورًا أو ملفًا صوتيًا أو سجّل صوتك — تُرسل للعميل مع الرد وتُحفظ في البطاقة.</p>
-              <GuidanceMediaEditor scope={s} label="الرد" value={media} onChange={setMedia} onBusy={setMediaBusy} /></div></Field></Fold>
-          <Fold on={collapsible && !linkedCard} label="تسري على (إلزامي)">
+              <GuidanceMediaEditor scope={s} label="الرد" value={media} onChange={setMedia} onBusy={setMediaBusy} /></div></Field></>
+          <>
   <AppliesTo items={(items.data ?? []).map((i) => ({ id: i.id, name: i.name }))} value={itemIds} onChange={setItemIds} general={general} onGeneral={setGeneral} />
-          </Fold>
-          <Fold on={collapsible && !linkedCard} label="لا تفعل">
+          </>
+          <>
   <Field label="لا تفعل (اختياري)"><Textarea rows={2} value={dontText} onChange={(e) => setDontText(e.target.value)} /></Field>
-          </Fold>
+          </>
           {cf.inputs}
         </div>
       )}
@@ -175,8 +175,8 @@ export function CandidateCard({ c, onGuidance, collapsible = false }: { c: Candi
 
       <div className="flex flex-wrap gap-2 pt-1">
         {canEdit && (linkedCard && section !== "guidance"
-          ? <Button size="sm" disabled={reuse.isPending || mediaBusy || !ready} onClick={runReuse}>اعتماد</Button>
-          : <Button size="sm" disabled={approve.isPending || mediaBusy || (section !== "guidance" && !ready)} onClick={() => run()}>اعتماد</Button>)}
+          ? <Button disabled={reuse.isPending || mediaBusy || !ready} onClick={runReuse}>اعتماد</Button>
+          : <Button disabled={approve.isPending || mediaBusy || (section !== "guidance" && !ready)} onClick={() => run()}>اعتماد</Button>)}
         {section !== "guidance" && !title.trim() && <p className="w-full text-xs text-destructive">لا يمكن الاعتماد قبل اختيار عنوان للبطاقة أو إضافة عنوان جديد.</p>}
         <Confirm confirmLabel="تجاهل" onConfirm={() => reject.mutate(c.id, { onSuccess: () => toast.success("تم تجاهل السؤال — لم تتغير البيانات الرسمية"), onError: (e) => toast.error(e.message) })}
           title="تجاهل هذا السؤال؟" description="سيختفي من قائمة التعلم دون اعتماد أي رد. تبقى المحادثة كما هي."

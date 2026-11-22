@@ -41,7 +41,7 @@
 - Repetition is pure in `src/core/response/repetition.ts`; guard before AI/workflows using persisted chronological messages excluding the current inbound, and hold through the existing conversation pause plus a held draft (no held status enum).
 - Intent reuse lives in `src/core/intent/reuse.ts`; persist its content fields, but never replay transition signals.
 
-- Replies are two-stage; see `src/core/registry/AGENTS.md`.
+- Replies use a title-first two-stage executor: requested active cards/policies reach the writer intact, without legacy situation pruning; selective data stays workspace/customer scoped, because governing rules must accompany facts. Details: `src/core/registry/AGENTS.md`.
 <!-- AGENT-MEMORY:BEGIN -->
 - Webhooks only verify, store the event row and ACK; processing runs after the response via `afterResponse` (Cloudflare waitUntil, inline fallback) and maintenance (`recoverDue`, idle close) runs only from the cron route, so slow AI/Meta calls never trigger Meta retries. Auto replies are cancelled before sending if a newer inbound exists (`core/response/stale.ts`).
 <!-- AGENT-MEMORY:END -->

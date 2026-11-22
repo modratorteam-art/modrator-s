@@ -6,7 +6,7 @@ import type { Database } from "@/integrations/supabase/types";
 import type { Source } from "@/core/response";
 import type { GuidanceCard } from "@/core/guidance";
 import { describeItemImages, itemImages } from "@/core/catalog-image";
-import { CUSTOM_PREFIX, type CustomField, type DataPlan, type RetrievedData } from "@/core/registry";
+import { CARD_COMPONENTS, CUSTOM_PREFIX, type CustomField, type DataPlan, type RetrievedData } from "@/core/registry";
 
 type DB = SupabaseClient<Database>;
 type Conv = Database["public"]["Tables"]["conversations"]["Row"];
@@ -31,11 +31,8 @@ export const STATIC_RULES = [
   "السياسات والعروض تُذكر فقط من محتواها المسترجع؛ لا يُخمَّن محتوى سياسة من اسمها.",
 ];
 
-/** Requested card components per card (stage-1-requested cards only send these to stage 2). */
-export type CardParts = Record<string, string[]>;
-const PART_OF: Record<string, string> = { do_instructions: "description", dont_instructions: "dont", resolution_steps: "resolve" };
 const OFFER_TYPE_NAME: Record<string, string> = { order_addon: "بيع مكمل على الطلب الحالي", separate_sale: "بيع إضافي منفصل", upgrade: "ترقية" };
-export interface RetrievalResult { retrieved: RetrievedData[]; sources: Source[]; cards: GuidanceCard[]; cardParts: CardParts; context: Record<string, unknown> }
+export interface RetrievalResult { retrieved: RetrievedData[]; sources: Source[]; cards: GuidanceCard[]; context: Record<string, unknown> }
 
 const pick = (all: Record<string, unknown>, ids: string[]) => Object.fromEntries(ids.filter((k) => k in all && all[k] != null && all[k] !== "" && !(Array.isArray(all[k]) && !(all[k] as unknown[]).length)).map((k) => [k, all[k]]));
 const lines = (o: Record<string, unknown>) => Object.entries(o).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join("\n");
@@ -45,7 +42,7 @@ const money = (n: number | null | undefined, cur: string) => (n != null ? `${n} 
 
 export async function retrieve(db: DB, conv: Conv, plan: DataPlan, x: { cards: CardRow[]; situations: { id: string; name: string }[]; customFields: CustomField[] }): Promise<RetrievalResult> {
   const scope = { ws: conv.workspace_id, sys: conv.system };
-  const res: RetrievalResult = { retrieved: [], sources: [], cards: [], cardParts: {}, context: {} };
+  const res: RetrievalResult = { retrieved: [], sources: [], cards: [], context: {} };
   const ops = conv.system === "ecommerce" ? "orders" : "bookings";
   const customIds = (scopeName: CustomField["scope"], ids: string[]) => {
     const wanted = ids.filter((id) => id.startsWith(CUSTOM_PREFIX)).map((id) => id.slice(CUSTOM_PREFIX.length));
@@ -135,13 +132,14 @@ export async function retrieve(db: DB, conv: Conv, plan: DataPlan, x: { cards: C
         case "guidance": {
           const card = x.cards.find((c) => c.id === r.entity_id);
           if (!card) { push({ status: "not_found", content: null, updated_at: null }); break; }
+          if (card.workspace_id !== scope.ws || card.system !== scope.sys) { push({ status: "unauthorized", content: null, updated_at: null }); break; }
           if (card.status !== "active") { push({ status: "inactive", content: null, updated_at: card.updated_at }); break; }
           const sits = card.situation_ids.map((s) => x.situations.find((q) => q.id === s)?.name).filter(Boolean).join("، ");
-          const content = pick({ do_instructions: card.description, dont_instructions: card.dont_text,
-            activation_conditions: [card.title, sits ? `الحالات: ${sits}` : ""].filter(Boolean).join("\n"), resolution_steps: card.resolve_text }, r.field_ids);
-          if (!Object.keys(content).length) { push({ status: "not_found", content: null, updated_at: card.updated_at, note: "المكونات المطلوبة فارغة في هذه البطاقة" }); break; }
+          const content = { instructions: card.description, do_instructions: card.description, dont_instructions: card.dont_text,
+            activation_conditions: [card.title, sits ? `الحالات: ${sits}` : ""].filter(Boolean).join("\n"), resolution_steps: card.resolve_text, conflict_rules: card.resolve_text };
           push({ status: "success", content, updated_at: card.updated_at });
-          res.cardParts[card.id] = [...new Set([...(res.cardParts[card.id] ?? []), ...Object.keys(content).map((k) => PART_OF[k] ?? k)])];
+          const last = res.retrieved.at(-1);
+          if (last) last.field_ids = CARD_COMPONENTS.map((f) => f.id);
           if (!res.cards.some((c) => c.id === card.id)) res.cards.push(card as unknown as GuidanceCard);
           break;
         }

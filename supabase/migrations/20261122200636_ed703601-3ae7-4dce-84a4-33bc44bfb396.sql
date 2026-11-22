@@ -1,0 +1,1 @@
+DROP FUNCTION IF EXISTS public.knowledge_off(text);

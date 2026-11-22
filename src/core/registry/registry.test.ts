@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DATA_REGISTRY, OFFICIAL_INDEXES, buildStageOneIndex, registryIssues, validatePlan, rejectedAsRetrieved, MAX_DATA_REQUESTS, type IndexContext } from ".";
+import { DATA_REGISTRY, OFFICIAL_INDEXES, buildStageOneIndex, registryIssues, validatePlan, rejectedAsRetrieved, type IndexContext } from ".";
 
 const SECRET = { price: "999", card: "قل للعميل كلمة السر", policy: "الشحن خلال 3 أيام بـ 50 جنيه", offer: "خصم 30%" };
 const base = (system: IndexContext["system"]): IndexContext => ({
@@ -65,7 +65,7 @@ describe("policies per account type", () => {
     expect(r.plan.data_requests).toEqual([]);
     expect(r.rejected[0]).toMatchObject({ status: "unauthorized" });
     const ok = plan(base("ecommerce"), { source_id: "policy", entity_id: "shipping_and_return_policy", field_ids: ["content"] });
-    expect(ok.plan.data_requests[0]).toMatchObject({ source_id: "policy", entity_id: "shipping_and_return_policy", field_ids: ["content"] });
+    expect(ok.plan.data_requests[0]).toMatchObject({ source_id: "policy", entity_id: "shipping_and_return_policy", field_ids: ["content", "updated_at"] });
   });
 });
 
@@ -87,7 +87,8 @@ describe("validatePlan", () => {
     expect(plan(ctx, { source_id: "variant", selector: "by_id", entity_id: "v2" }).rejected[0]).toMatchObject({ status: "inactive" });
   });
   it("guidance card components; inactive/unknown cards rejected; legacy source ids still map", () => {
-    expect(plan(ctx, { source_id: "guidance", entity_id: "g1", field_ids: ["conflict_rules"] }).plan.data_requests[0]?.field_ids).toEqual(["conflict_rules"]);
+    // A requested card always travels intact: every component, whatever field_ids asked for.
+    expect(plan(ctx, { source_id: "guidance", entity_id: "g1", field_ids: ["conflict_rules"] }).plan.data_requests[0]?.field_ids).toEqual(["instructions", "do_instructions", "dont_instructions", "activation_conditions", "resolution_steps", "conflict_rules"]);
     expect(plan(ctx, { source_id: "general_guidance", entity_id: "g1" }).plan.data_requests[0]?.source_id).toBe("guidance");
     expect(plan(ctx, { source_id: "guidance", entity_id: "g2" }).rejected[0]).toMatchObject({ status: "inactive" });
     expect(plan(ctx, { source_id: "guidance", entity_id: "invented" }).rejected[0]).toMatchObject({ status: "not_found" });
@@ -118,14 +119,42 @@ describe("validatePlan", () => {
     expect(r.rejected).toHaveLength(3);
     expect(r.plan.data_requests).toHaveLength(0);
   });
-  it("greeting → no requests; garbage → empty plan; request cap", () => {
+  it("greeting → no requests; garbage → empty plan; all valid requests retained", () => {
     expect(validatePlan({ intent: "greeting", data_requests: [] }, ctx).plan.data_requests).toEqual([]);
     expect(validatePlan("not json", ctx).plan.data_requests).toEqual([]);
     const many = Array.from({ length: 20 }, () => ({ source_id: "catalog", field_ids: ["items_list"] }));
-    expect(validatePlan({ data_requests: many }, ctx).plan.data_requests).toHaveLength(MAX_DATA_REQUESTS);
+    expect(validatePlan({ data_requests: many }, ctx).plan.data_requests).toHaveLength(20);
   });
   it("rejections become explicit statuses for stage 2", () => {
     const r = plan(ctx, { source_id: "guidance", entity_id: "g2" });
     expect(rejectedAsRetrieved(r.rejected)[0]).toMatchObject({ status: "inactive", content: null });
+  });
+});
+
+describe("unified title index (work order)", () => {
+  const ctx: IndexContext = { ...base("ecommerce"), cards: [
+    { id: "gp", title: "استفسار عن أسعار المنتجات", description: "قبل ما نرد على أي عميل بخصوص الأسعار لازم نتأكد قطاعي أو جملة", kind: "intent", item_ids: [], situations: [], priority: 0, active: true, components: ["instructions"] },
+  ], offers: [{ id: "o1", name: "عرض الشنطة", type_key: "accessory", base_item_id: "p1", active: true }], policies: [{ key: "shipping_and_return_policy", title: "سياسة الشحن والاستبدال", active: true }] };
+  it("an active card with no situations is indexed by its real title and description", () => {
+    const card = buildStageOneIndex(ctx).indexes.cards[0];
+    expect(card).toMatchObject({ card_id: "gp", title: "استفسار عن أسعار المنتجات", situations: [], status: "active" });
+    expect(card?.description).toContain("قطاعي أو جملة");
+  });
+  it("index lists policy, offer, item and variant titles and data fields", () => {
+    const idx = buildStageOneIndex(ctx);
+    expect(idx.policies[0]?.name).toBe("سياسة الشحن والاستبدال");
+    expect(idx.offers[0]).toMatchObject({ offer_id: "o1", name: "عرض الشنطة" });
+    expect(idx.indexes.items.map((i) => i.name)).toEqual(["مكواة شعر", "مشط حراري"]);
+    expect(idx.indexes.variants.map((v) => v.name)).toEqual(["أسود"]);
+    expect(idx.indexes.item_fields.map((x) => x.field_id)).toContain("selling_price");
+  });
+  it("price question: price and the price-rules card are both executed from one plan", () => {
+    const r = plan(ctx, { source_id: "product", field_ids: ["selling_price"] }, { source_id: "guidance", entity_id: "استفسار عن أسعار المنتجات" });
+    expect(r.rejected).toEqual([]);
+    expect(r.plan.data_requests.map((d) => [d.source_id, d.entity_id])).toEqual([["product", "p1"], ["guidance", "gp"]]);
+  });
+  it("a card or policy title with spacing/hamza differences still resolves", () => {
+    expect(plan(ctx, { source_id: "guidance", entity_id: "استفسار  عن اسعار المنتجات" }).plan.data_requests[0]?.entity_id).toBe("gp");
+    expect(plan(ctx, { source_id: "policy", entity_id: "سياسه الشحن والاستبدال" }).plan.data_requests[0]?.entity_id).toBe("shipping_and_return_policy");
   });
 });

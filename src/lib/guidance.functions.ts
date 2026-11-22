@@ -41,20 +41,13 @@ export const saveGuidanceCard = createServerFn({ method: "POST" })
       const r = await db.storage.from("chat-media").createSignedUrl(a.path, 60);
       if (r.error || !r.data) throw new Error("المرفق غير موجود أو لا تملك صلاحية الوصول إليه");
     }
-    // The title is the situation: link it to a saved situation (deduped) so detection keeps working.
-    const sits = (await db.from("guidance_situations").select("id, name").eq("workspace_id", data.workspaceId).eq("system", data.system)).data ?? [];
-    let sitId = findDuplicateSituation(data.title, sits)?.id;
-    if (!sitId) {
-      const ins = await db.from("guidance_situations").insert({ workspace_id: data.workspaceId, system: data.system, name: data.title, normalized_name: normalizeSituation(data.title) }).select("id").single();
-      if (ins.error) throw new Error(ins.error.code === "42501" ? "لا تملك صلاحية الحفظ" : ins.error.message);
-      sitId = ins.data.id;
-    }
     const others = ((await db.from("guidance_cards").select("*").eq("workspace_id", data.workspaceId).eq("system", data.system).eq("status", "active")).data ?? []) as GuidanceCard[];
-    const card: GuidanceCard = { id: data.id ?? "new", title: data.title, situation_ids: [sitId], item_ids: data.item_ids, description: data.description.trim(), dont_text: data.dont_text.trim(), resolve_text: data.resolve_text?.trim() || null, do_media: data.do_media, dont_media: data.dont_media };
+    // A title is sufficient; keep existing legacy links on edits, never require creating a situation row.
+    const card: GuidanceCard = { id: data.id ?? "new", title: data.title, situation_ids: others.find((c) => c.id === data.id)?.situation_ids ?? [], item_ids: data.item_ids, description: data.description.trim(), dont_text: data.dont_text.trim(), resolve_text: data.resolve_text?.trim() || null, do_media: data.do_media, dont_media: data.dont_media };
     const conflicts = data.status === "active" ? detectConflicts(card, others) : [];
     if (!canSave(conflicts)) return { saved: false as const, conflicts };
     const flagged = new Set(conflicts.map((c) => c.otherId));
-    const overlap = data.status !== "active" ? [] : others.filter((o) => o.id !== card.id && !flagged.has(o.id) && scopesOverlap(card, o) && o.situation_ids.some((s) => card.situation_ids.includes(s)));
+    const overlap = data.status !== "active" ? [] : others.filter((o) => o.id !== card.id && !flagged.has(o.id) && scopesOverlap(card, o) && (normalizeSituation(o.title) === normalizeSituation(card.title) || o.situation_ids.some((s) => card.situation_ids.includes(s))));
     try {
       const { reviewCardConflicts } = await import("@/core/ai/lovable.server");
       const { billedAiCall } = await import("./billing.server");
@@ -65,13 +58,14 @@ export const saveGuidanceCard = createServerFn({ method: "POST" })
       for (const a of ai) conflicts.push({ level: "possible", otherId: a.id, reason: `تعارض محتمل في المعنى (مساعد الذكاء الاصطناعي): ${a.reason}` });
     } catch (e) { console.error("AI conflict review failed", e); }
     if (conflicts.length && !data.acknowledgeWarnings) return { saved: false as const, conflicts };
-    const fields = { title: card.title, description: card.description, situation_ids: card.situation_ids, item_ids: data.item_ids, dont_text: card.dont_text, status: data.status, resolve_text: card.resolve_text, do_media: data.do_media, dont_media: data.dont_media };
+    const fields = { title: card.title, description: card.description, ...(data.id ? {} : { situation_ids: [] }), item_ids: data.item_ids, dont_text: card.dont_text, status: data.status, resolve_text: card.resolve_text, do_media: data.do_media, dont_media: data.dont_media };
     const r = data.id
-      ? await db.from("guidance_cards").update(fields).eq("id", data.id).eq("workspace_id", data.workspaceId).select("id")
+      ? await db.from("guidance_cards").update(fields).eq("id", data.id).eq("workspace_id", data.workspaceId).eq("system", data.system).select("id")
       : await db.from("guidance_cards").insert({ ...fields, workspace_id: data.workspaceId, system: data.system }).select("id");
     if (r.error) throw new Error(r.error.code === "42501" ? "لا تملك صلاحية الحفظ" : r.error.message);
-    if (!r.data?.length) throw new Error("لا تملك صلاحية الحفظ");
-    return { saved: true as const, conflicts, id: r.data[0]!.id as string };
+    const saved = r.data?.[0];
+    if (!saved) throw new Error("لا تملك صلاحية الحفظ");
+    return { saved: true as const, conflicts, id: saved.id as string };
   });
 
 export const renameSituation = createServerFn({ method: "POST" })

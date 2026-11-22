@@ -1,4 +1,12 @@
 # Roadmap
+## Current request: unified knowledge retrieval
+- [x] Index every active guidance title plus policy/offer titles, items, variants and fields
+- [x] Replace restrictive Stage-1 planning instructions
+- [x] Retrieve requested cards fully and deliver them directly to Stage 2
+- [x] Remove legacy situation-only filtering from the successful two-stage path
+- [x] Verify existing cards and secure title-first save/learning paths
+- [x] Run automated suite and real price-question acceptance flow; report closure or blockers
+
 - [x] Custom form fields for every form (item, variant, customer, order, guidance, offer, faq)
 - [x] field_key auto-generated, never typed by the user
 - [x] Apply migration 20261119183000_universal_form_fields.sql on the external Supabase
