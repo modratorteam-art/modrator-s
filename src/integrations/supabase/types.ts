@@ -4550,6 +4550,7 @@ export type Database = {
         Args: { _id: string; _payload?: Json }
         Returns: Json
       }
+      knowledge_off: { Args: { _type: string }; Returns: Json }
       knowledge_record_version: {
         Args: {
           _after: Json
@@ -4568,6 +4569,16 @@ export type Database = {
       knowledge_row: { Args: { _id: string; _type: string }; Returns: Json }
       knowledge_table: { Args: { _type: string }; Returns: string }
       knowledge_write: {
+        Args: {
+          _d: Json
+          _id: string
+          _sys: Database["public"]["Enums"]["business_system"]
+          _type: string
+          _ws: string
+        }
+        Returns: string
+      }
+      knowledge_write_catalog: {
         Args: {
           _d: Json
           _id: string

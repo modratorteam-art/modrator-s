@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import {
   buildKnowledgeIndex, validateNeeds, validateProposal, parseStep, baseSnapshot, topicsFromSignals,
-  MAX_ROUNDS, type IndexEntry, type KnowledgeType, type OperationalTopic,
+  MAX_ROUNDS, isNoOpProposal, checkedFirst, type IndexEntry, type KnowledgeType, type OperationalTopic,
 } from "@/core/knowledge";
 
 type DB = SupabaseClient<Database>;
@@ -30,7 +30,7 @@ export async function loadIndexEntries(db: DB, ws: string, system: string): Prom
     db.from("guidance_cards").select("id, title, status").eq("workspace_id", ws).eq("system", system as never).neq("status", "archived").limit(300),
     any(db).from("account_policies").select("id, title, policy_key").eq("workspace_id", ws).eq("system", system).limit(20),
     sel("catalog_items", "id, name").neq("status", "archived"),
-    sel("item_variants", "id, name"),
+    sel("item_variants", "id, name, catalog_items(name)"),
     sel("shipping_rates", "id, region"),
     sel("product_recommendations", "id, name"),
     sel("data_fields", "id, label, scope"),
@@ -40,7 +40,7 @@ export async function loadIndexEntries(db: DB, ws: string, system: string): Prom
     ...(must(g) ?? []).map((c) => ({ source_type: "guidance" as const, source_id: c.id, title: c.title || "(بطاقة بدون عنوان)" })),
     ...(must(p) as { id: string; title: string; policy_key: string }[]).map((x) => ({ source_type: "policy" as const, source_id: x.id, title: x.title || x.policy_key })),
     ...rows(it).map((x) => ({ source_type: "item" as const, source_id: x["id"]!, title: x["name"] || "(منتج)" })),
-    ...rows(va).map((x) => ({ source_type: "variant" as const, source_id: x["id"]!, title: x["name"] || "(متغير)" })),
+    ...rows(va).map((x) => ({ source_type: "variant" as const, source_id: x["id"]!, title: `${(x as any)["catalog_items"]?.name ? `${(x as any)["catalog_items"].name} — ` : ""}${x["name"] || "(متغير)"}` })),
     ...rows(sh).map((x) => ({ source_type: "shipping" as const, source_id: x["id"]!, title: x["region"] || "(منطقة)" })),
     ...rows(of).map((x) => ({ source_type: "offer" as const, source_id: x["id"]!, title: x["name"] || "(عرض)" })),
     ...rows(fi).map((x) => ({ source_type: "field" as const, source_id: x["id"]!, title: `${x["label"]} (${x["scope"]})` })),
@@ -51,6 +51,13 @@ async function officialRow(db: DB, type: KnowledgeType, id: string): Promise<Rec
   const r = await any(db).rpc("knowledge_row", { _type: type, _id: id });
   if (r.error) throw new Error(r.error.message);
   return (r.data as Record<string, unknown> | null) ?? null;
+}
+
+/** A product's prices often live on its options (retail/wholesale), so every item read carries them. */
+export async function itemOptions(db: DB, itemId: string): Promise<{ id: string; name: string; price: number | null; status: string }[]> {
+  const r = await any(db).from("item_variants").select("id, name, option_type, price, stock, notes, status").eq("item_id", itemId).order("sort_order");
+  if (r.error) throw new Error(r.error.message);
+  return (r.data ?? []) as { id: string; name: string; price: number | null; status: string }[];
 }
 
 export interface StepRunner { (input: unknown): Promise<unknown> }
@@ -66,17 +73,34 @@ export async function runAssistantTurn(db: DB, scope: { workspaceId: string; sys
   const rejected: string[] = [];
   const log: { round: number; requested: unknown; accepted: number; rejected: string[] }[] = [];
   let answer: { message: string; proposals: unknown[] } | null = null;
+  // Earlier proposals in this thread (with the owner's decision) so rejected ideas are never re-proposed.
+  const prior = (must(await any(db).from("knowledge_proposals").select("action_type, target_source_type, target_record_id, proposed_payload, status").eq("thread_id", threadId).eq("workspace_id", ws).order("created_at", { ascending: false }).limit(15)) ?? []) as Record<string, unknown>[];
+  const notices: string[] = [];
 
   for (let round = 1; round <= MAX_ROUNDS && !answer; round++) {
-    const raw = await step({ account_type: system, owner_message: ownerText, conversation: history, topic: thread.context, index, retrieved, rejected, round, final_round: round === MAX_ROUNDS });
+    const raw = await step({ account_type: system, owner_message: ownerText, conversation: history, topic: thread.context, index, retrieved, rejected, prior_proposals: prior, system_notices: notices, round, final_round: round === MAX_ROUNDS });
     const s = parseStep(raw);
-    if (s.kind === "answer") { answer = s; break; }
+    if (s.kind === "answer") {
+      // Enforce index → values → compare before any change; send the AI back to check when it skipped it.
+      const unchecked = s.proposals.map((p) => validateProposal(p, index, system)).filter((v) => v.ok && !checkedFirst(v.proposal, index, retrieved));
+      if (unchecked.length && round < MAX_ROUNDS) { notices.push("لازم تطلب قيم المصادر الموجودة المرتبطة وتقارنها قبل أي مقترح (needed_sources)، ولو فيه تكرار أو تعارض ارجع لصاحب المتجر من غير مقترح."); continue; }
+      // A proposal the server would drop (wrong type, missing fields) goes back to the AI instead of silently vanishing.
+      const invalid = s.proposals.map((p) => validateProposal(p, index, system)).flatMap((v) => (v.ok ? [] : [v.error]));
+      if (invalid.length && round < MAX_ROUNDS) { notices.push(`المقترح اترفض من النظام: ${invalid.join("، ")}. صلّحه (قواعد التعامل تبقى guidance مش policy) أو اشرح المشكلة لصاحب المتجر، وما تقولش إنك جهزته.`); continue; }
+      answer = s; break;
+    }
     const v = validateNeeds(s.needs, index);
     rejected.push(...v.rejected);
     for (const n of v.accepted) {
       if (retrieved.some((r) => r.source_id === n.source_id)) continue;
       const row = await officialRow(db, n.source_type, n.source_id);
-      if (row) retrieved.push({ source_type: n.source_type, source_id: n.source_id, data: Object.fromEntries(n.fields.filter((f) => f in row).map((f) => [f, row[f]])) });
+      if (!row) continue;
+      const data: Record<string, unknown> = Object.fromEntries(n.fields.filter((f) => f in row).map((f) => [f, row[f]]));
+      if (n.source_type === "item") {
+        const opts = await itemOptions(db, n.source_id);
+        if (opts.length) { data["price"] = row["price"]; data["price_options"] = opts; data["price_note"] = "سعر المنتج ممكن يكون في price أو في price_options (قطاعي/جملة…). لو price فاضي وفيه price_options بأسعار، يبقى المنتج متسعر، وقول الأسعار دي بالأرقام. كل option ليها id متغير تقدر تعدله."; }
+      }
+      retrieved.push({ source_type: n.source_type, source_id: n.source_id, data });
     }
     log.push({ round, requested: s.needs, accepted: v.accepted.length, rejected: v.rejected });
   }
@@ -87,7 +111,9 @@ export async function runAssistantTurn(db: DB, scope: { workspaceId: string; sys
     const v = validateProposal(p, index, system);
     if (!v.ok) { dropped.push(v.error); continue; }
     const pr = v.proposal;
+    if (!checkedFirst(pr, index, retrieved)) { dropped.push("مقترح قبل فحص البيانات الموجودة"); continue; }
     const current = pr.record_id ? await officialRow(db, pr.source_type, pr.record_id) : null;
+    if (isNoOpProposal(pr, current)) { dropped.push("المقترح مطابق للموجود بالفعل"); continue; }
     const ins = must(await any(db).from("knowledge_proposals").insert({
       workspace_id: ws, system, action_type: pr.action_type, target_source_type: pr.source_type, target_record_id: pr.record_id,
       base_snapshot: baseSnapshot(current, pr.payload), proposed_payload: pr.payload, facts: pr.facts,
@@ -96,6 +122,10 @@ export async function runAssistantTurn(db: DB, scope: { workspaceId: string; sys
     proposalIds.push(ins.id);
   }
   let message = answer.message;
+  // Never let the owner believe something was prepared when nothing was stored.
+  // Internal check-first drops are a hidden step, not news for the owner; only real problems are shown, once.
+  const shown = [...new Set(dropped)].filter((d) => d !== "مقترح قبل فحص البيانات الموجودة");
+  if (!proposalIds.length && shown.length) message += `\n\nملحوظة: ما قدرتش أجهز المقترح بسبب: ${shown.join("، ")}.\nقولّي نعدّل إيه ونكمّل.`;
   if (proposalIds.length) message += `\n\nجهزت ${proposalIds.length === 1 ? "مقترح" : `${proposalIds.length} مقترحات`} مستنيين مراجعتك في قسم «تحتاج اعتماد». مفيش حاجة هتتغير عند العملاء غير بعد ما تعتمد.`;
   return { message, proposalIds, meta: { two_stage: log, rejected, dropped, retrieved_ids: retrieved.map((r) => r.source_id) } };
 }

@@ -171,6 +171,9 @@ function AppLayout() {
           <header className="sticky top-0 z-20 flex h-12 items-center gap-2 border-b bg-card/95 px-3 backdrop-blur">
             <SidebarTrigger aria-label="فتح القائمة" />
             <img src={BRAND.logo} alt="Modrator" className="h-7 w-auto" />
+            <Button asChild size="sm" variant="outline" className="ms-auto">
+              <Link to="/app/knowledge/assistant">تدريب المساعد</Link>
+            </Button>
           </header>
           <main className="mx-auto w-full max-w-3xl p-4 pb-16">
             <HandoverAlert />

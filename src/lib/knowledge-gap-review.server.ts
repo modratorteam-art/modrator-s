@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { buildKnowledgeIndex } from "@/core/knowledge";
 import { runReview, reviewAction, reviewTopic, shouldReview, afterFailure, type ReviewCase, type ReviewResult } from "@/core/knowledge/review";
-import { loadIndexEntries } from "./knowledge-assistant.server";
+import { loadIndexEntries, itemOptions } from "./knowledge-assistant.server";
 
 type DB = SupabaseClient<Database>;
 const any = (db: DB) => db as unknown as { from: (t: string) => any; rpc: (f: string, a: Record<string, unknown>) => any };
@@ -63,7 +63,9 @@ export async function reviewHeldDrafts(db: DB, scope: Scope, step: Step, limit =
         fetch: async (n) => {
           const row = await any(db).rpc("knowledge_row", { _type: n.source_type, _id: n.source_id });
           if (row.error) throw new Error(row.error.message);
-          return (row.data as Record<string, unknown> | null) ?? null;
+          const data = (row.data as Record<string, unknown> | null) ?? null;
+          if (data && n.source_type === "item") { const opts = await itemOptions(db, n.source_id); if (opts.length) data["price_options"] = opts; }
+          return data;
         },
       });
     } catch (e) {

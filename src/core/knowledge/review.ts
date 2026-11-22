@@ -73,7 +73,11 @@ export async function runReview(c: ReviewCase, context: Record<string, unknown>,
     for (const n of v.accepted) {
       if (retrieved.some((x) => x.source_id === n.source_id)) continue;
       const row = await io.fetch(n);
-      if (row) retrieved.push({ source_type: n.source_type, source_id: n.source_id, data: Object.fromEntries(n.fields.filter((f) => f in row).map((f) => [f, row[f]])) });
+      if (!row) continue;
+      const data: Record<string, unknown> = Object.fromEntries(n.fields.filter((f) => f in row).map((f) => [f, row[f]]));
+      // Prices often live on the item's options (retail/wholesale): always carry them with the item.
+      if (row["price_options"]) { data["price"] = row["price"]; data["price_options"] = row["price_options"]; }
+      retrieved.push({ source_type: n.source_type, source_id: n.source_id, data });
     }
   }
   return { ...base(c, "uncertain", "المراجعة لم تصل لقرار واضح"), by: "ai" };

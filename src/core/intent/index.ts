@@ -5,7 +5,7 @@ export type IntentState = "undetermined" | "possible" | "likely" | "confirmed";
 export type System = "services" | "ecommerce";
 
 /** Bump whenever classification rules/prompt change; stored on every evaluation. */
-export const INTENT_RULES_VERSION = "intent-v8";
+export const INTENT_RULES_VERSION = "intent-v9";
 
 /** Per-system vocabulary. Intents outside a system's list are never accepted for it. */
 const SHARED = ["greeting", "goodbye", "ask_details", "ask_price", "hesitation", "objection", "complaint", "human_request", "other"] as const;
@@ -120,6 +120,11 @@ export function deriveSignals(e: Pick<IntentEvaluation, "primary_intent" | "prev
   return s;
 }
 
+/** The classifier sometimes writes "none"/"لا يوجد" instead of an empty list; that is not missing info. */
+export function isPlaceholderMissing(m: string): boolean {
+  return /^\s*(none|null|n\/a|na|nothing|no|-|لا يوجد|لا شيء|مفيش|لا)?\s*\.?\s*$/i.test(String(m ?? ""));
+}
+
 function recommend(primary: string | null, state: IntentState, missing: string[], conflicts: string[]): { action: string; human: boolean } {
   if (conflicts.length) return { action: "clarify_conflict", human: true };
   if (!primary || state === "undetermined") return { action: missing.length ? "ask_clarifying_question" : "ask_clarifying_question", human: false };
@@ -139,7 +144,7 @@ export function finalizeIntent(raw: RawIntent, previous: IntentInput["previous"]
     .filter((s): s is ScoredIntent => !!s.intent && s.intent !== primary);
   const evidence = raw.evidence.slice(0, 10);
   const conflicts = raw.conflicts.slice(0, 10);
-  const missing = raw.missing.slice(0, 10);
+  const missing = raw.missing.filter((m) => !isPlaceholderMissing(m)).slice(0, 10);
   const state = primary ? stateFor(conf, evidence.length, conflicts.length) : "undetermined";
   // Don't flip intent on weak evidence: a change needs at least "likely".
   const changed = prev !== null && primary !== null && prev !== primary && (state === "likely" || state === "confirmed");

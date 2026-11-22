@@ -3,12 +3,10 @@
 // official tables until the owner approves (knowledge_apply_proposal).
 import { policyAllowed } from "@/core/policies";
 
-// Only types the live reply engine reads through the registry (guidance cards, account policies), so every
-// approved change actually reaches customers. Rules/FAQs become guidance cards.
-// Catalog, variants, shipping and offers are read-only context (edited on their own pages); custom fields
-// ("field") are changed through schema_change proposals.
+// Writable through owner-approved proposals: guidance, policies, products, their options (variants) and offers;
+// custom fields ("field") change through schema_change proposals. Shipping rates stay read-only context.
 export type KnowledgeType = "guidance" | "policy" | "item" | "variant" | "shipping" | "offer" | "field";
-export const WRITABLE_TYPES: KnowledgeType[] = ["guidance", "policy", "field"];
+export const WRITABLE_TYPES: KnowledgeType[] = ["guidance", "policy", "field", "item", "variant", "offer"];
 export const FIELD_PROPOSAL_SCOPES = ["item", "variant", "customer", "order", "guidance", "offer", "faq"] as const;
 export const FIELD_PROPOSAL_TYPES = ["text", "long_text", "number", "money", "list", "boolean", "date"] as const;
 export type BusinessSystem = "ecommerce" | "services";
@@ -17,7 +15,7 @@ export type BusinessSystem = "ecommerce" | "services";
 export const KNOWLEDGE_TYPES: Record<KnowledgeType, { name: string; fields: Record<string, string> }> = {
   guidance: { name: "بطاقة توجيه", fields: { title: "الحالة التي تستدعي التصرف", description: "ما يجب فعله", dont_text: "ما لا يجب فعله", resolve_text: "فك التعارض", item_ids: "المنتجات المرتبطة", status: "الحالة" } },
   policy: { name: "سياسة", fields: { policy_key: "نوع السياسة", title: "العنوان", content: "نص السياسة", active: "مفعلة" } },
-  item: { name: "منتج/خدمة", fields: { name: "الاسم", summary: "الملخص", description: "الوصف", price: "السعر", currency: "العملة", status: "الحالة" } },
+  item: { name: "منتج/خدمة", fields: { name: "الاسم", summary: "الملخص", description: "الوصف", price: "السعر", currency: "العملة", status: "الحالة", image_urls: "الصور (مسارات صور مرفوعة)" } },
   variant: { name: "متغير", fields: { name: "الاسم", option_type: "نوع الخيار", price: "السعر", stock: "المخزون", notes: "ملاحظات", status: "الحالة", item_id: "المنتج" } },
   shipping: { name: "سعر شحن", fields: { region: "المنطقة", price: "السعر" } },
   offer: { name: "عرض/ترشيح", fields: { name: "الاسم", offer_type: "النوع", description: "الوصف", terms: "الشروط", item_id: "المنتج", active: "مفعل" } },
@@ -183,4 +181,18 @@ export function topicsFromSignals(
     if (a?.detected && a.reply_a && a.reply_b) out.push(conflictTopic({ id: c.id, question: c.message_intent ?? "", a: a.reply_a, b: a.reply_b }));
   }
   return out;
+}
+
+const norm = (v: unknown): string => (v == null ? "" : Array.isArray(v) ? v.map(norm).join("|") : String(v)).replace(/[\s\p{P}\p{S}]+/gu, "").toLowerCase();
+/** True when an update/deprecate proposal changes nothing that matters (only spaces/punctuation differ). */
+export function isNoOpProposal(p: { action_type: string; payload: Record<string, unknown> }, current: Record<string, unknown> | null): boolean {
+  if (!current || p.action_type !== "update") return false;
+  return Object.entries(p.payload).every(([k, v]) => norm(current[k]) === norm(v));
+}
+/** Sequence gate: no change before the existing data was looked at (index → values → compare).
+ *  Edits need the target's values retrieved; creates need at least one same-type record retrieved when any exists. */
+export function checkedFirst(p: { action_type: string; source_type: string; record_id: string | null }, index: KnowledgeIndex, retrieved: { source_type: string; source_id: string }[]): boolean {
+  if (p.record_id) return retrieved.some((r) => r.source_id === p.record_id);
+  const sameType = index.sources.filter((s) => s.source_type === p.source_type);
+  return !sameType.length || retrieved.some((r) => r.source_type === p.source_type);
 }

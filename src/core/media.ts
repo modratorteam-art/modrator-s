@@ -33,3 +33,14 @@ export function mediaText(body: string, atts: Attachment[]): string {
   }
   return parts.filter(Boolean).join("\n");
 }
+
+/** Owner (assistant chat) version: same idea, labelled as the owner's own explanation/data. */
+export function ownerMediaText(body: string, atts: Attachment[]): string {
+  const parts = [body.trim()];
+  for (const a of atts) {
+    const u = a.understood?.trim();
+    if (a.kind === "audio") parts.push(u ? `[رسالة صوتية من صاحب المتجر: ${u}]` : "[رسالة صوتية لم يمكن فهمها]");
+    else parts.push(u ? `[صورة من صاحب المتجر: ${u}]` : "[صورة لم يمكن فهمها]");
+  }
+  return parts.filter(Boolean).join("\n");
+}

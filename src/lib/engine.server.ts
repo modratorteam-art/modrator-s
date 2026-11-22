@@ -637,24 +637,13 @@ async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
     gDecision = validateDecision({ action: w.action, reason: w.reason }, { unresolved: 0, dataFailed: false, missingRequired });
     if (gDecision.action === "handoff") { mode = "human"; hold = gDecision.reason; body = ""; }
     else if (!w.reply) { mode = "held"; hold = w.missing.length ? `معلومات ناقصة: ${w.missing.join("، ")}` : "تعذر صياغة رد"; }
-    else if (!decision.clarify && path.path !== "no_data" && !sel.cards.length && (w.missing.length || !used.length)) {
-      // Sources don't answer it: never let the AI improvise. Hold the reply so it lands in manual learning for a human.
-      // Skipped when guidance cards apply: the owner's card already dictates the reply.
-      mode = "held"; body = ""; used = [];
-      hold = w.missing.length ? `لا يوجد مصدر موثق — معلومات ناقصة: ${w.missing.join("، ")}` : "لا يوجد مصدر موثق للإجابة";
-    } else if (decision.clarify) hold = `سؤال استيضاحي — ${decision.clarifyReason ?? ""}`.slice(0, 500);
+    else if (decision.clarify) hold = `سؤال استيضاحي — ${decision.clarifyReason ?? ""}`.slice(0, 500);
     if (body && mode !== "held") {
-      // Programmatic check after generation: unsupported numbers / action claims / leaks → never sent, held for a human.
-      // Numbers are checked against every allowed source the writer was given: models often omit/garble citation ids,
-      // which must not reject correct page data. History is never in `sources`, so it still can't back a number.
+      // The AI owns the wording and the decision: the system sends what it wrote (no content re-review).
+      // Only a prompt-injection attempt downgrades auto-send to owner review (security, not wording).
       const offered = allowedReplySources(sources);
-      const check = validateReply(body, offered, []);
-      if (!check.ok) { mode = "held"; hold = `فشل التحقق: ${check.issues.join(" | ")}`.slice(0, 500); }
-      else if (!used.length) {
-        const nums = new Set(numbersIn(body));
-        used = offered.filter((s) => numbersIn(s.body).some((n) => nums.has(n)));
-      }
-      else if (mode === "auto" && detectInjection(c.message)) { mode = "review"; hold = "رسالة العميل تحاول تغيير التعليمات — تحتاج مراجعة"; }
+      if (!used.length) { const nums = new Set(numbersIn(body)); used = offered.filter((s) => numbersIn(s.body).some((n) => nums.has(n))); }
+      if (mode === "auto" && detectInjection(c.message)) { mode = "review"; hold = "رسالة العميل تحاول تغيير التعليمات — تحتاج مراجعة"; }
     }
   }
   if (gDecision.action === "handoff" && !live.auto_reply_paused)

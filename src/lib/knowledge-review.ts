@@ -6,7 +6,7 @@ import type { Scope } from "./scope";
 const db = supabase as unknown as { from: (t: string) => any };
 
 export interface KThread { id: string; title: string; updated_at: string; origin?: string | null; origin_ref?: string | null; status?: string }
-export interface KMessage { id: string; role: "owner" | "assistant" | "system"; body: string; created_at: string }
+export interface KMessage { id: string; role: "owner" | "assistant" | "system"; body: string; meta?: { attachments?: unknown; text?: string; proposals?: unknown } | null; created_at: string; client_key?: string | null }
 export interface KProposal {
   id: string; action_type: string; target_source_type: string; status: string;
   base_snapshot: Record<string, unknown> | null; proposed_payload: Record<string, unknown>;
@@ -46,7 +46,7 @@ export const engagedThreadsQuery = (s: Scope) => queryOptions({
 
 export const knowledgeMessagesQuery = (s: Scope, threadId: string) => queryOptions({
   queryKey: ["knowledge-messages", s.workspaceId, threadId],
-  queryFn: () => rows<KMessage>(db.from("knowledge_messages").select("id,role,body,created_at").eq("workspace_id", s.workspaceId).eq("thread_id", threadId).order("created_at")),
+  queryFn: () => rows<KMessage>(db.from("knowledge_messages").select("id,role,body,meta,created_at,client_key").eq("workspace_id", s.workspaceId).eq("thread_id", threadId).order("created_at")),
 });
 
 export const knowledgeProposalsQuery = (s: Scope, open: boolean) => queryOptions({

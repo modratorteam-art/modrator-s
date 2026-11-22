@@ -29,9 +29,9 @@ CREATE TABLE public.workspace_knowledge (id uuid PRIMARY KEY DEFAULT gen_random_
 CREATE TABLE public.account_policies (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), workspace_id uuid NOT NULL, system public.business_system NOT NULL,
   policy_key text NOT NULL, title text NOT NULL, content text NOT NULL DEFAULT '', active boolean NOT NULL DEFAULT true, UNIQUE (workspace_id, system, policy_key));
 CREATE TABLE public.catalog_items (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), workspace_id uuid NOT NULL, system public.business_system NOT NULL,
-  name text NOT NULL, summary text, description text, price numeric, currency text NOT NULL DEFAULT 'EGP', status public.item_status NOT NULL DEFAULT 'active');
+  name text NOT NULL, summary text, description text, price numeric, currency text NOT NULL DEFAULT 'EGP', status public.item_status NOT NULL DEFAULT 'active', image_urls text[] NOT NULL DEFAULT '{}');
 CREATE TABLE public.item_variants (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), workspace_id uuid NOT NULL, system public.business_system NOT NULL,
-  item_id uuid NOT NULL, name text NOT NULL, option_type text, price numeric, stock int, notes text, status text NOT NULL DEFAULT 'active');
+  item_id uuid NOT NULL, name text NOT NULL, option_type text, price numeric, stock int, notes text, status text NOT NULL DEFAULT 'active', sort_order int NOT NULL DEFAULT 0);
 CREATE TABLE public.shipping_rates (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), workspace_id uuid NOT NULL, system public.business_system NOT NULL, region text NOT NULL, price numeric NOT NULL);
 CREATE TABLE public.product_recommendations (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), workspace_id uuid NOT NULL, system public.business_system NOT NULL,
   name text NOT NULL, offer_type text NOT NULL DEFAULT 'order_addon', description text NOT NULL DEFAULT '', terms text NOT NULL DEFAULT '', item_id uuid, active boolean NOT NULL DEFAULT true);

@@ -30,34 +30,47 @@ export const setKnowledgeThreadStatus = createServerFn({ method: "POST" })
 
 export const sendKnowledgeMessage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(z.object({ workspaceId: z.string().uuid(), threadId: z.string().uuid(), text: z.string().trim().min(1, "اكتب رسالتك").max(4000), clientKey: z.string().min(8).max(80) }))
+  .inputValidator(z.object({ workspaceId: z.string().uuid(), threadId: z.string().uuid(), text: z.string().trim().max(4000), clientKey: z.string().min(8).max(80), attachments: z.array(z.object({ kind: z.enum(["image", "audio"]), path: z.string().min(5).max(300), mime: z.string().max(100) })).max(6).default([]) }).refine((d) => d.text || d.attachments.length, "اكتب رسالتك أو أرفق ملف"))
   .handler(async ({ data, context }) => {
     const db = anyDb(context.supabase);
     const { scopeOf, runAssistantTurn } = await import("./knowledge-assistant.server");
     const s = await scopeOf(context.supabase, context.userId, data.workspaceId);
-    // Idempotent: the same client key (retry/double click) never runs the AI twice.
-    const ins = await db.from("knowledge_messages").insert({ thread_id: data.threadId, workspace_id: s.workspaceId, role: "owner", body: data.text, client_key: data.clientKey }).select("id").single();
-    if (ins.error) {
-      if (ins.error.code === "23505") return { status: "duplicate" as const };
-      throw new Error(ins.error.code === "42501" ? "لا تملك صلاحية" : ins.error.message);
-    }
-    const { billedAiCall } = await import("./billing.server");
-    const { knowledgeAssistantStep } = await import("@/core/ai/lovable.server");
-    let out;
-    try {
-      out = await runAssistantTurn(context.supabase, s, data.threadId, data.text, async (input) => {
-        const r = await billedAiCall({ workspace_id: s.workspaceId, system: s.system }, { operation: "ai_knowledge_assistant", key: `kassist:${data.clientKey}:${crypto.randomUUID()}`, reference: data.threadId, estInputTokens: Math.ceil(JSON.stringify(input).length / 2) + 1500, estOutputTokens: 800 }, () => knowledgeAssistantStep(input), (x) => x.usage);
-        return r.step;
-      });
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      await db.from("knowledge_messages").insert({ thread_id: data.threadId, workspace_id: s.workspaceId, role: "system", body: `تعذر الرد الآن: ${msg}`, client_key: `err:${data.clientKey}` });
-      throw new Error(msg);
-    }
-    await db.from("knowledge_messages").insert({ thread_id: data.threadId, workspace_id: s.workspaceId, role: "assistant", body: out.message, meta: { proposals: out.proposalIds, ...out.meta }, client_key: `reply:${data.clientKey}` });
-    const t = await db.from("knowledge_threads").select("title").eq("id", data.threadId).single();
-    if (t.data?.title === "محادثة جديدة") await db.from("knowledge_threads").update({ title: data.text.slice(0, 60) }).eq("id", data.threadId);
-    return { status: "ok" as const, proposals: out.proposalIds.length };
+    if (data.attachments.some((a) => !a.path.startsWith(`${s.workspaceId}/knowledge/${data.threadId}/`))) throw new Error("مرفق غير صالح");
+    // Everything slow (media understanding, AI turn, billing) runs after the response so the owner's send never waits.
+    // The client shows the message instantly and polls; the same client key keeps retries idempotent.
+    const work = async () => {
+      // Images are described and voice is transcribed so the assistant reads them as the owner's words.
+      const { understand } = await import("./media.server");
+      const atts = data.attachments.length ? await understand(context.supabase as never, data.attachments) : [];
+      const { ownerMediaText } = await import("@/core/media");
+      const body = ownerMediaText(data.text, atts);
+      const ins = await db.from("knowledge_messages").insert({ thread_id: data.threadId, workspace_id: s.workspaceId, role: "owner", body, meta: atts.length ? { attachments: atts, text: data.text } : {}, client_key: data.clientKey }).select("id").single();
+      if (ins.error) {
+        if (ins.error.code === "23505") return { status: "duplicate" as const };
+        throw new Error(ins.error.code === "42501" ? "لا تملك صلاحية" : ins.error.message);
+      }
+      const t = await db.from("knowledge_threads").select("title").eq("id", data.threadId).single();
+      if (t.data?.title === "محادثة جديدة") await db.from("knowledge_threads").update({ title: (data.text || body).slice(0, 60) }).eq("id", data.threadId);
+      const { billedAiCall } = await import("./billing.server");
+      const { knowledgeAssistantStep } = await import("@/core/ai/lovable.server");
+      let out;
+      try {
+        out = await runAssistantTurn(context.supabase, s, data.threadId, body, async (input) => {
+          const r = await billedAiCall({ workspace_id: s.workspaceId, system: s.system }, { operation: "ai_knowledge_assistant", key: `kassist:${data.clientKey}:${crypto.randomUUID()}`, reference: data.threadId, estInputTokens: Math.ceil(JSON.stringify(input).length / 2) + 1500, estOutputTokens: 800 }, () => knowledgeAssistantStep(input), (x) => x.usage);
+          return r.step;
+        });
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        await db.from("knowledge_messages").insert({ thread_id: data.threadId, workspace_id: s.workspaceId, role: "system", body: `تعذر الرد الآن: ${msg}`, client_key: `err:${data.clientKey}` });
+        throw new Error(msg);
+      }
+      await db.from("knowledge_messages").insert({ thread_id: data.threadId, workspace_id: s.workspaceId, role: "assistant", body: out.message, meta: { proposals: out.proposalIds, ...out.meta }, client_key: `reply:${data.clientKey}` });
+      return { status: "ok" as const, proposals: out.proposalIds.length };
+    };
+    const { getRequest } = await import("@tanstack/react-start/server");
+    const { afterResponse } = await import("./background.server");
+    const mode = await afterResponse(getRequest(), "knowledge.reply", work);
+    return { status: mode === "deferred" ? ("queued" as const) : ("done" as const) };
   });
 
 export const syncKnowledgeTopics = createServerFn({ method: "POST" })

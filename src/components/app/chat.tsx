@@ -178,11 +178,11 @@ export function Composer({ workspaceId, conversationId, busy, placeholder = "ا�
         </div>
       )}
       <div className="flex items-end gap-1">
-        <input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={(e) => {
-          for (const f of Array.from(e.target.files ?? [])) add(f, "image");
+        <input ref={fileInput} type="file" accept="image/*,audio/*" multiple hidden onChange={(e) => {
+          for (const f of Array.from(e.target.files ?? [])) add(f, f.type.startsWith("audio/") ? "audio" : "image");
           e.target.value = "";
         }} />
-        <Button type="button" size="icon" variant="ghost" className="size-10 shrink-0" aria-label="إرفاق صورة" disabled={disabled} onClick={() => fileInput.current?.click()}><ImagePlus /></Button>
+        <Button type="button" size="icon" variant="ghost" className="size-10 shrink-0" aria-label="إرفاق صورة أو ملف صوتي" disabled={disabled} onClick={() => fileInput.current?.click()}><ImagePlus /></Button>
         <Button type="button" size="icon" variant={rec ? "destructive" : "ghost"} className="size-10 shrink-0" aria-label={rec ? "إيقاف التسجيل" : "تسجيل رسالة صوتية"} disabled={disabled} onClick={toggleRecord}>
           {rec ? <Square /> : <Mic />}
         </Button>

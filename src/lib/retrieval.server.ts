@@ -95,7 +95,7 @@ export async function retrieve(db: DB, conv: Conv, plan: DataPlan, x: { cards: C
           const item = it.data;
           const cf = customIds("item", r.field_ids);
           const [v, k, cv] = await Promise.all([
-            r.field_ids.includes("options") ? db.from("item_variants").select("name, price, status").eq("workspace_id", scope.ws).eq("system", scope.sys).eq("item_id", item.id).eq("status", "active").order("sort_order") : null,
+            (r.field_ids.includes("options") || r.field_ids.includes("selling_price")) ? db.from("item_variants").select("name, price, status").eq("workspace_id", scope.ws).eq("system", scope.sys).eq("item_id", item.id).eq("status", "active").order("sort_order") : null,
             r.field_ids.includes("item_notes") ? db.from("item_knowledge").select("title, body").eq("workspace_id", scope.ws).eq("system", scope.sys).eq("item_id", item.id) : null,
             customValues("item_field_values", "item_id", [item.id], cf),
           ]);
@@ -106,6 +106,8 @@ export async function retrieve(db: DB, conv: Conv, plan: DataPlan, x: { cards: C
             item_notes: (k?.data ?? []).filter((q) => q.body?.trim()).map((q) => `${q.title}: ${q.body}`), ...(cv[item.id] ?? {}),
           };
           const content = pick(all, r.field_ids);
+          // Many products are priced only on their options (retail/wholesale): a price request always carries them.
+          if (r.field_ids.includes("selling_price") && (all["options"] as string[]).length) content["options"] = all["options"];
           if (!Object.keys(content).length) { push({ status: "not_found", content: null, updated_at: item.updated_at, note: "الخانات المطلوبة غير مسجلة لهذا العنصر" }); break; }
           const stale = isStale(item.updated_at);
           push({ status: stale ? "stale" : "success", content, updated_at: item.updated_at, note: stale ? `آخر تحديث ${item.updated_at.slice(0, 10)} — قد لا تكون حديثة` : undefined });

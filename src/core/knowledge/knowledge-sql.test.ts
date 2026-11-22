@@ -115,3 +115,24 @@ describe("knowledge approval SQL", () => {
     expect((await cardRow(part)).status).toBe("archived");
   });
 });
+
+describe("catalog proposals SQL", () => {
+  const item = async (ws = WS) => (await one<{ id: string }>("INSERT INTO catalog_items (workspace_id, system, name) VALUES ($1,'ecommerce','شنطة باسوورد') RETURNING id", [ws])).id;
+  it("approving a variant price update changes the real option price", async () => {
+    const i = await item();
+    const v = (await one<{ id: string }>("INSERT INTO item_variants (workspace_id, system, item_id, name, price) VALUES ($1,'ecommerce',$2,'جملة',120) RETURNING id", [WS, i])).id;
+    expect((await approve(await propose("update", "variant", v, { price: 130 })))["status"]).toBe("approved");
+    expect(Number((await one<{ price: string }>("SELECT price FROM item_variants WHERE id = $1", [v])).price)).toBe(130);
+  });
+  it("approving a new product creates it; a new variant on another store's product is refused", async () => {
+    const r = await approve(await propose("create", "item", null, { name: "شنطة جديدة", price: 300 }));
+    expect((await one<{ name: string }>("SELECT name FROM catalog_items WHERE id = $1", [r["record_id"]])).name).toBe("شنطة جديدة");
+    const foreign = await item(OTHER_WS);
+    await expect(approve(await propose("create", "variant", null, { name: "قطاعي", price: 200, item_id: foreign }))).rejects.toThrow();
+  });
+  it("deprecating a product archives it", async () => {
+    const i = await item();
+    await approve(await propose("deprecate", "item", i, {}));
+    expect((await one<{ status: string }>("SELECT status FROM catalog_items WHERE id = $1", [i])).status).toBe("archived");
+  });
+});
