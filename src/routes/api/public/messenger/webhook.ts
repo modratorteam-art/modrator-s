@@ -26,7 +26,9 @@ export const Route = createFileRoute("/api/public/messenger/webhook")({
           return new Response("invalid signature", { status: 401 });
         let payload: unknown;
         try { payload = JSON.parse(raw); } catch { return new Response("invalid json", { status: 400 }); }
-        const { deliveryKey } = parseMessengerPayload(payload);
+        const { deliveryKey: msgKey } = parseMessengerPayload(payload);
+        const { parseFeedComments, commentDeliveryKey } = await import("@/core/channels/comments");
+        const deliveryKey = [msgKey, commentDeliveryKey(parseFeedComments(payload))].filter(Boolean).join("|");
         // Meta has no delivery id header: dedupe on the message ids contained, else on the body hash.
         const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw)))].map((b) => b.toString(16).padStart(2, "0")).join("");
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");

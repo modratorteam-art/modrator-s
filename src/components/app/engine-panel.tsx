@@ -1,5 +1,6 @@
 // Conversation engine panel: item link, processing, intent history, workflow runs, reply drafts, manual intervention.
 import { useState } from "react";
+import { originalHoldReason } from "@/core/learning/claim";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useScope } from "@/lib/scope";
@@ -156,7 +157,7 @@ function DraftCard({ d, conversationId, sendLabel }: { d: ReplyDraft; conversati
         <Badge variant="outline">{d.origin === "manual" ? "يدوي" : "المحرك"}</Badge>
       </div>
       {edit != null ? <Textarea value={edit} onChange={(e) => setEdit(e.target.value)} /> : d.body ? <p className="whitespace-pre-wrap">{d.body}</p> : null}
-      {d.hold_reason && <p className="text-xs text-muted-foreground">{d.origin === "manual" ? "سبب التدخل" : "سبب التعليق"}: {d.hold_reason}</p>}
+      {originalHoldReason(d.hold_reason) && <p className="text-xs text-muted-foreground">{d.origin === "manual" ? "سبب التدخل" : "سبب التعليق"}: {originalHoldReason(d.hold_reason)}</p>}
       {(d.sources as { title: string }[]).length > 0 && <p className="text-xs text-muted-foreground">المصادر: {(d.sources as { title: string }[]).map((x) => x.title).join("، ")}</p>}
       <p className="text-xs text-muted-foreground">أُنشئ {fmtDate(d.created_at)}{d.approved_at ? ` · اعتُمد ${fmtDate(d.approved_at)}` : ""}{d.sent_at ? ` · أُرسل ${fmtDate(d.sent_at)}` : ""}</p>
       {d.status === "approved" && (

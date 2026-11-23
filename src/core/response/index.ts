@@ -12,6 +12,11 @@ export function allowedReplySources(sources: Source[]): Source[] {
 
 export type ReplyMode = "auto" | "review" | "human" | "held";
 
+/** Draft carrying the AI's message for its own pause/handover order: sent after the pause succeeded, so the pause gate lets it through. */
+const HANDOFF_NOTICE = ":handoff_notice";
+export const handoffNoticeNode = (nodeId: string) => `${nodeId}${HANDOFF_NOTICE}`;
+export const isHandoffNotice = (nodeId: string | null | undefined) => !!nodeId && nodeId.endsWith(HANDOFF_NOTICE);
+
 export interface ReplyDecisionInput {
   systemAutoReply: boolean;
   conversationPaused: boolean; // per-conversation pause, independent from the system setting
@@ -29,7 +34,6 @@ export interface ReplyDecisionInput {
 /** clarify=true: the engine doesn't understand enough → generate a short clarifying question instead of stopping. */
 export interface ReplyDecision { mode: ReplyMode; generate: boolean; holdReason: string | null; clarify: boolean; clarifyReason?: string }
 
-export const MIN_AUTO_CONFIDENCE = 0.75;
 export const MIN_REPLY_CONFIDENCE = 0.4;
 
 export function decideReply(i: ReplyDecisionInput): ReplyDecision {
@@ -45,8 +49,8 @@ export function decideReply(i: ReplyDecisionInput): ReplyDecision {
   if (i.intent.missing_info.length && !i.answerableFromCards) return clarify(`معلومات ناقصة: ${i.intent.missing_info.join("، ")}`);
   if (i.intent.confidence < MIN_REPLY_CONFIDENCE) return clarify("ثقة منخفضة في النية");
   if (!allowedReplySources(i.sources).length && !i.allowNoSources) return clarify("لا توجد معلومات معتمدة لهذا الطلب");
-  const auto = autoOk && i.intent.confidence >= MIN_AUTO_CONFIDENCE && (i.intent.state === "likely" || i.intent.state === "confirmed");
-  return { mode: auto ? "auto" : "review", generate: true, holdReason: null, clarify: false };
+  // Sending follows the owner's auto-reply setting only; the system never withholds the AI's reply on its own rules.
+  return { mode: autoOk ? "auto" : "review", generate: true, holdReason: null, clarify: false };
 }
 
 /** Status a new engine draft gets. "auto" is approved-for-sending, never "sent" (no channel in this phase). */

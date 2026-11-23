@@ -4,8 +4,8 @@
 // The confirmation text is produced only after the order row is saved — never before.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
-import { askMissingText, askOptionText, cancelledText, confirmationText, customerCanEdit, CUSTOMER_EDITABLE_STATUSES, feeFromCard, intakeApplies, shippedLockedText, looksLikeConfirmation, mergeDraft, missingSlots, orderReference, orderTotals, parseDraft, parseExtracted, pickOption, resolveShipping, type Extracted, type OptionPick, type OrderDraft, type PriceOption } from "@/core/orders/intake";
-import { detectInjection, draftStatus } from "@/core/response";
+import { actionMessage, askMissingText, askOptionText, cancelledText, confirmationText, customerCanEdit, CUSTOMER_EDITABLE_STATUSES, feeFromCard, intakeApplies, shippedLockedText, looksLikeConfirmation, mergeDraft, missingSlots, orderReference, orderTotals, parseDraft, parseExtracted, pickOption, resolveShipping, type Extracted, type OptionPick, type OrderDraft, type PriceOption } from "@/core/orders/intake";
+import { draftStatus } from "@/core/response";
 import { billedAiCall } from "./billing.server";
 import { estimateInputTokens } from "@/core/billing/pricing";
 
@@ -27,7 +27,8 @@ export interface IntakeCtx {
 type Rate = { region: string; price: number };
 
 type Outcome =
-  | { kind: "reply"; body: string; reason: string; orderId?: string | null }
+  /** done = an action (create/modify/cancel) succeeded; its AI-written message may replace the fixed text. */
+  | { kind: "reply"; body: string; reason: string; orderId?: string | null; done?: boolean; reference?: string | null }
   | { kind: "handoff"; reason: string };
 
 /** Returns a reply draft id when the message was handled as order taking, or null to continue the normal reply path. */
@@ -75,10 +76,10 @@ export async function handleOrderIntake(db: DB, conv: Conv, c: IntakeCtx): Promi
     if (order && hasOpenOrder) {
       await admin().then((a) => a.from("orders").update({ status: "cancelled", status_source: "conversation", status_updated_at: new Date().toISOString() }).eq("id", order.id).eq("workspace_id", conv.workspace_id))
         .then((r) => { if (r.error) throw new Error(r.error.message); });
-      outcome = { kind: "reply", body: cancelledText(order.reference), reason: "إلغاء الطلب بطلب العميل", orderId: order.id };
+      outcome = { kind: "reply", body: cancelledText(order.reference), reason: "إلغاء الطلب بطلب العميل", orderId: order.id, done: true, reference: order.reference };
       nextDraft = {};
     } else if (order && !hasOpenOrder) outcome = { kind: "handoff", reason: "العميل يطلب إلغاء طلب لم يعد قابلًا للإلغاء آليًا" };
-    else if (draft.active) { outcome = { kind: "reply", body: cancelledText(null), reason: "العميل أوقف الطلب قبل تسجيله" }; nextDraft = {}; }
+    else if (draft.active) { outcome = { kind: "reply", body: cancelledText(null), reason: "العميل أوقف الطلب قبل تسجيله", done: true }; nextDraft = {}; }
     else return null;
   } else if (x.action === "modify" && order) {
     if (order.status === "shipped") outcome = { kind: "reply", body: shippedLockedText(order.reference), reason: "العميل طلب تعديل طلب تم شحنه — التعديل مسموح فقط قبل الشحن", orderId: order.id };
@@ -192,7 +193,7 @@ async function createOrder(db: DB, conv: Conv, item: Item, d: OrderDraft, pick: 
   if (cu.error) console.error("conversation order link failed", cu.error.message);
   conv.order_id = id; conv.customer_id = customerId;
   void db;
-  return { kind: "reply", orderId: id, reason: "تم تسجيل الطلب في قاعدة البيانات",
+  return { kind: "reply", orderId: id, done: true, reference, reason: "تم تسجيل الطلب في قاعدة البيانات",
     body: confirmationText({ reference, itemName: item.name, option: p.option, unitPrice: p.unit, quantity: qty, recipient: d.recipient_name!, phone: d.phone!, altPhone: d.alt_phone ?? null, address: d.shipping_address!, governorate: d.governorate!, notes: d.notes ?? null, ...t }) };
 }
 
@@ -215,11 +216,11 @@ async function updateOrder(conv: Conv, order: { id: string; reference: string | 
   const li = await a.from("order_items").update({ quantity: d.quantity!, total_price: t.subtotal }).eq("id", line.id);
   if (li.error) return { kind: "handoff", reason: `تعذر تعديل بنود الطلب: ${li.error.message}`.slice(0, 300) };
   if (conv.customer_id) await a.from("customers").update({ name: d.recipient_name!, phone: d.phone!, address: d.shipping_address!, governorate: d.governorate! }).eq("id", conv.customer_id).eq("workspace_id", conv.workspace_id);
-  return { kind: "reply", orderId: order.id, reason: "تعديل بيانات الطلب بطلب العميل",
+  return { kind: "reply", orderId: order.id, done: true, reference: order.reference ?? orderReference(order.id), reason: "تعديل بيانات الطلب بطلب العميل",
     body: confirmationText({ updated: true, reference: order.reference ?? orderReference(order.id), itemName: line.item_name, unitPrice: Number(line.unit_price), quantity: d.quantity!, recipient: d.recipient_name!, phone: d.phone!, address: d.shipping_address!, governorate: d.governorate!, ...t }) };
 }
 
-async function writeDraft(db: DB, conv: Conv, c: IntakeCtx, o: Outcome, x: { action: string }): Promise<string> {
+async function writeDraft(db: DB, conv: Conv, c: IntakeCtx, o: Outcome, x: { action: string; customer_message?: string | null }): Promise<string> {
   const action = x.action;
   const scope = { workspace_id: conv.workspace_id, system: conv.system };
   let mode: "auto" | "review" | "human" = "human";
@@ -227,7 +228,6 @@ async function writeDraft(db: DB, conv: Conv, c: IntakeCtx, o: Outcome, x: { act
   if (o.kind === "reply") {
     mode = c.settings?.auto_reply_enabled ? "auto" : "review";
     hold = null;
-    if (mode === "auto" && detectInjection(c.message)) { mode = "review"; hold = "رسالة العميل تحاول تغيير التعليمات — تحتاج مراجعة"; }
   } else {
     const r = await db.from("conversations").update({ auto_reply_paused: true, status: "needs_human" }).eq("id", conv.id);
     if (r.error) console.error("handover failed", r.error.message);
@@ -240,7 +240,7 @@ async function writeDraft(db: DB, conv: Conv, c: IntakeCtx, o: Outcome, x: { act
   const sources = o.kind === "reply" && c.item ? [{ id: `item:${c.item.id}`, kind: "item", title: c.item.name }] : [];
   const row = await db.from("reply_drafts").insert({
     ...scope, conversation_id: conv.id, message_id: c.messageId, event_id: c.eventId, intent_evaluation_id: c.evalId, execution_id: c.executionId,
-    node_id: c.nodeId, origin: "engine", mode, body: o.kind === "reply" ? o.body : "", sources: j(sources), hold_reason: hold, status: draftStatus(mode), attachments: j([]),
+    node_id: c.nodeId, origin: "engine", mode, body: o.kind === "reply" ? (o.done ? actionMessage(x.customer_message, { reference: o.reference ?? null, summary: o.body }) ?? o.body : o.body) : "", sources: j(sources), hold_reason: hold, status: draftStatus(mode), attachments: j([]),
   }).select("id").single();
   if (row.error || !row.data) throw new Error(row.error?.message ?? "تعذر حفظ الرد");
   return row.data.id;

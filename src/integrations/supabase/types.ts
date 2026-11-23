@@ -1450,6 +1450,100 @@ export type Database = {
           },
         ]
       }
+      facebook_comment_events: {
+        Row: {
+          attempts: number
+          comment_id: string
+          conversation_id: string | null
+          created_at: string
+          customer_id: string | null
+          error: string | null
+          from_id: string
+          from_name: string | null
+          id: string
+          message: string
+          page_id: string
+          parent_id: string | null
+          post_id: string | null
+          private_reply_id: string | null
+          public_reply_id: string | null
+          recipient_id: string | null
+          reply_source: string | null
+          status: string
+          system: Database["public"]["Enums"]["business_system"]
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          attempts?: number
+          comment_id: string
+          conversation_id?: string | null
+          created_at?: string
+          customer_id?: string | null
+          error?: string | null
+          from_id: string
+          from_name?: string | null
+          id?: string
+          message?: string
+          page_id: string
+          parent_id?: string | null
+          post_id?: string | null
+          private_reply_id?: string | null
+          public_reply_id?: string | null
+          recipient_id?: string | null
+          reply_source?: string | null
+          status?: string
+          system: Database["public"]["Enums"]["business_system"]
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          attempts?: number
+          comment_id?: string
+          conversation_id?: string | null
+          created_at?: string
+          customer_id?: string | null
+          error?: string | null
+          from_id?: string
+          from_name?: string | null
+          id?: string
+          message?: string
+          page_id?: string
+          parent_id?: string | null
+          post_id?: string | null
+          private_reply_id?: string | null
+          public_reply_id?: string | null
+          recipient_id?: string | null
+          reply_source?: string | null
+          status?: string
+          system?: Database["public"]["Enums"]["business_system"]
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "facebook_comment_events_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "facebook_comment_events_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "facebook_comment_events_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       flow_versions: {
         Row: {
           created_at: string
@@ -3292,6 +3386,95 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "shipping_rates_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      system_inquiry_messages: {
+        Row: {
+          created_at: string
+          diagnosis: Json | null
+          id: string
+          image_url: string | null
+          role: string
+          system: Database["public"]["Enums"]["business_system"]
+          text: string
+          thread_id: string
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          diagnosis?: Json | null
+          id?: string
+          image_url?: string | null
+          role: string
+          system: Database["public"]["Enums"]["business_system"]
+          text: string
+          thread_id: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          diagnosis?: Json | null
+          id?: string
+          image_url?: string | null
+          role?: string
+          system?: Database["public"]["Enums"]["business_system"]
+          text?: string
+          thread_id?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "system_inquiry_messages_thread_id_fkey"
+            columns: ["thread_id"]
+            isOneToOne: false
+            referencedRelation: "system_inquiry_threads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "system_inquiry_messages_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      system_inquiry_threads: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          id: string
+          system: Database["public"]["Enums"]["business_system"]
+          title: string
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          system: Database["public"]["Enums"]["business_system"]
+          title?: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          system?: Database["public"]["Enums"]["business_system"]
+          title?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "system_inquiry_threads_workspace_id_fkey"
             columns: ["workspace_id"]
             isOneToOne: false
             referencedRelation: "workspaces"

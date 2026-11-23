@@ -105,6 +105,7 @@ function AppLayout() {
     { to: "/app/conversations", label: "المحادثات" },
     { to: "/app/learning", label: "التعلم اليدوي" },
     { to: "/app/customers", label: "العملاء" },
+    { to: "/app/system-chat", label: "استفسارات النظام" },
   ];
 
   return (

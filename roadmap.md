@@ -1,5 +1,22 @@
 # Roadmap
+## Current request: reference-inspired card forms
+- [x] Unify guidance, learning, offers and policies with a soft floating card over the site background
+- [x] Start all parts collapsed and keep the title, close and non-sticky approval area inside the card
+- [x] Verify existing section interactions (3 tests) and desktop/mobile rendering of the shared real components
+- [ ] Verify authenticated card pages in-place — blocked: external user-managed Supabase cannot mint a preview session; needs user sign-in
+
+## Current request: customer AI decision loop and learning-card conflicts
+- [ ] Audit only the active AI prompts and their connected data/tool/action paths; map current coverage and gaps before implementation
+- [ ] Report existing, incomplete, missing, preserved, and technically conflicting behavior before code changes
+- [ ] Implement the specified compatible prompt/data/action and learning-conflict changes without changing unrelated UI or existing capabilities
+- [ ] Test the concrete reply, retrieval, action, pause/resume, learning approval, and conflict scenarios; record any unavailable live checks
+- [ ] Close the task as COMPLETED / CLOSED only after verified completion, or state the exact remaining blockers
+
 ## Current request: unified knowledge retrieval
+- [ ] Inspect the uploaded AI/customer-response and manual-learning conflict specification against current flows before code changes
+- [ ] Identify requirement conflicts with existing safety, authorization, and delivery invariants; preserve any mandatory safeguards
+- [ ] Implement only compatible, specified changes across the relevant engine, retrieval, actions, learning approval/conflict, orders, and tests
+- [ ] Run focused tests and verify the affected flow; report exact completed, partial, and unimplemented items with status
 - [x] Index every active guidance title plus policy/offer titles, items, variants and fields
 - [x] Replace restrictive Stage-1 planning instructions
 - [x] Retrieve requested cards fully and deliver them directly to Stage 2

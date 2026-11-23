@@ -1,14 +1,13 @@
-// Guidance card editor dialog — shared by the cards screen and the test chat ("تعديل" on a reply).
+// Guidance card editor (full screen) — shared by the cards screen and the test chat ("تعديل" on a reply).
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { useScope } from "@/lib/scope";
 import { useSaveGuidanceCard, type CardDraft, type GuidanceCardRow } from "@/lib/guidance";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { MultiSelect } from "@/components/app/multi-select";
-import { Field } from "@/components/app/states";
+import { FullScreenForm, FormSection, useFormSections } from "@/components/app/form-shell";
+import { Type, MessageSquareText, Target, Ban, SlidersHorizontal, Globe } from "lucide-react";
 import { GuidanceMediaEditor } from "@/components/app/guidance-media-editor";
 import { useCustomFields } from "@/components/app/dynamic-fields";
 import { TitleCombobox } from "@/components/app/title-combobox";
@@ -17,11 +16,12 @@ type Conflict = { level: "confirmed" | "possible"; otherId: string; reason: stri
 export const emptyCard: CardDraft = { title: "", description: "", item_ids: [], dont_text: "", status: "active", resolve_text: null };
 
 
-export function CardEditor({ draft, situations, items, cards, onClose, onSaved, context, inline = false }: {
-  draft: CardDraft; situations: { id: string; name: string }[]; items: { id: string; name: string }[]; cards: GuidanceCardRow[]; onClose: () => void; onSaved?: () => void; context?: ReactNode; inline?: boolean;
+export function CardEditor({ draft, situations, items, cards, onClose, onSaved, context }: {
+  draft: CardDraft; situations: { id: string; name: string }[]; items: { id: string; name: string }[]; cards: GuidanceCardRow[]; onClose: () => void; onSaved?: () => void; context?: ReactNode;
 }) {
   const s = useScope();
   const save = useSaveGuidanceCard(s);
+  const sec = useFormSections();
   const [v, setV] = useState<CardDraft>(draft);
   const [general, setGeneral] = useState(!!draft.id && !draft.item_ids.length);
   const cf = useCustomFields("guidance", draft.id);
@@ -36,9 +36,9 @@ export function CardEditor({ draft, situations, items, cards, onClose, onSaved, 
 
   function submit(ack: boolean) {
     if (busy) return;
-    if (!v.description.trim()) { toast.error("الرد إلزامي"); return; }
-    if (!v.title.trim()) { toast.error("عنوان البطاقة إلزامي"); return; }
-    if (!v.item_ids.length && !general) { toast.error("حدد «تسري على»: منتجات معينة أو عام"); return; }
+    if (!v.description.trim()) { sec.open("الرد"); toast.error("الرد إلزامي"); return; }
+    if (!v.title.trim()) { sec.open("عنوان البطاقة"); toast.error("عنوان البطاقة إلزامي"); return; }
+    if (!v.item_ids.length && !general) { sec.open("تسري على"); toast.error("حدد «تسري على»: منتجات معينة أو عام"); return; }
     save.mutate({ ...v, resolve_text: null, acknowledgeWarnings: ack }, {
       onSuccess: async (r) => {
         if (r.saved) {
@@ -51,59 +51,55 @@ export function CardEditor({ draft, situations, items, cards, onClose, onSaved, 
     });
   }
 
-  const form = (
-    <div className="space-y-3">
+  const footer = (
+    <>
+      {!conflicts.length || confirmed
+        ? <Button disabled={busy} onClick={() => submit(false)}>{save.isPending ? "جارٍ الفحص…" : "حفظ البطاقة"}</Button>
+        : <Button disabled={busy} onClick={() => submit(true)}>حفظ رغم التحذير</Button>}
+      <Button variant="outline" onClick={onClose}>إلغاء</Button>
+    </>
+  );
+
+  return (
+    <FullScreenForm title={v.id ? "تعديل بطاقة توجيه" : "بطاقة توجيه جديدة"} subtitle="عند هذا الموقف: ماذا يقول الذكاء الاصطناعي، ولمن تسري، وماذا يتجنب" onClose={onClose} footer={footer} sections={sec}>
       {context}
-      <Field label="عنوان البطاقة"><TitleCombobox value={v.title} onChange={(t) => setV({ ...v, title: t })} options={[...cards.map((c) => c.title ?? ""), ...situations.map((x) => x.name)]} /></Field>
-      <Field label="الرد">
-        <Textarea rows={3} value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} placeholder="اكتب الرد الصحيح" />
+      <FormSection tone="title" icon={Type} title="عنوان البطاقة" plain required filled={!!v.title.trim()}>
+        <TitleCombobox value={v.title} onChange={(t) => setV({ ...v, title: t })} options={[...cards.map((c) => c.title ?? ""), ...situations.map((x) => x.name)]} />
+      </FormSection>
+      <FormSection tone="do" icon={MessageSquareText} title="الرد" required filled={!!v.description.trim()}>
+        <Textarea aria-label="الرد" rows={5} value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} placeholder="اكتب الرد الصحيح" />
         <GuidanceMediaEditor scope={s} label="الرد" value={v.do_media ?? []} onChange={(a) => setV((p) => ({ ...p, do_media: a }))} onBusy={(b) => setMediaBusy((p) => ({ ...p, do: b }))} />
-      </Field>
-      <AppliesTo items={items} value={v.item_ids} onChange={(ids) => setV({ ...v, item_ids: ids })} general={general} onGeneral={setGeneral} />
-      <Field label="لا تفعل (اختياري)">
-        <Textarea rows={2} value={v.dont_text} onChange={(e) => setV({ ...v, dont_text: e.target.value })} />
+      </FormSection>
+      <FormSection tone="scope" icon={Target} title="تسري على" required filled={!!v.item_ids.length || general}>
+        <AppliesTo hideLabel items={items} value={v.item_ids} onChange={(ids) => setV({ ...v, item_ids: ids })} general={general} onGeneral={setGeneral} />
+      </FormSection>
+      <FormSection tone="dont" icon={Ban} title="لا تفعل" optional filled={!!v.dont_text.trim()}>
+        <Textarea aria-label="لا تفعل" rows={3} value={v.dont_text} onChange={(e) => setV({ ...v, dont_text: e.target.value })} placeholder="مثال: لا تعد العميل بموعد توصيل محدد" />
         <GuidanceMediaEditor scope={s} label="لا تفعل" value={v.dont_media ?? []} onChange={(a) => setV((p) => ({ ...p, dont_media: a }))} onBusy={(b) => setMediaBusy((p) => ({ ...p, dont: b }))} />
-      </Field>
-      {cf.inputs}
+      </FormSection>
+      {cf.inputs && <FormSection tone="extra" icon={SlidersHorizontal} title="خانات إضافية">{cf.inputs}</FormSection>}
       {conflicts.length > 0 && (
-        <div className="space-y-1 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
-          <p className="text-sm font-semibold">{confirmed ? "لا يمكن الحفظ — يوجد تعارض مؤكد" : "تحذير: تعارض محتمل، راجعه قبل الحفظ"}</p>
+        <div className="space-y-1 rounded-xl border border-destructive/40 bg-destructive/5 p-4">
+          <p className="text-sm font-semibold text-destructive">{confirmed ? "لا يمكن الحفظ — يوجد تعارض مؤكد" : "تحذير: تعارض محتمل، راجعه قبل الحفظ"}</p>
           {conflicts.map((c, i) => <p key={i} className="text-xs">• {c.reason} — البطاقة: «{describe(c.otherId)}»</p>)}
         </div>
       )}
-      <div className="flex gap-2">
-        {!conflicts.length || confirmed
-          ? <Button disabled={busy} onClick={() => submit(false)}>{save.isPending ? "جارٍ الفحص…" : "حفظ"}</Button>
-          : <Button disabled={busy} onClick={() => submit(true)}>حفظ رغم التحذير</Button>}
-        <Button variant="ghost" onClick={onClose}>إلغاء</Button>
-      </div>
-    </div>
-  );
-
-  // Inline (cards page): a plain card on the page, like the offers form. Elsewhere (test chat, unanswered): a dialog.
-  if (inline) return (
-    <Card ref={(el) => el?.scrollIntoView({ block: "start", behavior: "smooth" })} dir="rtl" className="mb-4 scroll-mt-16 space-y-3 p-4">
-      <p className="font-semibold">{v.id ? "تعديل بطاقة" : "بطاقة توجيه جديدة"}</p>
-      {form}
-    </Card>
-  );
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent dir="rtl" className="max-h-[90vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>{v.id ? "تعديل بطاقة" : "بطاقة توجيه جديدة"}</DialogTitle></DialogHeader>
-        {form}
-      </DialogContent>
-    </Dialog>
+    </FullScreenForm>
   );
 }
 
 /** "Applies to" — required: pick items or explicitly choose general. Shared by guidance and learning cards. */
-export function AppliesTo({ items, value, onChange, general, onGeneral }: { items: { id: string; name: string }[]; value: string[]; onChange: (ids: string[]) => void; general: boolean; onGeneral: (g: boolean) => void }) {
+export function AppliesTo({ items, value, onChange, general, onGeneral, hideLabel = false }: { items: { id: string; name: string }[]; value: string[]; onChange: (ids: string[]) => void; general: boolean; onGeneral: (g: boolean) => void; hideLabel?: boolean }) {
+  const isGeneral = general && !value.length;
   return (
-    <div className="space-y-1.5">
-      <span className="text-sm font-medium">تسري على</span>
+    <div className="space-y-2">
+      {!hideLabel && <span className="text-sm font-medium">تسري على</span>}
       <MultiSelect options={items} value={value} onChange={(ids) => { onChange(ids); if (ids.length) onGeneral(false); }} placeholder="اختر المنتجات أو الخدمات" />
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={general && !value.length} onChange={(e) => { onGeneral(e.target.checked); if (e.target.checked) onChange([]); }} />عام (كل الخدمات والمنتجات)</label>
+      <div className="flex items-center gap-3 text-xs text-muted-foreground"><span className="h-px flex-1 bg-border" />أو<span className="h-px flex-1 bg-border" /></div>
+      <label className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 text-sm transition-colors ${isGeneral ? "border-tone-scope bg-tone-scope/10 font-semibold text-foreground" : "border-field-border bg-field"}`}>
+        <input type="checkbox" className="size-4 accent-tone-scope" checked={isGeneral} onChange={(e) => { onGeneral(e.target.checked); if (e.target.checked) onChange([]); }} />
+        <Globe className="size-4 text-tone-scope" />عام (كل الخدمات والمنتجات)
+      </label>
     </div>
   );
 }

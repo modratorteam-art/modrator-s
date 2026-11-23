@@ -8,6 +8,7 @@ import {
   type ChannelAdapter, type ChannelKind, type InboundMessage, type SendOutcome, type StatusUpdate, type DeliveryState,
 } from "@/core/channels";
 import { mediaText, parseAttachments, type Attachment } from "@/core/media";
+import { isHandoffNotice } from "@/core/response";
 
 type DB = SupabaseClient<Database>;
 const GRAPH = "https://graph.facebook.com/v21.0";
@@ -149,10 +150,15 @@ export async function ingestInbound(db: DB, m: InboundMessage): Promise<{ result
 
   if (!dupe) {
     let cc = must(await db.from("customer_channels").select("customer_id").eq("workspace_id", scope.workspace_id).eq("system", scope.system).eq("channel", m.channel).eq("handle", m.senderId).maybeSingle());
+    const { identityForNewCustomer, healCustomerIdentity } = await import("./identity.server");
     if (!cc) {
-      const cust = must(await db.from("customers").insert({ ...scope, name: m.senderName ?? `عميل ${m.channel === "whatsapp" ? "WhatsApp" : "Messenger"} ${m.senderId.slice(-4)}`, phone: m.channel === "whatsapp" ? `+${m.senderId}` : null }).select("id").single());
+      // Real identity: WhatsApp phone first (+ profile name), Messenger name from Meta (3.5 s cap, else temporary label).
+      const who = await identityForNewCustomer(db, scope, m);
+      const cust = must(await db.from("customers").insert({ ...scope, name: who.name, phone: who.phone }).select("id").single());
       must(await db.from("customer_channels").insert({ ...scope, customer_id: cust.id, channel: m.channel, handle: m.senderId }).select("id").single());
       cc = { customer_id: cust.id };
+    } else {
+      await healCustomerIdentity(db, scope, cc.customer_id, m);
     }
     // Reuse the customer's latest conversation; an auto-closed one reopens on the new message.
     const latest = must(await db.from("conversations").select("id, unread_count, status").eq("workspace_id", scope.workspace_id).eq("system", scope.system).eq("customer_id", cc.customer_id).eq("channel", m.channel).eq("is_test", false).order("created_at", { ascending: false }).limit(1))[0];
@@ -240,11 +246,12 @@ export async function deliverDraft(db: DB, draftId: string, opts: { onlyAuto?: b
   const d = must(await db.from("reply_drafts").select("*, conversations(channel, auto_reply_paused, is_test)").eq("id", draftId).maybeSingle());
   if (!d) throw new Error("الرد غير موجود");
   const conv = d.conversations as { channel: Database["public"]["Enums"]["channel_kind"]; auto_reply_paused: boolean; is_test: boolean } | null;
-  if (d.origin === "engine" && conv?.auto_reply_paused) return { status: "held" as const };
+  const notice = isHandoffNotice(d.node_id);
+  if (d.origin === "engine" && conv?.auto_reply_paused && !notice) return { status: "held" as const };
   // Test conversations: local simulation only — never call Meta, never create a delivery row (DB trigger also blocks it).
   if (conv?.is_test) {
     if (d.status !== "approved") return { status: "not_approved" as const };
-    if (opts.onlyAuto && (d.origin !== "engine" || d.mode !== "auto" || conv.auto_reply_paused)) return { status: "held" as const };
+    if (opts.onlyAuto && (d.origin !== "engine" || d.mode !== "auto" || (conv.auto_reply_paused && !notice))) return { status: "held" as const };
     const ts = new Date().toISOString();
     must(await db.from("messages").insert({ workspace_id: d.workspace_id, system: d.system, conversation_id: d.conversation_id, direction: "outbound", body: d.body, simulated: true, external_id: `sim:${d.id}`, attachments: d.attachments }).select("id"));
     must(await db.from("reply_drafts").update({ status: "simulated_sent", sent_at: ts }).eq("id", d.id).select("id"));
@@ -269,7 +276,7 @@ export async function deliverDraft(db: DB, draftId: string, opts: { onlyAuto?: b
     }
   }
   // Human handoff: engine replies are never sent while automation is paused.
-  if (opts.onlyAuto && (d.origin !== "engine" || d.mode !== "auto" || conv.auto_reply_paused)) return { status: "held" as const };
+  if (opts.onlyAuto && (d.origin !== "engine" || d.mode !== "auto" || (conv.auto_reply_paused && !notice))) return { status: "held" as const };
   // Fencing: if our lease expired and another worker took the conversation, this worker must not send.
   if (opts.lease && !(await opts.lease.confirm())) {
     await audit(db, { workspace_id: d.workspace_id, system: d.system, action: "delivery.lease_lost", target: d.id, details: { token: opts.lease.token } });
@@ -285,9 +292,9 @@ export async function deliverDraft(db: DB, draftId: string, opts: { onlyAuto?: b
 export async function attemptDelivery(db: DB, deliveryId: string) {
   const now = new Date().toISOString();
   const cur = must(await db.from("outbound_deliveries").select("*").eq("id", deliveryId).single());
-  const gate = must(await db.from("reply_drafts").select("origin, conversations(auto_reply_paused)").eq("id", cur.reply_draft_id).single());
+  const gate = must(await db.from("reply_drafts").select("origin, node_id, conversations(auto_reply_paused)").eq("id", cur.reply_draft_id).single());
   const conversation = gate.conversations as { auto_reply_paused: boolean } | null;
-  if (gate.origin === "engine" && conversation?.auto_reply_paused) return { status: "held" as const };
+  if (gate.origin === "engine" && conversation?.auto_reply_paused && !isHandoffNotice(gate.node_id)) return { status: "held" as const };
   // Atomic claim: only pending/retry rows that are due. "unknown" is never auto-resent.
   const claim = must(await db.from("outbound_deliveries").update({ status: "sending", attempts: cur.attempts + 1 })
     .eq("id", deliveryId).in("status", ["pending", "retry"]).lte("next_attempt_at", now).eq("attempts", cur.attempts).select("*"));
@@ -430,6 +437,14 @@ export async function processWebhookRow(db: DB, id: string) {
       if (r.result === "unrouted") unrouted++;
       else if (!ws) ws = (await db.from("channel_connections").select("workspace_id").eq("channel", m.channel).eq("external_id", m.accountId).maybeSingle()).data?.workspace_id ?? null;
     }
+    // Page post comments (feed webhook): public reply + private Messenger reply, once per comment id.
+    let comments = 0;
+    if (row.channel === "messenger") {
+      const { handlePageComments } = await import("./comments.server");
+      const c = await handlePageComments(db, row.payload);
+      comments = c.count;
+      if (!ws && c.count) ws = (await db.from("channel_connections").select("workspace_id").eq("channel", "messenger").eq("external_id", String((row.payload as any)?.entry?.[0]?.id ?? "")).maybeSingle()).data?.workspace_id ?? null;
+    }
     let unmatched = 0;
     for (const s of parsed.statuses) if (!(await applyStatus(db, s))) unmatched++;
     const ageMs = Date.now() - new Date(row.received_at).getTime();
@@ -438,8 +453,8 @@ export async function processWebhookRow(db: DB, id: string) {
       must(await db.from("channel_webhook_events").update({ status: "pending", attempts, workspace_id: ws, error: "حالة لرسالة غير مسجلة بعد", next_attempt_at: new Date(Date.now() + backoffMs(attempts)).toISOString() }).eq("id", id).select("id"));
       return "pending";
     }
-    const empty = !parsed.messages.length && !parsed.statuses.length;
-    must(await db.from("channel_webhook_events").update({ status: empty || (unrouted && unrouted === parsed.messages.length && !parsed.statuses.length) ? "ignored" : "processed", attempts, workspace_id: ws, error: unrouted ? "حساب غير مربوط بأي مساحة عمل" : null, processed_at: new Date().toISOString() }).eq("id", id).select("id"));
+    const empty = !parsed.messages.length && !parsed.statuses.length && !comments;
+    must(await db.from("channel_webhook_events").update({ status: empty || (unrouted && unrouted === parsed.messages.length && !parsed.statuses.length && !comments) ? "ignored" : "processed", attempts, workspace_id: ws, error: unrouted ? "حساب غير مربوط بأي مساحة عمل" : null, processed_at: new Date().toISOString() }).eq("id", id).select("id"));
     return "processed";
   } catch (e) {
     const msg = (e instanceof Error ? e.message : String(e)).slice(0, 500);

@@ -61,6 +61,7 @@
   --color-turquoise-foreground: var(--turquoise-foreground);
   --color-aqua: var(--aqua);
   --color-gold: var(--gold);
+  --color-gold-ink: var(--gold-ink);
   --color-success: var(--success);
   --color-sky: var(--sky);
   --color-link: var(--link);
@@ -88,6 +89,19 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
+  /* Form surfaces + section tones (full-screen card forms) */
+  --color-field: var(--field);
+  --color-field-border: var(--field-border);
+  --color-form-canvas: var(--form-canvas);
+  --color-form-sheet: var(--form-sheet);
+  --color-form-backdrop: var(--form-backdrop);
+  --color-tone-title: var(--tone-title);
+  --color-tone-do: var(--tone-do);
+  --color-tone-dont: var(--tone-dont);
+  --color-tone-scope: var(--tone-scope);
+  --color-tone-extra: var(--tone-extra);
+  --color-tone-info: var(--tone-info);
+
   --shadow-soft: var(--shadow-soft-value);
   --shadow-card: var(--shadow-card-value);
   --shadow-gold: var(--shadow-gold-value);
@@ -104,6 +118,8 @@
   --turquoise-foreground: oklch(0.391 0.088 241.3);
   --aqua: oklch(0.784 0.144 178.8);         /* #00D6BA */
   --gold: oklch(0.85 0.174 86.6);           /* #FFC400 */
+  /* Readable gold for text on white surfaces (the raw gold is too light to read). */
+  --gold-ink: oklch(0.6 0.15 80);
   --success: oklch(0.55 0.15 150);
   --sky: oklch(0.659 0.181 248.8);          /* #0096FA */
   --link: oklch(0.605 0.217 257.2);         /* #007BFF */
@@ -139,6 +155,22 @@
   --border: oklch(0.915 0.02 220);
   --input: oklch(0.89 0.025 220);
   --ring: oklch(0.677 0.12 215.8);
+
+  /* Form surfaces: white veil behind the card, card keeps its soft tint,
+     opened parts are white panels with bordered writing boxes */
+  --form-canvas: oklch(0.955 0.014 220);
+  --form-backdrop: oklch(1 0 0 / 0.94);
+  --gradient-form-backdrop: linear-gradient(160deg, oklch(0.93 0.045 215) 0%, oklch(0.955 0.03 225) 50%, oklch(0.975 0.015 245) 100%);
+  --form-sheet: oklch(0.985 0.007 210);
+  --field: oklch(1 0 0);
+  --field-border: oklch(0.78 0.035 222);
+  /* Section tones: each part of a form has its own color */
+  --tone-title: oklch(0.493 0.087 226);
+  --tone-do: oklch(0.52 0.11 170);
+  --tone-dont: oklch(0.56 0.19 27);
+  --tone-scope: oklch(0.56 0.16 252);
+  --tone-extra: oklch(0.62 0.14 70);
+  --tone-info: oklch(0.45 0.06 240);
 
   /* Channel colors (kept recognisable) */
   --wa: oklch(0.45 0.09 165);
@@ -190,6 +222,19 @@
   --wa-surface: oklch(0.27 0.04 220);
   --wa-bubble: oklch(0.4 0.07 175);
   --sidebar: oklch(0.2 0.05 240);
+  --form-canvas: oklch(0.22 0.045 240);
+  --form-backdrop: oklch(0.24 0.05 240 / 0.92);
+  --gradient-form-backdrop: linear-gradient(160deg, oklch(0.26 0.06 225) 0%, oklch(0.23 0.05 240) 100%);
+  --form-sheet: oklch(0.3 0.06 238);
+  --field: oklch(0.26 0.05 238);
+  --field-border: oklch(1 0 0 / 22%);
+  --tone-title: oklch(0.72 0.11 215);
+  --tone-do: oklch(0.76 0.13 172);
+  --tone-dont: oklch(0.72 0.17 25);
+  --tone-scope: oklch(0.74 0.13 250);
+  --tone-extra: oklch(0.82 0.15 85);
+  --tone-info: oklch(0.8 0.04 220);
+  --gold-ink: oklch(0.82 0.15 86);
 }
 
 @layer base {
@@ -238,6 +283,10 @@
 }
 
 /* Very light sky wash for page backgrounds. */
+@utility bg-form-backdrop-gradient {
+  background-image: var(--gradient-form-backdrop);
+}
+
 @utility bg-brand-soft {
   background-image: var(--gradient-soft);
 }
@@ -284,4 +333,29 @@
     z-index: -1;
     pointer-events: none;
   }
+}
+
+/*
+ * Writing boxes inside floating card forms: white surface, one clear border,
+ * no shadow. Unlayered on purpose so it wins over the inputs' own utilities.
+ */
+.form-canvas :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), textarea, select, button[role="combobox"], [data-field-trigger]) {
+  background-color: var(--field);
+  border: 1px solid var(--field-border);
+  color: var(--foreground);
+  border-radius: var(--radius-xl);
+  box-shadow: none;
+  min-height: 2.75rem;
+}
+.form-canvas :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), textarea, select, button[role="combobox"], [data-field-trigger]):focus-visible {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 28%, transparent);
+  outline: none;
+}
+.form-canvas textarea {
+  font-size: 0.95rem;
+  line-height: 1.75;
+}
+.form-canvas :is(textarea, input)::placeholder {
+  color: color-mix(in oklab, var(--muted-foreground) 80%, transparent);
 }

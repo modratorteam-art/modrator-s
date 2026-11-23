@@ -34,6 +34,8 @@ export interface Extracted {
   variant?: string | null;
   /** Delivery fee as written in a guidance card that applies to this order, plus that card's id. */
   shipping_fee?: number | null; shipping_card_id?: string | null;
+  /** AI-written message sent to the customer only after the action succeeded. */
+  customer_message?: string | null;
 }
 
 export const SLOT_LABELS: Record<OrderSlot, string> = {
@@ -249,5 +251,14 @@ export function parseExtracted(v: unknown): Extracted {
     action, recipient_name: str("recipient_name"), phone: str("phone"), alt_phone: str("alt_phone"), governorate: str("governorate"), shipping_address: str("shipping_address"),
     quantity: Number.isNaN(q as number) ? null : q, notes: str("notes"), variant: str("variant"),
     shipping_fee: fee == null || Number.isNaN(fee) ? null : fee, shipping_card_id: str("shipping_card_id"),
+    customer_message: str("customer_message")?.slice(0, 2000) ?? null,
   };
+}
+
+/** The AI's post-action message with the saved facts filled in (technical substitution only; wording stays the AI's).
+ * Null when the AI wrote none, so the caller keeps the existing confirmation text. */
+export function actionMessage(ai: string | null | undefined, facts: { reference: string | null; summary: string }): string | null {
+  const t = ai?.trim();
+  if (!t) return null;
+  return t.replace(/\{\{\s*summary\s*\}\}/g, facts.summary).replace(/\{\{\s*reference\s*\}\}/g, facts.reference ?? "").trim();
 }

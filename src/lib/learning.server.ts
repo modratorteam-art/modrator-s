@@ -17,6 +17,27 @@ function must<D>(r: { data: D; error: { message: string; code?: string } | null 
 }
 const valueTable = (s: ValueScope) => s === "item" ? { table: "item_field_values", col: "item_id" } : s === "variant" ? { table: "variant_field_values", col: "variant_id" } : { table: "record_field_values", col: "record_id" };
 
+/** Atomically marks a pending draft as "being approved in the background"; a second approval gets a clear error.
+ *  Returns a release function that restores the original hold reason (only if our marker is still there). */
+export async function claimForApproval(db: DB, draftId: string): Promise<() => Promise<void>> {
+  const { claimMarker, isActiveClaim, originalHoldReason } = await import("@/core/learning/claim");
+  const cur = (await db.from("reply_drafts").select("hold_reason, status").eq("id", draftId).maybeSingle()).data;
+  if (!cur || cur.status !== "draft") throw new Error("تم التعامل مع هذا السؤال مسبقًا");
+  if (isActiveClaim(cur.hold_reason, new Date())) throw new Error("جارٍ اعتماد هذا السؤال بالفعل في الخلفية");
+  const original = originalHoldReason(cur.hold_reason);
+  const marker = claimMarker(original, new Date());
+  let q = db.from("reply_drafts").update({ hold_reason: marker }).eq("id", draftId).eq("status", "draft");
+  q = cur.hold_reason === null ? q.is("hold_reason", null) : q.eq("hold_reason", cur.hold_reason);
+  const rows = must(await q.select("id"));
+  if (!rows.length) throw new Error("جارٍ اعتماد هذا السؤال بالفعل في الخلفية");
+  return async () => {
+    await db.from("reply_drafts").update({ hold_reason: original }).eq("id", draftId).eq("hold_reason", marker);
+  };
+}
+
+/** Extra data rounds the conflict reviewer may request before deciding. */
+const CONFLICT_DATA_ROUNDS = 3;
+
 export async function learningPorts(db: DB, userId: string, draftId: string): Promise<ApprovalPorts> {
   const d = (await db.from("reply_drafts")
     .select("id, workspace_id, system, conversation_id, status, mode, origin, message_id, created_at, messages(body, created_at), conversations(customer_id, item_id, catalog_items(name))")
@@ -91,9 +112,10 @@ export async function learningPorts(db: DB, userId: string, draftId: string): Pr
         else must(await db.from("workspace_knowledge").insert({ workspace_id: ws, system, kind: t.ruleKind, title: t.title, body: value, keywords: [] }).select("id"));
       }
     },
-    async recordConflict(t, existing, proposed, ctx) {
-      let source = "";
-      if (t.kind === "workspace_knowledge") {
+    async recordConflict(t, existing, proposed, ctx, reason, aiSource) {
+      let source = aiSource ?? "";
+      if (source) { /* the AI named the conflicting record */ }
+      else if (t.kind === "workspace_knowledge") {
         const rows = must(await db.from("workspace_knowledge").select("id").eq("workspace_id", ws).eq("system", system).eq("title", t.title).eq("active", true).limit(1));
         if (rows[0]) source = `knowledge:${rows[0].id}`;
       } else if (t.kind === "field_value") source = `${t.scope}:${t.ownerId}`;
@@ -104,8 +126,42 @@ export async function learningPorts(db: DB, userId: string, draftId: string): Pr
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       must(await supabaseAdmin.from("guidance_decisions").insert({ workspace_id: ws, system, conversation_id: ctx.conversationId,
         path: "manual_learning_conflict", message_intent: ctx.question,
-        data_status: { item_id: conv?.item_id ?? null, conflict_alert: { detected: true, reason: "الرد المقترح يختلف عن المعلومة المعتمدة الحالية", reply_a: existing, reply_b: proposed, source_a: source, source_b: "" } },
+        data_status: { item_id: conv?.item_id ?? null, conflict_alert: { detected: true, reason: reason || "الرد المقترح يتعارض مع المعلومة المعتمدة الحالية", reply_a: existing, reply_b: proposed, source_a: source, source_b: "" } },
       }));
+    },
+    async judgeConflict(a) {
+      try {
+        const { billedAiCall } = await import("./billing.server");
+        const { judgeLearningConflict } = await import("@/core/ai/lovable.server");
+        const { loadIndexContext } = await import("./engine.server");
+        const { buildStageOneIndex, validatePlan, rejectedAsRetrieved } = await import("@/core/registry");
+        const { retrieve } = await import("./retrieval.server");
+        const c = must(await db.from("conversations").select("*").eq("id", d.conversation_id).single());
+        const [items, cards, sits] = await Promise.all([
+          db.from("catalog_items").select("id, name").eq("workspace_id", ws).eq("system", system).eq("status", "active").limit(200),
+          db.from("guidance_cards").select("*").eq("workspace_id", ws).eq("system", system).eq("status", "active"),
+          db.from("guidance_situations").select("id, name").eq("workspace_id", ws).eq("system", system).limit(500),
+        ]);
+        const cardRows = must(cards) as Database["public"]["Tables"]["guidance_cards"]["Row"][];
+        const situations = must(sits) as { id: string; name: string }[];
+        const ctx = await loadIndexContext(db, c, must(items), cardRows as never, situations as never);
+        const index = buildStageOneIndex(ctx);
+        const sources: { id: string; title: string; body: string }[] = [];
+        let retrieval: { request_id: string; source_id: string; status: string; note?: string | undefined }[] = [];
+        const card = { question: a.question, proposed: a.proposed, target: a.target.kind, itemName: conv?.catalog_items?.name ?? null };
+        for (let round = 0; round <= CONFLICT_DATA_ROUNDS; round++) {
+          const args = { card, existing: a.existing, index, sources, retrieval, canRequestMore: round < CONFLICT_DATA_ROUNDS };
+          const r = await billedAiCall({ workspace_id: ws, system }, { operation: "ai_learning_field", key: `learning-conflict:${draftId}:${round}:${crypto.randomUUID()}`, reference: draftId, estInputTokens: Math.ceil(JSON.stringify(args).length / 2) + 800, estOutputTokens: 400 },
+            () => judgeLearningConflict(args), (x) => x.usage);
+          if (!r.more_data.length) return { conflict: r.conflict, reason: r.reason, existingText: r.existing_text, source: r.source };
+          // The system fetches exactly what the AI asked for and returns it complete.
+          const { plan, rejected } = validatePlan({ data_requests: r.more_data.map((q, i) => ({ ...(q && typeof q === "object" ? q as Record<string, unknown> : {}), request_id: `conflict${round + 1}_${i + 1}` })) }, ctx);
+          const got = await retrieve(db, c, plan, { cards: cardRows, situations, customFields: ctx.customFields });
+          for (const x of got.sources) if (!sources.some((y) => y.id === x.id)) sources.push({ id: x.id, title: x.title, body: x.body });
+          retrieval = [...retrieval, ...got.retrieved, ...rejectedAsRetrieved(rejected)].map((x) => ({ request_id: x.request_id, source_id: x.source_id, status: x.status, note: x.note }));
+        }
+        return null;
+      } catch (e) { console.error("learning conflict AI failed", e); return null; }
     },
     async phrase(a) {
       const { billedAiCall } = await import("./billing.server");
@@ -159,7 +215,7 @@ export async function learningPorts(db: DB, userId: string, draftId: string): Pr
     async cancelDraft(id, reason) {
       must(await db.from("reply_drafts").update({ status: "cancelled", hold_reason: reason }).eq("id", id).eq("status", "draft").select("id"));
     },
-    async reprocess(conversationId, latest) {
+    async reprocess(conversationId, latest, opts) {
       // Same path as a fresh inbound: process + send under one lease; the new card is already saved, so it applies.
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const { processEvent } = await import("./engine.server");
@@ -168,7 +224,7 @@ export async function learningPorts(db: DB, userId: string, draftId: string): Pr
       const { withConversationLease } = await import("./lease.server");
       let status = "failed"; let error: string | null = "لم يُنتج المحرك ردًا جديدًا";
       await withConversationLease(conversationId, async (lease) => {
-        const out = await processEvent(supabaseAdmin, null, { conversationId, eventType: "customer_message", text: latest.body, messageId: latest.id, dedupeKey: `relearn:${draftId}:${latest.id}` }, lovableIntentProvider, { lease });
+        const out = await processEvent(supabaseAdmin, null, { conversationId, eventType: "customer_message", text: latest.body, messageId: latest.id, dedupeKey: `relearn:${draftId}:${latest.id}`, reuseIntent: opts?.reuseIntent ?? false }, lovableIntentProvider, { lease });
         for (const id of (out as { drafts?: string[] }).drafts ?? []) {
           const r = await deliverDraft(supabaseAdmin, id, { onlyAuto: true, lease }) as { status: string; error?: string | null };
           status = r.status; error = r.error ?? null;

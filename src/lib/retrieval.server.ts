@@ -151,7 +151,7 @@ export async function retrieve(db: DB, conv: Conv, plan: DataPlan, x: { cards: C
           if (rows.error) throw new Error(rows.error.message);
           const all = (rows.data ?? []) as any[];
           if (!all.length) { push({ status: "not_found", content: null, updated_at: null, note: "لا توجد عروض مسجلة لهذا العنصر" }); break; }
-          const live = all.filter((o) => o.active && (!o.item_id || o.item?.status === "active")).slice(0, 3);
+          const live = all.filter((o) => o.active && (!o.item_id || o.item?.status === "active"));
           if (!live.length) { push({ status: "inactive", content: null, updated_at: all[0].updated_at, note: "العروض المسجلة غير نشطة" }); break; }
           const cv = await customValues("record_field_values", "record_id", live.map((o) => o.id), customIds("offer", r.field_ids));
           const records = live.map((o) => pick({ offer_name: o.name, recommendation_type: OFFER_TYPE_NAME[o.offer_type] ?? o.offer_type, base_item: o.item?.name ?? "عام",
@@ -188,7 +188,7 @@ export async function retrieve(db: DB, conv: Conv, plan: DataPlan, x: { cards: C
           const ccv = await customValues("record_field_values", "record_id", [c.data.id], customIds("customer", r.field_ids));
           const content = pick({ name: c.data.name, phone: c.data.phone, email: c.data.email, first_seen: c.data.created_at, status: c.data.status, notes: c.data.notes,
             orders_count: list.length, delivered_count: list.filter((o) => o.status === "delivered" || o.status === "completed").length, cancelled_count: list.filter((o) => o.status === "cancelled").length,
-            previous_orders: list.slice(0, 5).map((o) => { const v = opView(o); return `${v.reference} — ${v.status}`; }), ...(ccv[c.data.id] ?? {}) }, r.field_ids);
+            previous_orders: list.map((o) => { const v = opView(o); return `${v.reference} — ${v.status}`; }), ...(ccv[c.data.id] ?? {}) }, r.field_ids);
           push({ status: "success", content, updated_at: c.data.updated_at });
           res.sources.push({ id: `customer:${c.data.id}:${r.request_id}`, kind: "customer", title: "سجل العميل", body: lines(content) });
           break;
@@ -202,10 +202,10 @@ export async function retrieve(db: DB, conv: Conv, plan: DataPlan, x: { cards: C
             if (!chosen.length) { push({ status: "not_found", content: null, updated_at: null, note: "لا يوجد طلب بهذا الرقم ضمن طلبات عميل المحادثة" }); break; }
           } else if (r.selector === "latest") chosen = list.slice(0, 1);
           else if (r.selector === "active") chosen = list.filter((o) => (ops === "orders" ? ACTIVE_ORDER : ACTIVE_BOOKING).includes(o.status));
-          else chosen = list.slice(0, 5);
+          else chosen = list;
           if (!chosen.length) { push({ status: "not_found", content: null, updated_at: null }); break; }
           if (r.selector === "active" && chosen.length > 1) {
-            push({ status: "ambiguous", content: { candidates: chosen.slice(0, 5).map((o) => { const v = opView(o); return `${v.reference} — ${v.status} — ${String(v.created_at).slice(0, 10)}`; }) }, updated_at: null, note: "أكثر من طلب نشط: اسأل العميل أيها يقصد" });
+            push({ status: "ambiguous", content: { candidates: chosen.map((o) => { const v = opView(o); return `${v.reference} — ${v.status} — ${String(v.created_at).slice(0, 10)}`; }) }, updated_at: null, note: "أكثر من طلب نشط: اسأل العميل أيها يقصد" });
             break;
           }
           const ocv = await customValues("record_field_values", "record_id", chosen.map((o) => o.id), customIds("order", r.field_ids));
@@ -220,7 +220,7 @@ export async function retrieve(db: DB, conv: Conv, plan: DataPlan, x: { cards: C
           const content = pick({ has_open: active.length > 0, has_previous: list.length > 0, multiple_active: active.length > 1,
             target_order: active.length === 1 ? opView(active[0]).reference : null,
             link_clarity: active.length === 1 ? "طلب نشط واحد" : active.length > 1 ? "غير محدد — عدة طلبات نشطة" : "لا يوجد طلب نشط",
-            needed_to_identify: active.length > 1 ? active.slice(0, 5).map((o) => opView(o).reference) : null,
+            needed_to_identify: active.length > 1 ? active.map((o) => opView(o).reference) : null,
             last_action: list[0] ? `${opView(list[0]).reference}: ${list[0].status}` : null }, r.field_ids);
           push({ status: "success", content, updated_at: list[0]?.updated_at ?? null });
           res.sources.push({ id: `customer:${conv.customer_id ?? "none"}:context`, kind: "customer", title: "سياق الطلبات", body: lines(content) });

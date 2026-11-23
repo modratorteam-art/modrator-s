@@ -5,6 +5,20 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { MAX_GUIDANCE_MEDIA } from "@/core/guidance/media";
 
+/** Claims the draft (it leaves every list at once), answers the browser immediately and finishes the AI checks,
+ *  saving and sending after the response; hosts without background support run it inline as before.
+ *  The claim is always released afterwards, so a failed or conflicting approval puts the card back. */
+async function inBackground(db: Parameters<typeof import("./learning.server").claimForApproval>[0], draftId: string, label: string, task: () => Promise<unknown>) {
+  const { claimForApproval } = await import("./learning.server");
+  const { deferOrRun } = await import("./background.server");
+  const { getRequest } = await import("@tanstack/react-start/server");
+  const release = await claimForApproval(db, draftId);
+  let request: Request | null = null;
+  try { request = getRequest(); } catch { request = null; }
+  const r = await deferOrRun(request, label, async () => { try { return await task(); } finally { await release().catch(() => undefined); } });
+  return r.deferred ? { status: "queued" as const } : JSON.parse(JSON.stringify(r.value));
+}
+
 const media = z.array(z.object({ kind: z.enum(["image", "audio"]), path: z.string().min(1).max(300), mime: z.string().min(1).max(100) })).max(MAX_GUIDANCE_MEDIA);
 
 export const approveLearningCandidate = createServerFn({ method: "POST" })
@@ -20,16 +34,18 @@ export const approveLearningCandidate = createServerFn({ method: "POST" })
     media: media.nullable().optional(),
   }))
   .handler(async ({ data: input, context }) => {
-    let data = input;
     const { learningPorts } = await import("./learning.server");
     const { runApproval } = await import("@/core/learning/approval");
-    const ports = await learningPorts(context.supabase, context.userId, data.draftId);
-    // The section is the AI's job, not the user's; the engine's own classification is the fallback.
-    const { applySectionVerdict } = await import("@/core/learning");
-    const ctx = await ports.load(data.draftId);
-    const raw = ports.judgeSection ? await ports.judgeSection({ question: ctx.question, answer: data.body, itemName: ctx.itemName }) : null;
-    data = { ...data, section: applySectionVerdict(raw, data.section, { itemId: !!data.itemId, variantId: !!data.variantId }) };
-    return JSON.parse(JSON.stringify(await runApproval(ports, data)));
+    // Validates the draft and the caller's role up front, so obvious refusals still reach the user directly.
+    const ports = await learningPorts(context.supabase, context.userId, input.draftId);
+    return inBackground(context.supabase, input.draftId, "learning.approve", async () => {
+      // The section is the AI's job, not the user's; the engine's own classification is the fallback.
+      const { applySectionVerdict } = await import("@/core/learning");
+      const ctx = await ports.load(input.draftId);
+      const raw = ports.judgeSection ? await ports.judgeSection({ question: ctx.question, answer: input.body, itemName: ctx.itemName }) : null;
+      const data = { ...input, section: applySectionVerdict(raw, input.section, { itemId: !!input.itemId, variantId: !!input.variantId }) };
+      return await runApproval(ports, data);
+    });
   });
 
 export const reuseGuidanceForCandidate = createServerFn({ method: "POST" })
@@ -42,5 +58,5 @@ export const reuseGuidanceForCandidate = createServerFn({ method: "POST" })
     const { learningPorts } = await import("./learning.server");
     const { runReuse } = await import("@/core/learning/approval");
     const ports = await learningPorts(context.supabase, context.userId, data.draftId);
-    return JSON.parse(JSON.stringify(await runReuse(ports, data)));
+    return inBackground(context.supabase, data.draftId, "learning.reuse", () => runReuse(ports, data));
   });

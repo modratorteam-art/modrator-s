@@ -166,9 +166,10 @@ describe("approval checks the live chat before sending the old draft", () => {
     const order: string[] = [];
     ports.timeline = async () => ({ questionId: "m1", questionAt: "t", questionBody: "حجمها؟", after: [] });
     ports.cancelDraft = async () => { order.push("cancel"); };
-    ports.reprocess = async (_c, m) => { order.push(`reprocess:${m.id}`); return { status: "sent" }; };
+    ports.reprocess = async (_c, m, o) => { order.push(`reprocess:${m.id}:${o?.reuseIntent}`); return { status: "sent" }; };
     const r = await runApproval(ports, input);
-    expect(order).toEqual(["cancel", "reprocess:m1"]);
+    // Same question → the earlier intent analysis is kept and merged with the new card (no fresh analysis).
+    expect(order).toEqual(["cancel", "reprocess:m1:true"]);
     expect(s.delivered).toEqual([]);
     expect(r.status === "done" && r.plan).toBe("reevaluate");
   });

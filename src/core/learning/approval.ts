@@ -4,7 +4,6 @@
 import { FIELD_TYPES, generateFieldKey, normalizeFieldValue, type FieldType } from "@/core/registry/fields";
 import { resolveConflict, type ConflictChoice, type LearnSection } from "./index";
 import type { Attachment } from "@/core/media";
-import { linksIn } from "@/core/response";
 
 /** Form scope whose per-record values can hold a learned answer, per learning section. */
 export type ValueScope = "item" | "variant" | "customer" | "order";
@@ -105,16 +104,20 @@ export interface ApprovalPorts {
   /** Cancels the held draft (never sent); reason is kept on the draft. */
   cancelDraft?(draftId: string, reason: string): Promise<void>;
   /** Runs the engine on the customer's latest message, so the card just saved applies to the current context. */
-  reprocess?(conversationId: string, latest: { id: string; body: string }): Promise<{ status: string; error?: string | null }>;
+  reprocess?(conversationId: string, latest: { id: string; body: string }, opts?: { reuseIntent: boolean }): Promise<{ status: string; error?: string | null }>;
   createGuidanceCard?(card: GuidanceCardDef): Promise<string>;
   /** Existing active guidance card of this workspace/system; null when missing. */
   loadCard?(cardId: string): Promise<CardContent | null>;
   /** Updates the same card in place (never a copy). */
   updateCard?(cardId: string, patch: CardEdits): Promise<void>;
-  recordConflict?(target: Target, existing: string, proposed: string, ctx: ApprovalContext): Promise<void>;
+  recordConflict?(target: Target, existing: string, proposed: string, ctx: ApprovalContext, reason?: string, source?: string | null): Promise<void>;
+  /** Internal AI reviews the new card against the official index and any data it requests, and decides (by meaning,
+   *  never text matching) whether it conflicts with existing knowledge; null = AI unavailable/failed. */
+  judgeConflict?(a: { question: string; proposed: string; existing: string | null; target: Target }): Promise<ConflictVerdict | null>;
   /** Internal AI: picks the learning section; null when unavailable. */
   judgeSection?(a: { question: string; answer: string; itemName: string | null }): Promise<unknown | null>;
 }
+export interface ConflictVerdict { conflict: boolean; reason: string; existingText?: string; source?: string | null }
 export type ApprovalResult =
   | { status: "conflict"; existing: string; fieldId: string | null }
   | { status: "done"; target: Target; fieldCreated: { id: string; label: string } | null; aiUsed: boolean; delivery: string; deliveryError: string | null; delivered: boolean; resumed: boolean; guidanceCardId: string | null; plan: DeliveryPlan["action"] };
@@ -197,7 +200,7 @@ async function finish(ports: ApprovalPorts, draftId: string, ctx: ApprovalContex
     await ports.resume(ctx.conversationId);
     if (plan.action === "skip") return { delivery: "skipped", deliveryError: null, delivered: false, resumed: true, plan: plan.action };
     let r: { status: string; error?: string | null };
-    try { r = ports.reprocess ? await ports.reprocess(ctx.conversationId, plan.latest) : { status: "failed", error: "إعادة المعالجة غير متاحة" }; }
+    try { r = ports.reprocess ? await ports.reprocess(ctx.conversationId, plan.latest, { reuseIntent: plan.action === "reevaluate" }) : { status: "failed", error: "إعادة المعالجة غير متاحة" }; }
     catch (e) { r = { status: "failed", error: e instanceof Error ? e.message : String(e) }; }
     return { delivery: r.status, deliveryError: r.error ?? null, delivered: DELIVERED_STATES.includes(r.status), resumed: true, plan: plan.action };
   }
@@ -205,7 +208,6 @@ async function finish(ports: ApprovalPorts, draftId: string, ctx: ApprovalContex
   try { reply = ports.phrase ? await ports.phrase({ question: ctx.question, instruction: withMediaNote(instruction, outgoing), conversationId: ctx.conversationId }) : null; } catch { reply = null; }
   let delivery: { status: string; error?: string | null };
   if (!reply?.trim()) delivery = { status: "failed", error: "تعذرت صياغة الرد بالذكاء الاصطناعي — لم يُرسل شيء للعميل" };
-  else if (inventedLinks(reply, instruction).length) delivery = { status: "failed", error: `الرد المقترح احتوى على رابط غير موجود في تعليماتك (${inventedLinks(reply, instruction).join("، ")}) — لم يُرسل شيء للعميل` };
   else try { delivery = await ports.deliver(draftId, reply.trim(), outgoing); }
   catch (e) { delivery = { status: "failed", error: e instanceof Error ? e.message : String(e) }; }
   const delivered = DELIVERED_STATES.includes(delivery.status);
@@ -256,18 +258,27 @@ export async function runApproval(ports: ApprovalPorts, input: ApprovalInput): P
     target = { kind: "field_value", scope: scope!, ownerId: ownerId!, fieldId: "", fieldLabel: verdict.label };
   } else target = knowledgeTarget(input, ctx);
 
-  // 2) Never overwrite silently: an existing official value needs the owner's choice.
-  if (!pendingField) {
-    const cur = await ports.existing(target);
-    if (cur && cur.trim() !== value.trim() && !input.choice) {
+  // 2) Conflict review: the AI decides (index + requested data); the system only executes its verdict.
+  const cur = pendingField ? null : await ports.existing(target);
+  if (!input.choice) {
+    if (ports.judgeConflict) {
+      const v = await ports.judgeConflict({ question: ctx.question, proposed: value, existing: cur, target });
+      if (!v) throw new Error("تعذر فحص التعارض بالذكاء الاصطناعي — لم يُحفظ شيء، حاول مرة أخرى");
+      if (v.conflict) {
+        const existing = v.existingText?.trim() || cur || "";
+        await ports.recordConflict?.(target, existing, value, ctx, v.reason, v.source ?? null);
+        return { status: "conflict", existing, fieldId: target.kind === "field_value" ? target.fieldId : null };
+      }
+      // No conflict: the usual approval continues; compatible knowledge text keeps both, a form value takes the new answer.
+      if (cur && cur.trim() !== value.trim() && target.kind !== "field_value") value = resolveConflict(cur, value, "merge");
+    } else if (cur && cur.trim() !== value.trim()) {
       await ports.recordConflict?.(target, cur, value, ctx);
       return { status: "conflict", existing: cur, fieldId: target.kind === "field_value" ? target.fieldId : null };
     }
-    if (cur && cur.trim() === value.trim()) value = cur;
-    else {
-    if (cur && !input.resolution?.trim()) throw new Error("اكتب طريقة فك التعارض");
-    if (cur && input.choice) value = resolveConflict(cur, value, input.choice);
-    }
+  } else if (cur) {
+    // Owner resolving a conflict the AI raised: the existing resolution flow.
+    if (!input.resolution?.trim()) throw new Error("اكتب طريقة فك التعارض");
+    value = resolveConflict(cur, value, input.choice);
   }
   // Typed form fields keep their plain value; knowledge text carries the owner's rules.
   if (target.kind !== "field_value") value = withOwnerRules(value, input.conditions, input.resolution);
@@ -285,12 +296,6 @@ export async function runApproval(ports: ApprovalPorts, input: ApprovalInput): P
   // 5) Send (or cancel/reprocess) based on the live chat, then 6) reopen automatic replies.
   const out = await finish(ports, input.draftId, ctx, body, sendableMedia(media));
   return { status: "done", target, fieldCreated, aiUsed, guidanceCardId, ...out };
-}
-
-/** Links the AI wrote that the owner's own text never contained (e.g. "your-image-link-here.com"). Pictures go as attachments. */
-export function inventedLinks(reply: string, ownerText: string): string[] {
-  const own = ownerText.toLowerCase();
-  return [...new Set(linksIn(reply))].filter((l) => !own.includes(l.toLowerCase()));
 }
 
 export interface CardContent { id: string; description: string; resolve_text: string | null; dont_text: string | null; item_ids: string[]; do_media: Attachment[]; dont_media: Attachment[] }

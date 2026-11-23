@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { PageHeader, LoadingState, ErrorState, Confirm } from "@/components/app/states";
 import { Card } from "@/components/ui/card";
@@ -8,6 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { FullScreenForm, FormSection } from "@/components/app/form-shell";
+import { FileText, Power } from "lucide-react";
 import { useScope } from "@/lib/scope";
 import { policiesQuery, useSavePolicy, useDeletePolicy, shippingRatesQuery, useSaveShippingRate, useDeleteShippingRate, type Policy, type ShippingRate } from "@/lib/policies";
 import { Input } from "@/components/ui/input";
@@ -40,28 +43,52 @@ function PoliciesPage() {
 }
 
 function PolicyEditor({ def, row }: { def: PolicyDef; row: Policy | undefined }) {
+  const [open, setOpen] = useState(false);
+  const text = row?.content?.trim() ?? "";
+  return (
+    <Card className="space-y-3 border border-border p-4 shadow-soft">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold">{def.title}</h2>
+            {!text ? <Badge variant="outline">لم تُكتب بعد</Badge> : row?.active ? <Badge variant="secondary">مفعّلة</Badge> : <Badge variant="outline">موقوفة</Badge>}
+          </div>
+          <p className="text-xs text-muted-foreground">{def.hint}</p>
+        </div>
+        <Button size="sm" variant={text ? "outline" : "default"} onClick={() => setOpen(true)}>{text ? "تعديل" : "كتابة السياسة"}</Button>
+      </div>
+      {text && <p className="line-clamp-3 whitespace-pre-wrap rounded-lg bg-muted px-3 py-2 text-sm text-foreground">{text}</p>}
+      {open && <PolicyForm def={def} row={row} onClose={() => setOpen(false)} />}
+    </Card>
+  );
+}
+
+function PolicyForm({ def, row, onClose }: { def: PolicyDef; row: Policy | undefined; onClose: () => void }) {
   const s = useScope();
   const save = useSavePolicy(s);
   const del = useDeletePolicy(s);
   const [content, setContent] = useState(row?.content ?? "");
   const [active, setActive] = useState(row?.active ?? true);
-  useEffect(() => { setContent(row?.content ?? ""); setActive(row?.active ?? true); }, [row?.id, row?.updated_at]);
+  const footer = (
+    <>
+      <Button disabled={save.isPending} onClick={() => save.mutate({ policy_key: def.key, title: def.title, content, active }, { onSuccess: () => { toast.success("تم حفظ السياسة"); onClose(); }, onError: (e) => toast.error(e.message) })}>حفظ السياسة</Button>
+      <Button variant="outline" onClick={onClose}>إلغاء</Button>
+      {content && <Button variant="ghost" onClick={() => setContent("")}>تفريغ النص</Button>}
+      {row && <Confirm destructive confirmLabel="حذف نهائي" title={`حذف «${def.title}» نهائيًا؟`}
+        description="سيُحذف نص السياسة ولن يستخدمه الرد الآلي بعد الآن. لا يمكن التراجع عن هذا."
+        onConfirm={() => del.mutate(row.id, { onSuccess: () => { toast.success("تم حذف السياسة"); onClose(); }, onError: (e) => toast.error(e.message) })}
+        trigger={<Button variant="ghost" className="text-destructive hover:text-destructive" disabled={del.isPending}>حذف السياسة</Button>} />}
+    </>
+  );
   return (
-    <Card className="space-y-3 p-4">
-      <div className="flex items-center justify-between gap-2">
-        <div><h2 className="font-semibold">{def.title}</h2><p className="text-xs text-muted-foreground">{def.hint}</p></div>
-        <div className="flex items-center gap-2"><Label htmlFor={`a-${def.key}`}>مفعّلة</Label><Switch id={`a-${def.key}`} checked={active} onCheckedChange={setActive} /></div>
-      </div>
-      <Textarea aria-label={def.title} rows={8} value={content} onChange={(e) => setContent(e.target.value)} placeholder="اكتب نص السياسة كما تريد أن يعرفه العميل" />
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={save.isPending} onClick={() => save.mutate({ policy_key: def.key, title: def.title, content, active }, { onSuccess: () => toast.success("تم حفظ السياسة"), onError: (e) => toast.error(e.message) })}>حفظ</Button>
-        {content && <Button variant="outline" onClick={() => setContent("")}>تفريغ النص</Button>}
-        {row && <Confirm destructive confirmLabel="حذف نهائي" title={`حذف «${def.title}» نهائيًا؟`}
-          description="سيُحذف نص السياسة ولن يستخدمه الرد الآلي بعد الآن. لا يمكن التراجع عن هذا."
-          onConfirm={() => del.mutate(row.id, { onSuccess: () => { setContent(""); toast.success("تم حذف السياسة"); }, onError: (e) => toast.error(e.message) })}
-          trigger={<Button variant="ghost" className="text-destructive hover:text-destructive" disabled={del.isPending}>حذف السياسة</Button>} />}
-      </div>
-    </Card>
+    <FullScreenForm title={def.title} subtitle={def.hint} onClose={onClose} footer={footer}>
+      <FormSection tone="do" icon={FileText} title="نص السياسة" filled={!!content.trim()}>
+        <Textarea aria-label={def.title} rows={14} value={content} onChange={(e) => setContent(e.target.value)} placeholder="اكتب نص السياسة كما تريد أن يعرفه العميل" />
+      </FormSection>
+      <FormSection tone="scope" icon={Power} title="الحالة"
+        aside={<div className="flex items-center gap-2"><Label htmlFor={`a-${def.key}`} className="cursor-pointer">{active ? "مفعّلة" : "موقوفة"}</Label><Switch id={`a-${def.key}`} checked={active} onCheckedChange={setActive} /></div>}>
+        <p className="text-sm text-muted-foreground">{active ? "سيستخدم الرد الآلي هذه السياسة." : "لن يستخدم الرد الآلي هذه السياسة حتى تفعّلها."}</p>
+      </FormSection>
+    </FullScreenForm>
   );
 }
 

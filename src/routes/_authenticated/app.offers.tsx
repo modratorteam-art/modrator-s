@@ -3,7 +3,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { PageHeader, LoadingState, ErrorState, EmptyState, Field } from "@/components/app/states";
+import { PageHeader, LoadingState, ErrorState, EmptyState } from "@/components/app/states";
+import { FullScreenForm, FormSection, FieldLabel, useFormSections } from "@/components/app/form-shell";
+import { Tag, MessageSquareText, Target, ScrollText, SlidersHorizontal } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -63,29 +65,48 @@ function OfferForm({ value, onDone }: { value: Partial<Recommendation>; onDone: 
   const save = useSaveRecommendation(s); const del = useDeleteRecommendation(s);
   const [v, setV] = useState(value);
   const cf = useCustomFields("offer", value.id);
+  const sec = useFormSections();
   const types = Object.entries(TYPES).filter(([k]) => k !== "upgrade" || s.system === "services");
-  const submit = () => save.mutate({ id: v.id, name: (v.name ?? "").trim(), offer_type: v.offer_type ?? "order_addon", description: v.description ?? "", item_id: v.item_id ?? null, terms: v.terms ?? "", active: v.active ?? true },
-    { onSuccess: async (id) => { try { await cf.persist(id); } catch (e) { toast.error((e as Error).message); return; } toast.success("تم حفظ العرض"); onDone(); }, onError: (e) => toast.error(e.message) });
+  const submit = () => {
+    const name = (v.name ?? "").trim();
+    if (name.length < 2) { sec.open("بيانات العرض"); toast.error("اكتب اسمًا واضحًا للعرض"); return; }
+    save.mutate({ id: v.id, name, offer_type: v.offer_type ?? "order_addon", description: v.description ?? "", item_id: v.item_id ?? null, terms: v.terms ?? "", active: v.active ?? true },
+      { onSuccess: async (id) => { try { await cf.persist(id); } catch (e) { toast.error((e as Error).message); return; } toast.success("تم حفظ العرض"); onDone(); }, onError: (e) => toast.error(e.message) });
+  };
+  const active = v.active ?? true;
+  const footer = (
+    <>
+      <Button disabled={save.isPending} onClick={submit}>حفظ العرض</Button>
+      <Button variant="outline" onClick={onDone}>إلغاء</Button>
+      {v.id && <Button variant="ghost" className="text-destructive hover:text-destructive" disabled={del.isPending} onClick={() => del.mutate(v.id!, { onSuccess: () => { toast.success("تم الحذف"); onDone(); }, onError: (e) => toast.error(e.message) })}>حذف</Button>}
+      <div className="ms-auto flex items-center gap-2 rounded-lg border border-border px-3 py-1.5">
+        <Switch id="offer-active" checked={active} onCheckedChange={(x) => setV({ ...v, active: x })} />
+        <Label htmlFor="offer-active" className="cursor-pointer">{active ? "نشط" : "غير نشط"}</Label>
+      </div>
+    </>
+  );
   return (
-    <Card className="space-y-3 p-4">
-      <Field label="اسم العرض"><Input value={v.name ?? ""} onChange={(e) => setV({ ...v, name: e.target.value })} /></Field>
-      <Field label="نوع العرض">
-        <Select value={v.offer_type ?? "order_addon"} onValueChange={(x) => setV({ ...v, offer_type: x })}><SelectTrigger aria-label="نوع العرض"><SelectValue /></SelectTrigger>
-          <SelectContent>{types.map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}</SelectContent></Select>
-      </Field>
-      <Field label="وصف العرض"><Textarea rows={3} value={v.description ?? ""} onChange={(e) => setV({ ...v, description: e.target.value })} /></Field>
-      <Field label="يسري على">
+    <FullScreenForm title={v.id ? "تعديل العرض" : "عرض جديد"} subtitle="عرض يقترحه الرد الآلي على العميل" onClose={onDone} footer={footer} sections={sec}>
+      <FormSection tone="title" icon={Tag} title="بيانات العرض" plain required filled={(v.name ?? "").trim().length >= 2}>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block space-y-1.5"><FieldLabel>اسم العرض</FieldLabel><Input value={v.name ?? ""} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="مثال: خصم على القطعة الثانية" /></label>
+          <div className="space-y-1.5"><FieldLabel>نوع العرض</FieldLabel>
+            <Select value={v.offer_type ?? "order_addon"} onValueChange={(x) => setV({ ...v, offer_type: x })}><SelectTrigger aria-label="نوع العرض"><SelectValue /></SelectTrigger>
+              <SelectContent>{types.map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}</SelectContent></Select>
+          </div>
+        </div>
+      </FormSection>
+      <FormSection tone="do" icon={MessageSquareText} title="وصف العرض" filled={!!(v.description ?? "").trim()}>
+        <Textarea aria-label="وصف العرض" rows={4} value={v.description ?? ""} onChange={(e) => setV({ ...v, description: e.target.value })} />
+      </FormSection>
+      <FormSection tone="scope" icon={Target} title="يسري على" filled={v.item_id != null}>
         <Select value={v.item_id ?? GENERAL} onValueChange={(x) => setV({ ...v, item_id: x === GENERAL ? null : x })}><SelectTrigger aria-label="يسري على"><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem value={GENERAL}>عام</SelectItem>{items.data?.map((i) => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}</SelectContent></Select>
-      </Field>
-      <Field label="شروطه وقيوده وفلسفته"><Textarea rows={4} value={v.terms ?? ""} onChange={(e) => setV({ ...v, terms: e.target.value })} /></Field>
-      {cf.inputs}
-      <div className="flex items-center gap-2"><Switch id="offer-active" checked={v.active ?? true} onCheckedChange={(x) => setV({ ...v, active: x })} /><Label htmlFor="offer-active">{v.active ?? true ? "نشط" : "غير نشط"}</Label></div>
-      <div className="flex gap-2">
-        <Button disabled={save.isPending || (v.name ?? "").trim().length < 2} onClick={submit}>حفظ</Button>
-        <Button variant="ghost" onClick={onDone}>إلغاء</Button>
-        {v.id && <Button variant="outline" disabled={del.isPending} onClick={() => del.mutate(v.id!, { onSuccess: () => { toast.success("تم الحذف"); onDone(); }, onError: (e) => toast.error(e.message) })}>حذف</Button>}
-      </div>
-    </Card>
+      </FormSection>
+      <FormSection tone="extra" icon={ScrollText} title="شروطه وقيوده وفلسفته" filled={!!(v.terms ?? "").trim()}>
+        <Textarea aria-label="شروطه وقيوده وفلسفته" rows={5} value={v.terms ?? ""} onChange={(e) => setV({ ...v, terms: e.target.value })} />
+      </FormSection>
+      {cf.inputs && <FormSection tone="info" icon={SlidersHorizontal} title="خانات إضافية">{cf.inputs}</FormSection>}
+    </FullScreenForm>
   );
 }

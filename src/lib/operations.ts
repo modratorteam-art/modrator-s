@@ -1,5 +1,6 @@
 // Orders/bookings (manual edit/delete for owner/admin), flows, system settings, dashboard counts, workspace members.
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { isActiveClaim, originalHoldReason } from "@/core/learning/claim";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { scopeKey, type Scope } from "./scope";
@@ -212,13 +213,17 @@ export const dashboardQuery = (s: Scope) =>
 export const unansweredQuery = (s: Scope) =>
   queryOptions({
     queryKey: ["unanswered", ...scopeKey(s)],
-    queryFn: async () =>
-      must(
+    queryFn: async () => {
+      const rows = must(
         await supabase.from("reply_drafts")
           .select("id, hold_reason, created_at, conversation_id, messages(body), conversations!inner(is_test, customers(name))")
           .eq("workspace_id", s.workspaceId).eq("system", s.system).eq("origin", "engine").in("mode", ["held", "human"]).eq("status", "draft").not("message_id", "is", null)
           .order("created_at", { ascending: false }).limit(200),
-      ),
+      );
+      // Questions being approved in the background are no longer waiting for a human.
+      const now = new Date();
+      return (rows ?? []).filter((r) => !isActiveClaim(r.hold_reason, now)).map((r) => ({ ...r, hold_reason: originalHoldReason(r.hold_reason) }));
+    },
   });
 
 /** Mark a held draft as resolved ("تم الحل") — cancels it so it leaves the unanswered list. */

@@ -79,3 +79,19 @@ describe("answerStatusInquiry", () => {
     if (r.action === "reply") { expect(r.body).toContain("جلسة"); expect(r.body).toContain("2026-10-20 13:00"); expect(validateReply(r.body, [r.source], []).ok).toBe(true); }
   });
 });
+
+describe("shipping vs existing order", () => {
+  it("pre-order shipping questions never enter the status path", () => {
+    expect(isStatusInquiry("order_status", ["operation_status"], "الشحن بكام؟")).toBe(false);
+    expect(isStatusInquiry("order_status", ["operation_status"], "بتوصلوا مدينة السادات؟")).toBe(false);
+    expect(isStatusInquiry(null, ["operation_status"], "التوصيل لمدينة السادات بكام")).toBe(false);
+  });
+  it("a real existing order still enters the status path", () => {
+    expect(isStatusInquiry("order_status", ["operation_status"], "طلبي وصل فين؟")).toBe(true);
+    expect(isStatusInquiry(null, ["operation_status"], "الشحنة بتاعتي لسه موصلتش")).toBe(true);
+    expect(isStatusInquiry("ask_shipping", ["operation_status"], "رقم الطلب 123456 اتشحن ولا لسه")).toBe(true);
+  });
+  it("needs-only guess without a sign of an existing order stays out", () => {
+    expect(isStatusInquiry(null, ["operation_status"], "عايز اعرف التفاصيل")).toBe(false);
+  });
+});

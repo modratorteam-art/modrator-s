@@ -2,6 +2,8 @@
 
 /** Permissions a page connection needs: list pages, subscribe the app to page webhooks, send/receive messages. */
 export const REQUIRED_SCOPES = ["pages_show_list", "pages_manage_metadata", "pages_messaging"] as const;
+/** Extra permissions for answering post comments (read comments + reply under them). Requested, but optional: messaging works without them. */
+export const COMMENT_SCOPES = ["pages_read_engagement", "pages_manage_engagement"] as const;
 /** Page task needed so the connecting user can actually message as the page. */
 export const REQUIRED_PAGE_TASKS = ["MESSAGING"] as const;
 
@@ -30,7 +32,7 @@ export function redirectUriFor(baseUrl: string): string {
 export function buildOAuthDialogUrl(p: { appId: string; redirectUri: string; state: string; version: string }): string {
   const q = new URLSearchParams({
     client_id: p.appId, redirect_uri: p.redirectUri, state: p.state,
-    response_type: "code", scope: REQUIRED_SCOPES.join(","), auth_type: "rerequest",
+    response_type: "code", scope: [...REQUIRED_SCOPES, ...COMMENT_SCOPES].join(","), auth_type: "rerequest",
   });
   return `https://www.facebook.com/${normalizeGraphVersion(p.version)}/dialog/oauth?${q.toString()}`;
 }
@@ -125,6 +127,13 @@ export function mergeSubscribedFields(existing: unknown): string[] {
   const out = (Array.isArray(existing) ? existing : []).map(String).filter((f) => /^[a-z_]+$/.test(f));
   for (const f of MESSENGER_SUBSCRIBED_FIELDS) if (!out.includes(f)) out.push(f);
   return [...new Set(out)];
+}
+
+/** Page comments arrive on the "feed" field; only subscribe it when the comment permissions were granted. */
+export function withFeedField(fields: string[], granted: string[] | null | undefined): string[] | null {
+  const g = new Set(granted ?? []);
+  if (!COMMENT_SCOPES.every((s) => g.has(s))) return null;
+  return fields.includes("feed") ? fields : [...fields, "feed"];
 }
 
 // ---------- Meta error classification ----------

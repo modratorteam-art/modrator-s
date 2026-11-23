@@ -5,7 +5,28 @@ import type { Source } from "./index";
 export const STATUS_INTENTS = ["order_status", "booking_status"];
 const ACTION_INTENTS = ["cancel_order", "change_booking", "cancel_booking", "refund", "return", "exchange", "place_order", "confirm_order", "book_service"];
 
-export function isStatusInquiry(intent: string | null, needs: string[]): boolean {
+const norm = (t: string) => t.replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").toLowerCase();
+/** Clear sign the customer means an order/booking that already exists (reference, "my order", "where is it", "didn't arrive"). */
+export function mentionsExistingOperation(text: string): boolean {
+  const t = norm(text);
+  return /#\s*\d{3,}|\b\d{5,}\b/.test(t)
+    || /(طلبي|طلبيتي|اوردري|الاوردر بتاعي|الطلب بتاعي|طلبت|حجزي|الحجز بتاعي|شحنتي|الشحنه بتاعتي|رقم الطلب|رقم الاوردر|رقم الحجز|رقم الشحنه|بوليصه|تتبع|track|order\s*#?\s*\d)/.test(t)
+    || /(وصل|وصلت|هيوصل|هتوصل|هيجي|هتيجي|اتشحن|اتشحنت)\s*(فين|امتي|ايه)|(فين|امتي)\s*(الطلب|الاوردر|الشحنه|الحجز)|لسه\s*(موصلش|ماوصلش|موصلتش|موصلتش)|متاخر|اتاخر|حالة\s*(الطلب|الاوردر|الحجز)|حاله\s*(الطلب|الاوردر|الحجز)/.test(t);
+}
+/** Pre-order shipping question: delivery cost / coverage / time to a place, before any order exists. */
+export function isShippingQuestion(text: string): boolean {
+  const t = norm(text);
+  return /(شحن|توصيل|دليفري|delivery|shipping|بتوصلوا|توصلوا|بتشحنوا|تشحنوا|بتوصل|بيوصل|بتبعتوا|بيوصلوا|توصلو|مصاريف الشحن|سعر الشحن)/.test(t);
+}
+/** Status path only for a real existing order/booking. With the message text, shipping questions and needs-only guesses
+ *  without a clear sign of an existing order never enter it. */
+export function isStatusInquiry(intent: string | null, needs: string[], text?: string): boolean {
+  if (text !== undefined) {
+    const existing = mentionsExistingOperation(text);
+    if (isShippingQuestion(text) && !existing) return false;
+    if (intent && STATUS_INTENTS.includes(intent)) return true;
+    return existing && !!needs.length && needs.every((n) => n === "operation_status") && !(intent && ACTION_INTENTS.includes(intent));
+  }
   if (intent && STATUS_INTENTS.includes(intent)) return true;
   return !!needs.length && needs.every((n) => n === "operation_status") && !(intent && ACTION_INTENTS.includes(intent));
 }

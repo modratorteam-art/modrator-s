@@ -139,6 +139,13 @@ export const connectMessengerPage = createServerFn({ method: "POST" })
     const fields = mergeSubscribedFields(ours?.subscribed_fields);
     const sub = await graphSend("POST", `${G}/${data.pageId}/subscribed_apps?subscribed_fields=${fields.join(",")}`, page.access_token);
     const subscribed = sub.ok && sub.json?.success === true;
+    // Comments (feed) need the engagement permissions; added in a separate call so a refusal never breaks messaging.
+    const { withFeedField } = await import("@/core/channels/meta");
+    const feedFields = subscribed ? withFeedField(fields, grantedScopes(perms.json?.data)) : null;
+    const feedSub = feedFields && !fields.includes("feed")
+      ? await graphSend("POST", `${G}/${data.pageId}/subscribed_apps?subscribed_fields=${feedFields.join(",")}`, page.access_token).catch(() => null)
+      : null;
+    const commentsOn = !!feedFields && (fields.includes("feed") || (!!feedSub?.ok && feedSub.json?.success === true));
     const now = new Date().toISOString();
     const up = await supabaseAdmin.from("channel_connections").upsert({
       workspace_id: st.workspace_id, system: st.system, channel: "messenger", external_id: data.pageId, display_name: String(page.name ?? me.json?.name ?? ""),
@@ -152,9 +159,9 @@ export const connectMessengerPage = createServerFn({ method: "POST" })
     if (cr.error) throw new Error(cr.error.message);
     // The user token is no longer needed.
     await supabaseAdmin.from("meta_oauth_states").update({ user_token_ciphertext: null, user_token_iv: null }).eq("state", data.state);
-    await audit(supabaseAdmin, { workspace_id: st.workspace_id, system: st.system, actor_id: context.userId, action: "channel.messenger.connected", target: data.pageId, details: { name: page.name, subscribed } });
+    await audit(supabaseAdmin, { workspace_id: st.workspace_id, system: st.system, actor_id: context.userId, action: "channel.messenger.connected", target: data.pageId, details: { name: page.name, subscribed, comments: commentsOn } });
     if (!subscribed) throw new Error("تم حفظ الصفحة لكن تعذر اشتراكها في الرسائل — أعد المحاولة");
-    return { ok: true, name: String(page.name ?? "") };
+    return { ok: true, name: String(page.name ?? ""), comments: commentsOn };
   });
 
 /** Disconnect: unsubscribe the app from the page (best effort), delete the stored token, clear routing. */

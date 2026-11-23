@@ -1,0 +1,3 @@
+# src/components/app rules
+
+- Card forms share `FullScreenForm`: the card keeps its own soft tinted surface over a white veil of the site background, and owns its header, sections and normal-flow footer inside one viewport scroller, avoiding overlapping fixed chrome. The form backdrop is the `--gradient-form-backdrop` token. `FormSection` starts collapsed as a quiet row (each card's base part uses `plain`: a fixed text heading, not collapsible) and shows no hint text; opening it turns that part into a white panel delimited by its own frame, and parents open missing required parts with `useFormSections()`. Scoped `.form-canvas` fields are white with a single border and no shadow, and `--tone-*` icons keep all forms visually consistent without changing their data flows.

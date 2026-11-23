@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildOAuthDialogUrl, isCapturableBase, isMetaAuthError, judgeOAuthState, normalizeOAuthState, serverKeyKind, missingPageTasks, missingScopes, newOAuthState, normalizeBaseUrl, normalizeGraphVersion, redirectUriFor, REQUIRED_SCOPES } from "./meta";
+import { buildOAuthDialogUrl, isCapturableBase, isMetaAuthError, judgeOAuthState, normalizeOAuthState, serverKeyKind, missingPageTasks, missingScopes, newOAuthState, normalizeBaseUrl, normalizeGraphVersion, redirectUriFor, REQUIRED_SCOPES, COMMENT_SCOPES, withFeedField } from "./meta";
 import { openSecret, sealSecret } from "@/core/billing/secret-box";
 
 describe("meta oauth helpers", () => {
@@ -7,7 +7,7 @@ describe("meta oauth helpers", () => {
     const u = new URL(buildOAuthDialogUrl({ appId: "123456", redirectUri: redirectUriFor("https://x.app"), state: "s1", version: "v21.0" }));
     expect(u.pathname).toBe("/v21.0/dialog/oauth");
     expect(u.searchParams.get("redirect_uri")).toBe("https://x.app/api/public/meta/oauth/callback");
-    expect(u.searchParams.get("scope")?.split(",")).toEqual([...REQUIRED_SCOPES]);
+    expect(u.searchParams.get("scope")?.split(",")).toEqual([...REQUIRED_SCOPES, ...COMMENT_SCOPES]);
     expect(u.searchParams.get("state")).toBe("s1");
   });
   it("detects missing / declined permissions", () => {
@@ -74,5 +74,12 @@ describe("facebook callback state checks", () => {
     expect(isCapturableBase("https://id-preview--abc.lovable.app")).toBe(false);
     expect(isCapturableBase("http://localhost:8080")).toBe(false);
     expect(isCapturableBase("http://example.com")).toBe(false);
+  });
+});
+
+describe("withFeedField", () => {
+  it("adds the feed field only when both comment permissions are granted", () => {
+    expect(withFeedField(["messages"], ["pages_read_engagement", "pages_manage_engagement"])).toEqual(["messages", "feed"]);
+    expect(withFeedField(["messages"], ["pages_read_engagement"])).toBeNull();
   });
 });

@@ -67,12 +67,12 @@ export function GuidanceMediaEditor({ scope, label, value, onChange, onBusy }: {
   }
   const disabled = uploading || recording || value.length >= MAX_GUIDANCE_MEDIA;
   return <div className="min-w-0 space-y-2">
-    <div className="flex flex-wrap items-center gap-1">
+    <div className="flex flex-wrap items-center gap-2">
       <input ref={images} type="file" multiple accept="image/*" hidden aria-label={`صور ${label}`} onChange={(e) => { void upload(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
       <input ref={audio} type="file" multiple accept="audio/*" hidden aria-label={`صوت ${label}`} onChange={(e) => { void upload(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
-      <Button type="button" size="icon" variant="outline" title="إضافة صور" aria-label={`إضافة صور إلى ${label}`} disabled={disabled} onClick={() => images.current?.click()}><ImagePlus /></Button>
-      <Button type="button" size="icon" variant="outline" title="رفع صوت" aria-label={`رفع صوت إلى ${label}`} disabled={disabled} onClick={() => audio.current?.click()}><FileAudio /></Button>
-      <Button type="button" size="icon" variant={recording ? "destructive" : "outline"} title={recording ? "إيقاف التسجيل" : "تسجيل صوت"} aria-label={`${recording ? "إيقاف التسجيل" : "تسجيل صوت"} في ${label}`} disabled={uploading || (!recording && value.length >= MAX_GUIDANCE_MEDIA)} onClick={() => void record()}>{recording ? <Square /> : <Mic />}</Button>
+      <Button type="button" size="icon" variant="outline" className="size-11 rounded-xl border-tone-dont/20 bg-tone-dont/10 text-tone-dont" title="إضافة صور" aria-label={`إضافة صور إلى ${label}`} disabled={disabled} onClick={() => images.current?.click()}><ImagePlus /></Button>
+      <Button type="button" size="icon" variant="outline" className="size-11 rounded-xl border-tone-title/20 bg-tone-title/10 text-tone-title" title="رفع صوت" aria-label={`رفع صوت إلى ${label}`} disabled={disabled} onClick={() => audio.current?.click()}><FileAudio /></Button>
+      <Button type="button" size="icon" variant={recording ? "destructive" : "outline"} className={recording ? "size-11 rounded-xl" : "size-11 rounded-xl border-tone-extra/20 bg-tone-extra/10 text-tone-extra"} title={recording ? "إيقاف التسجيل" : "تسجيل صوت"} aria-label={`${recording ? "إيقاف التسجيل" : "تسجيل صوت"} في ${label}`} disabled={uploading || (!recording && value.length >= MAX_GUIDANCE_MEDIA)} onClick={() => void record()}>{recording ? <Square /> : <Mic />}</Button>
       {uploading && <Loader2 className="size-4 animate-spin" aria-label="جارٍ الرفع" />}
       {recording && <span className="text-xs text-destructive" role="status">جارٍ التسجيل…</span>}
     </div>

@@ -14,7 +14,7 @@ export function MultiSelect({ options, value, onChange, placeholder, emptyLabel,
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button type="button" variant="outline" className="w-full justify-between font-normal">
+        <Button type="button" variant="outline" data-field-trigger className="w-full justify-between font-normal">
           <span className="truncate">{names.length ? names.join("، ") : placeholder}</span>
           <ChevronDown className="h-4 w-4 shrink-0 opacity-60" />
         </Button>

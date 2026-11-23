@@ -5,7 +5,7 @@ export type IntentState = "undetermined" | "possible" | "likely" | "confirmed";
 export type System = "services" | "ecommerce";
 
 /** Bump whenever classification rules/prompt change; stored on every evaluation. */
-export const INTENT_RULES_VERSION = "intent-v9";
+export const INTENT_RULES_VERSION = "intent-v10";
 
 /** Per-system vocabulary. Intents outside a system's list are never accepted for it. */
 const SHARED = ["greeting", "goodbye", "ask_details", "ask_price", "hesitation", "objection", "complaint", "human_request", "other"] as const;

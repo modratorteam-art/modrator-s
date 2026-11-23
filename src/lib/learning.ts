@@ -6,6 +6,7 @@ import { approveLearningCandidate, reuseGuidanceForCandidate } from "./learning.
 import { scopeKey, type Scope } from "./scope";
 import type { Attachment } from "@/core/media";
 import { classifyCandidate, type ConflictChoice, type LearnKind, type LearnSection } from "@/core/learning";
+import { isActiveClaim, originalHoldReason } from "@/core/learning/claim";
 
 function must<D>(r: { data: D; error: { message: string } | null }): D {
   if (r.error) throw new Error(r.error.message);
@@ -41,14 +42,16 @@ export const learningQuery = (s: Scope) => queryOptions({
       .eq("workspace_id", s.workspaceId).eq("system", s.system).eq("origin", "engine").in("mode", ["held", "human"]).eq("status", "draft").not("message_id", "is", null)
       .order("created_at", { ascending: false }).limit(200)) as unknown as Row[];
     // Only real customer questions: system reminders (no inbound message/text) are never learning candidates.
-    return rows.filter((r) => r.messages?.body?.trim()).map((r) => {
+    // Cards being approved (here or in the background on the server) stay hidden until that finishes.
+    const now = new Date();
+    return rows.filter((r) => r.messages?.body?.trim() && !approving.has(r.id) && !isActiveClaim(r.hold_reason, now)).map((r) => {
       const rawMessage = r.messages!.body!.trim();
       const question = contextualQuestion(rawMessage, r.intent_evaluations?.message_intent);
       const c = classifyCandidate({ question: rawMessage, itemId: r.conversations?.item_id ?? null });
       return {
         id: r.id, question, rawMessage, ...c, createdAt: r.created_at, conversationId: r.conversation_id,
         isTest: !!r.conversations?.is_test, customerId: r.conversations?.customer_id ?? null, customerName: r.conversations?.customers?.name ?? null,
-        customerNotes: r.conversations?.customers?.notes ?? null, itemId: r.conversations?.item_id ?? null, itemName: r.conversations?.catalog_items?.name ?? null, holdReason: r.hold_reason,
+        customerNotes: r.conversations?.customers?.notes ?? null, itemId: r.conversations?.item_id ?? null, itemName: r.conversations?.catalog_items?.name ?? null, holdReason: originalHoldReason(r.hold_reason),
       };
     });
   },
@@ -95,8 +98,27 @@ async function closeCandidate(s: Scope, id: string) {
 }
 
 export type ApproveOutcome =
+  | { status: "queued" }
   | { status: "conflict"; existing: string; fieldId: string | null }
   | { status: "done"; fieldCreated: { id: string; label: string } | null; delivered: boolean; resumed: boolean; deliveryError: string | null; target: { kind: string; fieldLabel?: string }; guidanceCardId: string | null; plan?: "send" | "skip" | "reprocess" };
+
+/** Approvals accepted in this tab and not finished yet: hidden from every list right away. */
+const approving = new Set<string>();
+let approvalChain: Promise<unknown> = Promise.resolve();
+
+/** Hides the card at once and runs its approval behind the scenes, one card after another, so the owner can move
+ *  straight to the next card. Callbacks only show messages; on failure the card returns to the list by itself. */
+export function useApprovalQueue() {
+  const qc = useQueryClient();
+  return <T,>(draftId: string, run: () => Promise<T>, done: (r: T) => void, failed: (e: Error) => void) => {
+    approving.add(draftId);
+    const drop = (old: unknown) => Array.isArray(old) ? old.filter((x: { id?: string }) => x?.id !== draftId) : old;
+    qc.setQueriesData({ queryKey: ["learning"] }, drop);
+    qc.setQueriesData({ queryKey: ["unanswered"] }, drop);
+    approvalChain = approvalChain.then(run).then(done, (e: unknown) => failed(e instanceof Error ? e : new Error(String(e))))
+      .finally(() => { approving.delete(draftId); void qc.invalidateQueries(); });
+  };
+}
 
 /** Answer with an existing guidance card (optionally edited in place): the AI phrases its instruction, no new card is created. */
 export function useReuseGuidance(_s: Scope) {
@@ -156,17 +178,17 @@ export const itemVariantsQuery = (s: Scope, itemId: string | null) => queryOptio
 });
 
 // Conflicts are reviewed separately from unanswered learning candidates.
-import { findKnowledgeConflicts, type KnowledgeConflict } from "@/core/learning/guards";
+import type { KnowledgeConflict } from "@/core/learning/guards";
 import { parseConflictAlert, approvedConflictBody } from "@/core/learning/conflict-alert";
 export interface ConflictNote extends KnowledgeConflict { noteId?: string; itemId?: string | null; sourceA?: string; sourceB?: string }
 export const knowledgeConflictsQuery = (s: Scope) => queryOptions({
   queryKey: ["learning", "conflicts", ...scopeKey(s)],
   queryFn: async (): Promise<ConflictNote[]> => {
-    const [knowledge, decisions] = await Promise.all([
-      supabase.from("workspace_knowledge").select("id, title, body, updated_at").eq("workspace_id", s.workspaceId).eq("system", s.system).eq("active", true).limit(500),
+    // Only conflicts the AI detected and recorded are listed; no text matching decides a conflict.
+    const [decisions] = await Promise.all([
       supabase.from("guidance_decisions").select("id, data_status, message_intent, created_at").eq("workspace_id", s.workspaceId).eq("system", s.system).not("data_status->conflict_alert", "is", null).order("created_at", { ascending: false }).limit(200),
     ]);
-    const list: ConflictNote[] = findKnowledgeConflicts((must(knowledge) ?? []).map((r) => ({ id: r.id, title: r.title, body: r.body, updatedAt: r.updated_at }))).map((c) => ({ ...c, sourceA: `knowledge:${c.a.id}`, sourceB: `knowledge:${c.b.id}` }));
+    const list: ConflictNote[] = [];
     for (const row of must(decisions) ?? []) {
       const data = row.data_status as Record<string, unknown>;
       const raw = data["conflict_alert"] as Record<string, unknown> | null;

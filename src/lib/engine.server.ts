@@ -6,7 +6,7 @@ import { finalizeIntent, unavailableEvaluation, intentInputHash, INTENT_RULES_VE
 import { applyInOrder, canHandoff, parseDefinition, runWorkflow, selectFlow, shouldLeaveFlow, WAIT_UNTIL_KEY, type Effect, type FlowCandidate, type RunResult } from "@/core/workflow";
 import { choosePath, cleanNeeds, guidanceForPrompt, priceNeedsItem, resolveCurrentItem, resolveSituations, resolveGeneralIntent, selectCards, sourceKindsFor, validateDecision, type GuidanceCard, type Situation } from "@/core/guidance";
 import { autoResumeOnReply, cleanFollowup, pauseReasonFor } from "@/core/workflow/followup";
-import { decideReply, detectInjection, draftStatus, filterCited, validateReply, allowedReplySources, numbersIn, type Source } from "@/core/response";
+import { decideReply, detectInjection, draftStatus, handoffNoticeNode, filterCited, validateReply, allowedReplySources, numbersIn, type Source } from "@/core/response";
 import { answerStatusInquiry, isStatusInquiry, type StatusRecord } from "@/core/response/status";
 import { replyGuidanceMedia } from "@/core/guidance/media";
 import { answerPhotoRequest, isPhotoRequest, photoAttachments, photoOnly } from "@/core/response/photos";
@@ -41,7 +41,7 @@ function must<T>(r: { data: T; error: { message: string } | null }): NonNullable
   return r.data as NonNullable<T>;
 }
 
-export interface ProcessArgs { conversationId: string; eventType: "customer_message" | "test_message" | "resume" | "timeout"; text?: string | undefined; messageId?: string | undefined; dedupeKey: string }
+export interface ProcessArgs { conversationId: string; eventType: "customer_message" | "test_message" | "resume" | "timeout"; text?: string | undefined; messageId?: string | undefined; dedupeKey: string; reuseIntent?: boolean | undefined }
 
 /**
  * One conversation is processed by one worker at a time (database lease + fencing token). Callers that also
@@ -206,6 +206,10 @@ async function pipeline(db: DB, conv: Conv, eventId: string, a: ProcessArgs, int
   };
   if ((a.eventType === "resume" || a.eventType === "timeout") && last) {
     evaluation = carry("carry");
+  } else if (a.reuseIntent && last && last.provider !== "unavailable") {
+    // Re-run after a learning approval on the same question: keep the earlier analysis (what was asked and what it needs);
+    // the newly approved card fills the gap through the normal retrieval + writer path below.
+    evaluation = carry("relearn");
   } else if (a.eventType === "timeout") {
     evaluation = unavailableEvaluation(previous, "حدث انتهاء مهلة — بدون تحليل نية");
   } else if (last && last.input_hash === hash && last.provider !== "unavailable" && last.rules_version === INTENT_RULES_VERSION) {
@@ -550,7 +554,7 @@ async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
   if (dup[0]) return dup[0].id;
   const live = must(await db.from("conversations").select("auto_reply_paused").eq("id", conv.id).single());
   if (live.auto_reply_paused) return null;
-  if (!live.auto_reply_paused && isStatusInquiry(c.evaluation.primary_intent, cleanNeeds(c.evaluation.needs)))
+  if (!live.auto_reply_paused && isStatusInquiry(c.evaluation.primary_intent, cleanNeeds(c.evaluation.needs), c.message))
     return answerStatus(db, conv, eff, c);
   // Photo requests: send the item's real uploaded pictures (fixed text, no AI, no links). Mixed questions attach them below.
   const photoAsk = isPhotoRequest(c.message);
@@ -574,14 +578,15 @@ async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
   let sources: Source[] = [];
   let dataFailed = false;
   // Two-stage: Stage 1 (index only) → validated requests → real retrieval. Falls back to the previous fixed collection only if Stage 1 fails.
-  let twoStage: { version: string; plan: DataPlan | null; rejected: RejectedRequest[]; retrieved: RetrievedData[]; error: string | null; fallback: boolean; engine_cards?: string[]; requested_operations?: string[]; card_checks?: unknown[]; card_gate?: string[] } = { version: REGISTRY_VERSION, plan: null, rejected: [], retrieved: [], error: null, fallback: false };
+  let twoStage: { data_rounds?: number; version: string; plan: DataPlan | null; rejected: RejectedRequest[]; retrieved: RetrievedData[]; error: string | null; fallback: boolean; engine_cards?: string[]; requested_operations?: string[]; card_checks?: unknown[]; card_gate?: string[] } = { version: REGISTRY_VERSION, plan: null, rejected: [], retrieved: [], error: null, fallback: false };
   let stageCards: GuidanceCard[] = [];
   let stageContext: Record<string, unknown> = {};
+  let stageIndex: { ctx: IndexContext; index: unknown } | null = null;
   const askedPhotos = photoAsk ? photoAttachments(c.item, conv.workspace_id) : [];
   try {
     const st = await stageOne(db, conv, { eventId: c.eventId, nodeId: eff.nodeId, message: c.message, history: c.history, cards: gd.cards, situations: gd.situations, items: c.catalogItems ?? [] });
     twoStage = { ...twoStage, plan: st.plan, rejected: st.rejected, retrieved: st.result.retrieved };
-    sources = st.result.sources; stageCards = st.result.cards; stageContext = st.result.context;
+    sources = st.result.sources; stageCards = st.result.cards; stageContext = st.result.context; stageIndex = { ctx: st.ctx, index: st.index };
     if (st.result.retrieved.some((r) => r.status === "error" && st.plan.data_requests.find((q) => q.request_id === r.request_id)?.required)) dataFailed = true;
   } catch (e) {
     twoStage.error = (e instanceof Error ? e.message : String(e)).slice(0, 300); twoStage.fallback = true;
@@ -598,7 +603,7 @@ async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
   const promptGuidance = guidanceForPrompt(sel.cards);
   sources.push(...promptGuidance.map((g): Source => ({ id: `guidance:${g.id}`, kind: "guidance", title: g.title, body: [g.description, g.resolve].filter(Boolean).join("\n") })));
   stageContext["current_item_id"] = conv.item_id;
-  const stageRetrieval = [...twoStage.retrieved, ...rejectedAsRetrieved(twoStage.rejected)].map((r) => ({ request_id: r.request_id, source_id: r.source_id, status: r.status, note: r.note, ...(r.status === "ambiguous" ? { candidates: r.content } : {}) }));
+  let stageRetrieval = [...twoStage.retrieved, ...rejectedAsRetrieved(twoStage.rejected)].map((r) => ({ request_id: r.request_id, source_id: r.source_id, status: r.status, note: r.note, ...(r.status === "ambiguous" ? { candidates: r.content } : {}) }));
   const missingRequired = needs.includes("operation_status");
   const decision = decideReply({ systemAutoReply: c.settings?.auto_reply_enabled ?? false, conversationPaused: live.auto_reply_paused, intent: c.evaluation, sources, providerAvailable: c.providerAvailable, allowNoSources: path.path === "no_data",
     answerableFromCards: sel.cards.length > 0 && (sources.some((x) => x.kind !== "guidance") || replyGuidanceMedia(sel.cards, conv.workspace_id, conv.system).length > 0), requiredMissing: priceGap ? [priceGap] : twoStage.plan?.clarification_required && twoStage.plan.missing.length ? twoStage.plan.missing : [] });
@@ -612,6 +617,7 @@ async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
   let used: Source[] = [];
   let mode = decision.mode;
   let hold = decision.holdReason;
+  let handoffNotice = "";
   let conflictAlert: Awaited<ReturnType<typeof import("@/core/ai/lovable.server").writeReply>>["conflict_alert"] = null;
   if (decision.generate) {
     const { writeReply: rawWrite } = await import("@/core/ai/lovable.server");
@@ -619,8 +625,24 @@ async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
       { operation: "ai_reply_call", key: `${c.eventId}:${eff.nodeId}:${tag}`, reference: c.eventId, estInputTokens: estimateInputTokens(JSON.stringify(args).length + 6000) },
       () => rawWrite(args), (r) => r.usage);
     let w: Awaited<ReturnType<typeof rawWrite>>;
-    const writeArgs: Parameters<typeof rawWrite>[0] = { system: conv.system, message: c.message, history: c.history, intent: c.evaluation.primary_intent ?? "", sources, clarify: decision.clarify ? { missing: priceGap ? [priceGap] : c.evaluation.missing_info } : null, guidance: promptGuidance, style: c.settings ? { tone: c.settings.ai_tone, dialect: c.settings.ai_language, instructions: c.settings.ai_instructions } : null, retrieval: stageRetrieval, context: { ...stageContext, photos_attached: askedPhotos.length > 0 && !decision.clarify } };
-    try { w = await writeReply(writeArgs, "reply"); }
+    let writeArgs: Parameters<typeof rawWrite>[0] = { system: conv.system, message: c.message, history: c.history, intent: c.evaluation.primary_intent ?? "", sources, clarify: decision.clarify ? { missing: priceGap ? [priceGap] : c.evaluation.missing_info } : null, guidance: promptGuidance, style: c.settings ? { tone: c.settings.ai_tone, dialect: c.settings.ai_language, instructions: c.settings.ai_instructions } : null, retrieval: stageRetrieval, context: { ...stageContext, photos_attached: askedPhotos.length > 0 && !decision.clarify }, ...(stageIndex ? { index: stageIndex.index, canRequestMore: true } : { canRequestMore: false }) };
+    try {
+      w = await writeReply(writeArgs, "reply");
+      // The AI may ask for more data after reading the first results: fetch it complete and call it again, until it decides.
+      for (let round = 1; stageIndex && w.more_data.length && round <= MAX_DATA_ROUNDS; round++) {
+        await recordAiUsage(scope, "reply", c.eventId, `${c.eventId}:${eff.nodeId}:${round === 1 ? "reply" : `reply-${round - 1}`}`, w.usage);
+        const more = await fetchMore(db, conv, stageIndex.ctx, w.more_data, gd, round);
+        twoStage.retrieved.push(...more.retrieved); twoStage.rejected.push(...more.rejected);
+        sources.push(...more.sources.filter((x) => !sources.some((y) => y.id === x.id)));
+        for (const card of more.cards) if (!sel.cards.some((x) => x.id === card.id) && !stageCards.some((x) => x.id === card.id)) stageCards.push(card);
+        if (!twoStage.fallback) sel.cards = stageCards;
+        stageContext = { ...stageContext, ...more.context };
+        stageRetrieval = [...stageRetrieval, ...more.retrieved, ...rejectedAsRetrieved(more.rejected)].map((r) => ({ request_id: r.request_id, source_id: r.source_id, status: r.status, note: r.note, ...(r.status === "ambiguous" ? { candidates: "content" in r ? r.content : null } : {}) }));
+        writeArgs = { ...writeArgs, sources, guidance: guidanceForPrompt(sel.cards), retrieval: stageRetrieval, context: { ...writeArgs.context, ...more.context }, canRequestMore: round < MAX_DATA_ROUNDS };
+        w = await writeReply(writeArgs, `reply-${round}`);
+        twoStage.data_rounds = round;
+      }
+    }
     catch (e) {
       // Unfunded or failed AI call: no fabricated reply; hand over to a human with a clear reason.
       const reason = (e instanceof Error ? e.message : String(e)).slice(0, 300);
@@ -629,42 +651,29 @@ async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
         node_id: eff.nodeId, origin: "engine", mode: "human", body: "", sources: j([]), hold_reason: reason, status: draftStatus("human"), attachments: j([]) }).select("id").single());
       return row.id;
     }
-    await recordAiUsage(scope, "reply", c.eventId, `${c.eventId}:${eff.nodeId}:reply`, w.usage);
-    // Owner rules before facts: an applicable card's unmet precondition (or a question left only in "missing")
-    // turns the reply into the existing clarify mode, which never states prices or restricted facts.
-    if (!w.conflict_alert && !decision.clarify) {
-      const { unmetCardPreconditions } = await import("@/core/response/card-gate");
-      const said = [...c.history.filter((m) => m.direction === "inbound").map((m) => m.body), c.message];
-      const gate = unmetCardPreconditions(w.card_checks, said);
-      const ask = gate.length ? gate : w.action === "ask_info" && !w.reply && w.missing.length ? w.missing : [];
-      if (ask.length) {
-        try {
-          const g = await writeReply({ ...writeArgs, clarify: { missing: ask }, context: { ...writeArgs.context, photos_attached: false } }, "gate");
-          await recordAiUsage(scope, "reply", c.eventId, `${c.eventId}:${eff.nodeId}:gate`, g.usage);
-          if (g.reply) { twoStage.card_gate = ask; g.card_checks = w.card_checks; w = { ...g, action: "ask_info" }; decision.clarify = true; decision.clarifyReason = `شرط بطاقة توجيه: ${ask.join("، ")}`; }
-        } catch (e) { console.error("card gate clarify failed", e); w = { ...w, reply: "", action: "ask_info", missing: ask }; }
-      }
-    }
+    await recordAiUsage(scope, "reply", c.eventId, `${c.eventId}:${eff.nodeId}:${twoStage.data_rounds ? `reply-${twoStage.data_rounds}` : "reply"}`, w.usage);
+    // The AI owns understanding and wording: the system never rewrites or re-reviews its reply.
     conflictAlert = w.conflict_alert;
-    if (conflictAlert) { w.action = "handoff"; w.reason = conflictAlert.reason; w.reply = ""; }
+    if (conflictAlert) { w.action = "handoff"; w.reason = conflictAlert.reason; }
     used = filterCited(sources, w.cited);
     body = w.reply;
     if (w.requested_operations.length) twoStage.requested_operations = w.requested_operations;
     twoStage.card_checks = w.card_checks;
-    gDecision = validateDecision({ action: w.action, reason: w.reason }, { unresolved: 0, dataFailed: false, missingRequired });
-    if (gDecision.action === "handoff") { mode = "human"; hold = gDecision.reason; body = ""; }
+    gDecision = validateDecision({ action: w.action, reason: w.reason }, { unresolved: 0, dataFailed: false, missingRequired: false });
+    if (gDecision.action === "handoff") { mode = "human"; hold = gDecision.reason; handoffNotice = w.reply.trim(); body = ""; }
     else if (!w.reply) { mode = "held"; hold = w.missing.length ? `معلومات ناقصة: ${w.missing.join("، ")}` : "تعذر صياغة رد"; }
     else if (decision.clarify) hold = `سؤال استيضاحي — ${decision.clarifyReason ?? ""}`.slice(0, 500);
     if (body && mode !== "held") {
       // The AI owns the wording and the decision: the system sends what it wrote (no content re-review).
-      // Only a prompt-injection attempt downgrades auto-send to owner review (security, not wording).
       const offered = allowedReplySources(sources);
       if (!used.length) { const nums = new Set(numbersIn(body)); used = offered.filter((s) => numbersIn(s.body).some((n) => nums.has(n))); }
-      if (mode === "auto" && detectInjection(c.message)) { mode = "review"; hold = "رسالة العميل تحاول تغيير التعليمات — تحتاج مراجعة"; }
     }
   }
-  if (gDecision.action === "handoff" && !live.auto_reply_paused)
+  let paused = false;
+  if (gDecision.action === "handoff" && !live.auto_reply_paused) {
     must(await db.from("conversations").update({ auto_reply_paused: true, status: "needs_human" }).eq("id", conv.id));
+    paused = true;
+  }
   const gl = await db.from("guidance_decisions").insert({
     ...scope, conversation_id: conv.id, event_id: c.eventId, path: path.path, path_reason: path.reason,
     general_intent: c.evaluation.general_intent ?? null, message_intent: c.evaluation.message_intent ?? null,
@@ -678,7 +687,28 @@ async function applyEffect(db: DB, conv: Conv, eff: Effect, c: {
     node_id: eff.nodeId, origin: "engine", mode, body, sources: j(used.map((s) => ({ id: s.id, kind: s.kind, title: s.title }))), hold_reason: hold,
     status: draftStatus(mode), attachments: j(body && !decision.clarify && gDecision.action === "reply" && (mode === "auto" || mode === "review") ? dedupeMedia([...replyGuidanceMedia(twoStage.fallback ? sel.cards.filter((x) => x.situation_ids.length > 0 || used.some((u) => u.id === `guidance:${x.id}`)) : sel.cards, conv.workspace_id, conv.system), ...askedPhotos]) : []),
   }).select("id").single());
+  // AI pause order: the pause succeeded above, now its message to the customer (separate draft; the held one stays for learning).
+  if (handoffNotice && (paused || live.auto_reply_paused) && gDecision.action === "handoff") {
+    const nmode = c.settings?.auto_reply_enabled ? "auto" : "review";
+    const notice = must(await db.from("reply_drafts").insert({
+      ...scope, conversation_id: conv.id, message_id: c.messageId, event_id: c.eventId, intent_evaluation_id: c.evalId, execution_id: c.executionId,
+      node_id: handoffNoticeNode(eff.nodeId), origin: "engine", mode: nmode, body: handoffNotice, sources: j([]), hold_reason: "رسالة التحويل لخدمة العملاء",
+      status: draftStatus(nmode), attachments: j([]),
+    }).select("id").single());
+    return notice.id;
+  }
   return row.id;
+}
+
+/** Extra data rounds the writer may request before its final decision. */
+const MAX_DATA_ROUNDS = 3;
+/** Validates and fetches the writer's extra requests with the same registry rules as Stage 1; results come back complete. */
+async function fetchMore(db: DB, conv: Conv, ctx: IndexContext, requests: unknown[], gd: { cards: GuidanceCard[]; situations: Situation[] }, round: number) {
+  const { retrieve } = await import("./retrieval.server");
+  const raw = { data_requests: requests.map((r, i) => ({ ...(r && typeof r === "object" ? r as Record<string, unknown> : {}), request_id: `more${round}_${i + 1}` })) };
+  const { plan, rejected } = validatePlan(raw, ctx);
+  const result = await retrieve(db, conv, plan, { cards: gd.cards as unknown as Database["public"]["Tables"]["guidance_cards"]["Row"][], situations: gd.situations, customFields: ctx.customFields });
+  return { ...result, rejected };
 }
 
 /** Stage 1 + retrieval. Builds this account's index context (ids/definitions only), plans, validates, then fetches.
@@ -695,7 +725,7 @@ async function stageOne(db: DB, conv: Conv, a: { eventId: string; nodeId: string
   const { plan, rejected } = validatePlan(out.raw, ctx);
   if (rejected.length) console.warn("stage 1 rejected requests", rejected);
   const result = await retrieve(db, conv, plan, { cards: a.cards as unknown as Database["public"]["Tables"]["guidance_cards"]["Row"][], situations: a.situations, customFields: ctx.customFields });
-  return { plan, rejected, result };
+  return { plan, rejected, result, ctx, index: args.index };
 }
 
 const OFFER_TYPES = [
