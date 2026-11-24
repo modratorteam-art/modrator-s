@@ -42,6 +42,9 @@
 - Intent reuse lives in `src/core/intent/reuse.ts`; persist its content fields, but never replay transition signals.
 
 - Replies use a title-first two-stage executor: requested active cards/policies reach the writer intact, without legacy situation pruning; selective data stays workspace/customer scoped, because governing rules must accompany facts. Details: `src/core/registry/AGENTS.md`.
+- Customer identity is pure in `src/core/channels/identity.ts` (WhatsApp: "+phone - profile name", phone stored in `phone`; Messenger: Meta name capped at 3.5 s, else a temporary label) and is auto-healed on each inbound; a failed lookup never blocks ingestion.
+- Facebook post comments arrive on the Messenger webhook (`feed`) and are handled by `src/lib/comments.server.ts`: one `facebook_comment_events` row per comment id, page's own comments ignored, public reply + Meta private reply whose text is the engine's auto-approved draft else a welcome/products message; `feed` is subscribed only when the engagement permissions were granted, so messaging never breaks.
+- The store-owner assistant (`/app/system-chat`) is read-only: account reads go through the caller's RLS client filtered by workspace + system (`system-inquiry.server.ts`), it writes only its own chat tables (assistant rows server-side), and a suggested card only pre-fills the normal card editor for the owner to save.
 <!-- AGENT-MEMORY:BEGIN -->
 - Webhooks only verify, store the event row and ACK; processing runs after the response via `afterResponse` (Cloudflare waitUntil, inline fallback) and maintenance (`recoverDue`, idle close) runs only from the cron route, so slow AI/Meta calls never trigger Meta retries. Auto replies are cancelled before sending if a newer inbound exists (`core/response/stale.ts`).
 <!-- AGENT-MEMORY:END -->

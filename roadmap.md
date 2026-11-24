@@ -1,4 +1,16 @@
 # Roadmap
+## Current request: owner-facing AI assistant (uploaded implementation guide)
+- [x] Assistant sidebar/header access, Egyptian Arabic persona, full scoped context, and product→card→new-card hierarchy were already present
+- [ ] Rename the chat page and stabilize its chat layout, bubbles, typing indicator, scrolling and image attachment
+- [ ] Add one-click prefilled edits for existing guidance cards and safe navigation to the suggested product
+- [ ] Run focused tests, type checks and inspect the current build status
+
+## Current request: customer identity + Facebook comments + store-owner assistant
+- [x] Real customer names (WhatsApp phone-first, Messenger name from Meta) with auto-heal
+- [x] Facebook post comments: public reply + private Messenger reply, once per comment
+- [x] "استفسارات النظام" assistant: read-only account inspection, screenshots, diagnosis, suggested card pre-fill
+- [ ] Live check of comment replies — blocked: needs the page reconnected with the new comment permissions on the published site
+- [ ] Signed-in visual check of the assistant screen — blocked: external Supabase cannot mint a preview session
 ## Current request: reference-inspired card forms
 - [x] Unify guidance, learning, offers and policies with a soft floating card over the site background
 - [x] Start all parts collapsed and keep the title, close and non-sticky approval area inside the card

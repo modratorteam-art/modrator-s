@@ -25,6 +25,19 @@ export const guidanceQuery = (s: Scope) =>
     },
   });
 
+/** Read one guidance card, including archived cards, for an owner-reviewed assistant suggestion. */
+export const guidanceCardQuery = (s: Scope, id: string) =>
+  queryOptions({
+    queryKey: ["guidance-card", ...scopeKey(s), id],
+    queryFn: async (): Promise<GuidanceCardRow> => {
+      const r = await supabase.from("guidance_cards").select("*")
+        .eq("id", id).eq("workspace_id", s.workspaceId).eq("system", s.system).maybeSingle();
+      if (r.error) throw new Error(r.error.message);
+      if (!r.data) throw new Error("البطاقة المقترحة لم تعد متاحة في بيانات الحساب");
+      return r.data;
+    },
+  });
+
 export function useCreateSituation(s: Scope) {
   const qc = useQueryClient();
   const fn = useServerFn(createSituation);

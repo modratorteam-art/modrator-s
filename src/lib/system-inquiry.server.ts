@@ -27,7 +27,7 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 /** Read-only snapshot of the owner's account, scoped to workspace + system. Targeted lookups follow ids/phones in the question. */
 export async function buildInquiryContext(db: DB, ws: string, sys: Sys, question: string) {
   const [
-    workspace, settings, channels, items, variants, cards, knowledge, shipping,
+    workspace, settings, channels, items, variants, itemKnowledge, itemFieldValues, cards, knowledge, shipping,
     ordersRecent, ordersMonth, bookings, customersCount, convOpen, convHuman, convRecent,
     drafts, intents, engineFails, workflowRuns, deliveries, comments, audit,
     account, ledger, charges, deposits,
@@ -35,10 +35,12 @@ export async function buildInquiryContext(db: DB, ws: string, sys: Sys, question
     read(() => db.from("workspaces").select("name, system, status, created_at").eq("id", ws).maybeSingle()),
     read(() => db.from("system_settings").select("ai_tone, ai_language, ai_instructions, auto_reply_enabled, handoff_rules, reply_debounce_ms, default_shipping_fee, followup_settings").eq("workspace_id", ws).eq("system", sys).maybeSingle()),
     read(() => db.from("channel_connections").select("channel, display_name, status, last_error, last_inbound_at, last_outbound_at, webhook_subscribed, granted_scopes, connected_at").eq("workspace_id", ws).eq("system", sys)),
-    read(() => db.from("catalog_items").select("id, name, price, currency, status, summary").eq("workspace_id", ws).eq("system", sys).eq("status", "active").order("created_at").limit(50)),
-    read(() => db.from("item_variants").select("item_id, name, option_type, price, stock, status").eq("workspace_id", ws).eq("system", sys).limit(100)),
-    read(() => db.from("guidance_cards").select("id, title, description, dont_text, status, item_ids").eq("workspace_id", ws).eq("system", sys).eq("status", "active").limit(80)),
-    read(() => db.from("workspace_knowledge").select("kind, title, body, active").eq("workspace_id", ws).eq("system", sys).eq("active", true).limit(40)),
+    read(() => db.from("catalog_items").select("*").eq("workspace_id", ws).eq("system", sys).order("created_at", { ascending: false }).limit(150)),
+    read(() => db.from("item_variants").select("*").eq("workspace_id", ws).eq("system", sys).order("sort_order").limit(500)),
+    read(() => db.from("item_knowledge").select("*").eq("workspace_id", ws).eq("system", sys).order("created_at", { ascending: false }).limit(500)),
+    read(() => db.from("record_field_values").select("record_id, scope, value, data_fields(label, field_key)").eq("workspace_id", ws).eq("system", sys).in("scope", ["item", "variant"]).limit(1000)),
+    read(() => db.from("guidance_cards").select("*").eq("workspace_id", ws).eq("system", sys).order("updated_at", { ascending: false }).limit(250)),
+    read(() => db.from("workspace_knowledge").select("*").eq("workspace_id", ws).eq("system", sys).order("updated_at", { ascending: false }).limit(100)),
     read(() => db.from("shipping_rates").select("region, price").eq("workspace_id", ws).eq("system", sys).limit(40)),
     read(() => db.from("orders").select("id, reference, status, status_source, total, subtotal, shipping_amount, currency, recipient_name, shipping_city, created_at, status_updated_at, customers(name)").eq("workspace_id", ws).eq("system", sys).eq("is_test", false).order("created_at", { ascending: false }).limit(15)),
     read(() => db.from("orders").select("status, total").eq("workspace_id", ws).eq("system", sys).eq("is_test", false).gte("created_at", since(30)).limit(1000)),
@@ -78,8 +80,8 @@ export async function buildInquiryContext(db: DB, ws: string, sys: Sys, question
     scope_note: "كل البيانات التالية مقيدة بحساب التاجر الحالي ونظامه فقط.",
     now: new Date().toISOString(),
     account: { workspace, settings, channels },
-    catalog: { items, variants, shipping_rates: shipping },
-    guidance: { active_cards: cards, policies_faq: knowledge },
+    catalog: { items, variants, item_knowledge: itemKnowledge, custom_field_values: itemFieldValues, shipping_rates: shipping },
+    guidance: { cards, policies_faq: knowledge },
     operations: { recent_orders: ordersRecent, orders_last_30_days_by_status: { available: ordersMonth.available, rows: ordersByStatus }, recent_bookings: sys === "services" ? bookings : { available: false, reason: "غير مستخدم في المتاجر" } },
     customers_and_conversations: { customers_count: customersCount, open_conversations: convOpen, needs_human: convHuman, recent_conversations: convRecent },
     bot_replies: { recent_replies: drafts, recent_intent_analysis: intents },
@@ -137,7 +139,7 @@ export async function answerInquiry(a: { sys: Sys; history: InquiryTurn[]; quest
   const messages: ModelMessage[] = a.history.slice(-12).map((m) => (m.role === "owner"
     ? { role: "user" as const, content: m.text.slice(0, 3000) }
     : { role: "assistant" as const, content: m.text.slice(0, 3000) }));
-  const intro = `بيانات الحساب (JSON، للقراءة فقط):\n${compactJson(a.context)}\n\nسؤال صاحب المتجر الآن:\n${a.question || "(أرسل صورة بدون نص — اقرأها وحدد المطلوب)"}`;
+  const intro = `بيانات الحساب (JSON، للقراءة فقط):\n${compactJson(a.context, 200_000, 4_000)}\n\nسؤال صاحب المتجر الآن:\n${a.question || "(أرسل صورة بدون نص — اقرأها وحدد المطلوب)"}`;
   messages.push({ role: "user", content: a.imageUrl ? [{ type: "text", text: intro }, { type: "image", image: new URL(a.imageUrl) }] : intro });
   const providerOptions = (ai.provider === "lovable" ? { openai: { store: false, forceReasoning: true, reasoningEffort: "low" } } : { openai: { store: false } }) as never;
   const result = streamText({ model: ai.client.responses(ai.model), instructions: inquiryInstructions(a.sys), messages, maxRetries: 0, providerOptions });
