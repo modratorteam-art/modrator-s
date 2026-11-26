@@ -123,10 +123,16 @@ export interface Stage4Result {
   data_discrepancy: string;
 }
 
+/** Fixed database-truth rule, appended to every Stage 4 prompt (owner or built-in). */
+export const RECORDS_RULE = `قاعدة إلزامية ثابتة — حقيقة قاعدة البيانات:
+يُحظر تماماً تأكيد وجود أي طلب، أو ذكر كود طلب (#...)، أو طمأنة العميل بأن طلبه مسجل، إلا إذا كان الطلب موجوداً بالفعل وبشكل صريح داخل «الطلبات» أو «آخر_طلب_مفتوح» في بيانات_طلب_العميل بالملف الموحد. ذاكرة المحادثة السابقة (آخر_حالة_إجراء_وقرار) أو كلام العميل أو الرسائل القديمة ليست دليلاً على وجود الطلب في النظام.
+إذا سأل العميل عن طلبه وكانت «حالة_سجلات_الطلبات» تقول إنه لا توجد طلبات: اختر «تصحيح فهم خاطئ» وأبلغه بوضوح أنه لا يوجد طلب مسجل حالياً، واختر «عرض اختيارات» لإعادة تسجيل الطلب إن رغب، ولا تطلب تأكيد عنوان أو كمية لطلب غير موجود.
+في «وجه الخلاف»: قارن أيضاً ما ورد في الذاكرة السابقة أو سياق المحادثة بما هو مسجل فعلياً؛ إن ذُكر طلب في الذاكرة أو المحادثة وهو غير موجود في قاعدة البيانات فاذكر ذلك صراحة.`;
+
 /** Output format line (technical only: maps the owner's 9 output sections to fixed JSON keys). */
 export function stage4Instructions(custom?: string | null): string {
   const allowed = ALLOWED_DECISIONS.map((d) => `"${d}"`).join(" | ");
-  return `${custom?.trim() || STAGE4_PROMPT}\n\nOUTPUT FORMAT: return only one JSON object with these keys: {"situation_summary":"فهم موقف العميل","decisions":[${allowed}],"decision_details":[{"decision":"من القائمة المسموحة","required":"المطلوب","purpose":"الغرض"}],"decision_order":["ترتيب التنفيذ والعلاقات"],"required_info":["البيانات الناقصة أو التوضيحات المطلوبة"],"execution_requirements":{"requires_action":false,"action":"الإجراء المطلوب أو لا يوجد","inputs":{},"conditions":[],"missing_data":[],"expected_result":"النتيجة المتوقعة أو لا يوجد"},"reasons":"أسباب القرار","warnings_and_constraints":["التحذيرات والقيود"],"data_discrepancy":"وجه الخلاف بين البيانات المستخرجة من المحادثه والبيانات المستخرجه من قاعدة البيانات؛ إن كان له قيمة فلابد من تنبيه العميل بأن هناك معلومة تحتاج تصحيح، وإلا اكتب لا يوجد"}`;
+  return `${custom?.trim() || STAGE4_PROMPT}\n\n${RECORDS_RULE}\n\nOUTPUT FORMAT: return only one JSON object with these keys: {"situation_summary":"فهم موقف العميل","decisions":[${allowed}],"decision_details":[{"decision":"من القائمة المسموحة","required":"المطلوب","purpose":"الغرض"}],"decision_order":["ترتيب التنفيذ والعلاقات"],"required_info":["البيانات الناقصة أو التوضيحات المطلوبة"],"execution_requirements":{"requires_action":false,"action":"الإجراء المطلوب أو لا يوجد","inputs":{},"conditions":[],"missing_data":[],"expected_result":"النتيجة المتوقعة أو لا يوجد"},"reasons":"أسباب القرار","warnings_and_constraints":["التحذيرات والقيود"],"data_discrepancy":"وجه الخلاف بين البيانات المستخرجة من المحادثه والبيانات المستخرجه من قاعدة البيانات؛ إن كان له قيمة فلابد من تنبيه العميل بأن هناك معلومة تحتاج تصحيح، وإلا اكتب لا يوجد"}`;
 }
 
 export function stage4Input(unified: UnifiedFile, prevState?: unknown): string {

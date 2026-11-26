@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { STAGE1_ELEMENTS, parseStage1, stage1Input, stage1Instructions } from "@/core/engine/stage1";
 import { buildIndex, mergeFile, pickItems, requestedInfo, type UnifiedFile } from "@/core/engine/stage23";
+import { recordsStatus } from "@/core/engine/records";
 import { parseStage4, stage4Input, stage4Instructions, type Stage4Result } from "@/core/engine/stage4";
 import type { Stage5Result } from "@/core/engine/stage5";
 import { parseStage6, stage6Input, stage6Instructions } from "@/core/engine/stage6";
@@ -89,6 +90,7 @@ export async function runReplyStages(db: DB, conv: Conv, a: { text: string; mess
     customerRecords: {
       العميل: strip(customer?.data as Record<string, unknown> | null),
       ...(isEcommerce ? { الطلبات: customerOps } : { الحجوزات: customerOps }),
+      ...(isEcommerce ? { حالة_سجلات_الطلبات: recordsStatus(customerOps, latestOpenOrder?.data) } : {}),
       بيانات_العميل_المسجلة: strip(customer?.data as Record<string, unknown> | null),
       آخر_طلب_مفتوح: strip(latestOpenOrder?.data),
       آخر_طلب_مغلق: strip(latestClosedOrder?.data),

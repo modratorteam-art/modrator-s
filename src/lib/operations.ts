@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { scopeKey, type Scope } from "./scope";
 import { manualStatusPatch } from "./manual-edit";
+import { clearDeletedOrder } from "@/core/engine/records";
 
 type T = Database["public"]["Tables"];
 export type SystemSettings = T["system_settings"]["Row"];
@@ -113,13 +114,37 @@ export function useUpdateBooking(s: Scope) {
   });
 }
 
+/** After a manual order delete, clear the order from the conversation's memory so the AI can't "remember" it. Best effort. */
+async function forgetDeletedOrder(s: Scope, o: { conversation_id: string | null; customer_id: string | null }) {
+  try {
+    let convIds = o.conversation_id ? [o.conversation_id] : [];
+    if (o.customer_id) {
+      const c = await supabase.from("conversations").select("id").eq("workspace_id", s.workspaceId).eq("customer_id", o.customer_id);
+      convIds = [...new Set([...convIds, ...(c.data ?? []).map((r) => r.id)])];
+    }
+    for (const cid of convIds) {
+      await supabase.from("conversations").update({ order_draft: {} }).eq("id", cid).eq("workspace_id", s.workspaceId);
+      const ev = await supabase.from("engine_events").select("id, payload").eq("conversation_id", cid).eq("workspace_id", s.workspaceId)
+        .not("payload->conversation_state", "is", null).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      const payload = ev.data?.payload as Record<string, unknown> | null | undefined;
+      const cleared = clearDeletedOrder(payload?.["conversation_state"] as Parameters<typeof clearDeletedOrder>[0]);
+      if (ev.data && payload && cleared) {
+        await supabase.from("engine_events").update({ payload: { ...payload, conversation_state: cleared } as never }).eq("id", ev.data.id);
+      }
+    }
+  } catch (e) {
+    console.error("forgetDeletedOrder failed", e);
+  }
+}
+
 export function useDeleteOperation(s: Scope) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
       const table = s.system === "ecommerce" ? "orders" : "bookings";
-      const rows = must(await supabase.from(table).delete().eq("id", id).eq("workspace_id", s.workspaceId).select("id"));
+      const rows = must(await supabase.from(table).delete().eq("id", id).eq("workspace_id", s.workspaceId).select("id, conversation_id, customer_id"));
       if (!rows?.length) throw new Error("لا تملك صلاحية الحذف");
+      if (s.system === "ecommerce") await forgetDeletedOrder(s, rows[0] as { conversation_id: string | null; customer_id: string | null });
     },
     onSuccess: () => invalidateOps(qc, s),
   });

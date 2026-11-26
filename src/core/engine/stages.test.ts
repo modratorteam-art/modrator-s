@@ -107,7 +107,7 @@ describe("reply engine stages 4–5", () => {
       resultingData: {}, confirmed: true, confirmationNote: "تم التحقق", nextStep: "تسليم", ranAction: true,
     });
     for (const result of [passed, action]) {
-      expect(result.resulting_data.وجه_الخلاف_بين_بيانات_المحادثة_وقاعدة_البيانات).toBe(value);
+      expect(result.resulting_data["وجه_الخلاف_بين_بيانات_المحادثة_وقاعدة_البيانات"]).toBe(value);
       const input = JSON.parse(stage6Input({ lastMessage: "الشحن بكام؟", recent: [], stage5: result, style: {} }));
       expect(input.مخرجات_المرحلة_الخامسة.البيانات_الناتجة.وجه_الخلاف_بين_بيانات_المحادثة_وقاعدة_البيانات).toBe(value);
       expect(input.تنبيه_إلزامي_للعميل).toBe(`لابد من تنبيه العميل بأن هناك معلومة تحتاج تصحيح. وجه الخلاف: ${value}`);
