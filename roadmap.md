@@ -1,4 +1,10 @@
 # Roadmap
+## Current request: additive Stage 2 customer and order data
+- [x] Preserve existing records and add recorded customer plus latest open and closed orders, including order lines
+- [x] Pass the additions through the unchanged Stage 3 unified file to Stage 4 without changing prompts, decisions or reply guards
+- [x] Verify scoped selection, missing records, existing output preservation and Stage 4 input: 23 focused tests passed; preview build OK
+- [x] COMPLETED / CLOSED: additions only; real customer delivery was not exercised (AI and database reads mocked in integration tests)
+
 ## Current request: repair card approval stopping at classification
 - [x] Inspect only the failed run, saved stage prompts and connected parsers
 - [x] Adapt classification and decision parsing to saved prompt output without changing prompts
