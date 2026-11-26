@@ -12,7 +12,7 @@ import { INQUIRY_TYPE_LABEL, suggestedItemIds, type CardEdit, type SuggestedCard
 import { parseAttachments } from "@/core/media";
 import { CardEditor } from "@/components/app/guidance-card-editor";
 import { InquiryMarkdown } from "@/components/app/inquiry-markdown";
-import { PageHeader, Confirm } from "@/components/app/states";
+import { Confirm } from "@/components/app/states";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -58,8 +58,9 @@ function SystemChatPage() {
 
   return (
     <div dir="rtl" className="flex h-full min-h-0 flex-col">
-      <PageHeader title="المساعد الذكي" subtitle="مساعدك لفهم المنصة وحسابك: اسأل عن أي خطوة أو رقم أو مشكلة أو رد للبوت، وهو يفحص ويشرح ويقترح — والتنفيذ دائمًا بيدك."
-        action={<Button variant="outline" size="sm" className="lg:hidden" onClick={() => setHistoryOpen(true)}><History className="size-4" />السابقة</Button>} />
+      <div className="flex min-h-0 shrink-0 items-center justify-end pb-2 lg:hidden">
+        <Button variant="outline" size="sm" onClick={() => setHistoryOpen(true)}><History className="size-4" />السابقة</Button>
+      </div>
       <div className="flex min-h-0 flex-1 gap-4">
         <aside className="hidden w-64 shrink-0 lg:block">{list}</aside>
         <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
@@ -268,7 +269,7 @@ function ChatPanel({ threadId, onThread }: { threadId: string | null; onThread: 
       </Dialog>
 
       {cardDraft && guidance.data && (
-        <CardEditor draft={cardDraft} situations={guidance.data.situations} items={(items.data ?? []).map((i) => ({ id: i.id, name: i.name }))} cards={cardsForEditor}
+        <CardEditor draft={cardDraft} items={(items.data ?? []).map((i) => ({ id: i.id, name: i.name }))} cards={cardsForEditor}
           onClose={closeCardEditor}
           context={<div className="space-y-2 rounded-lg bg-accent p-3 text-sm text-accent-foreground">
             <p>{editingCard ? "جهّز المساعد تعديلًا مقترحًا لهذه البطاقة. راجع التغييرات واحفظها بنفسك — لن تُحفظ إلا بضغطك على «حفظ البطاقة»." : "جهّز المساعد هذه البطاقة من التشخيص. راجعها وعدّلها، وحدد «تسري على»، ثم احفظها بنفسك — لن تُحفظ إلا بضغطك على «حفظ البطاقة»."}</p>
@@ -306,7 +307,7 @@ function MessageBubble({ m, onZoom, onCard, onCardEdit, catalogItems }: {
       <div className="flex justify-start">
         <div className="max-w-[85%] space-y-2 rounded-2xl rounded-ss-sm border border-tone-do/20 bg-wa-bubble px-4 py-2.5 text-foreground shadow-soft">
           {m.image_url && <StoredImage path={m.image_url} onZoom={onZoom} />}
-          {m.text && <p className="whitespace-pre-wrap text-sm leading-7">{m.text}</p>}
+          {m.text && <p dir="rtl" className="whitespace-pre-wrap text-right text-sm leading-7">{m.text}</p>}
           <BubbleTime createdAt={m.created_at} />
         </div>
       </div>
@@ -315,15 +316,13 @@ function MessageBubble({ m, onZoom, onCard, onCardEdit, catalogItems }: {
   const d = m.diagnosis;
   return (
     <div className="flex justify-end">
-      <div className="w-full max-w-[92%] space-y-3 rounded-2xl rounded-se-sm border bg-card px-4 py-3 text-card-foreground shadow-soft">
+      <div dir="rtl" className="w-full max-w-[92%] space-y-3 text-right rounded-2xl rounded-se-sm border bg-card px-4 py-3 text-card-foreground shadow-soft">
         <div className="flex items-center gap-2 text-xs text-muted-foreground"><Bot className="size-4" />المساعد{d?.inquiry_type && <Badge variant="secondary">{INQUIRY_TYPE_LABEL[d.inquiry_type]}</Badge>}</div>
         <InquiryMarkdown text={m.text} />
-        {d && (d.root_cause || d.source_found || d.checked.length > 0 || d.missing.length > 0) && (
+        {d && !d.report && (d.root_cause || d.source_found) && (
           <div className="space-y-1.5 rounded-xl bg-muted p-3 text-xs">
             {d.root_cause && <p className="flex gap-1.5"><CircleAlert className="mt-0.5 size-3.5 shrink-0" /><span><b>السبب:</b> {d.root_cause}</span></p>}
             {d.source_found && <p className="flex gap-1.5"><Search className="mt-0.5 size-3.5 shrink-0" /><span><b>المصدر:</b> {d.source_found}</span></p>}
-            {d.checked.length > 0 && <p className="text-muted-foreground"><b>ما تم فحصه:</b> {d.checked.join("، ")}</p>}
-            {d.missing.length > 0 && <p className="text-muted-foreground"><b>بيانات ناقصة:</b> {d.missing.join("، ")}</p>}
           </div>
         )}
         {d?.fix_kind === "update_item" && d.item_updates.length > 0 && (

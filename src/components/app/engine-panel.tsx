@@ -1,13 +1,12 @@
 // Conversation engine panel: item link, processing, intent history, workflow runs, reply drafts, manual intervention.
 import { useState } from "react";
-import { originalHoldReason } from "@/core/learning/claim";
+const originalHoldReason = (r: string | null | undefined) => r ?? null;
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useScope } from "@/lib/scope";
 import { catalogListQuery } from "@/lib/catalog";
-import { engineQuery, useManualReply, useProcessEvent, useResumeAutomation, useReviewDraft, useReviewIntent, useSetConversationItem, type ReplyDraft, type IntentEval } from "@/lib/engine";
+import { engineQuery, useManualReply, useProcessEvent, useResumeAutomation, useReviewDraft, useSetConversationItem, type ReplyDraft, type IntentEval } from "@/lib/engine";
 import { SYSTEMS } from "@/lib/systems";
-import { INTENT_VOCAB } from "@/core/intent";
 import { fmtDate } from "@/lib/format";
 import { useSendDraft } from "@/lib/integrations";
 import { Card } from "@/components/ui/card";
@@ -120,7 +119,6 @@ export function EnginePanel({ conversationId, itemId, paused, lastInbound, isTes
                 {q.data.reviews.filter((r) => r.evaluation_id === e.id).map((r) => (
                   <p key={r.id} className="text-xs">تصحيح: {r.estimated_intent ?? "—"} ← <strong>{r.corrected_intent}</strong>{r.note ? ` (${r.note})` : ""} · {fmtDate(r.created_at)}</p>
                 ))}
-                <IntentCorrection e={e} conversationId={conversationId} />
               </div>
             ))}
           </Card>
@@ -188,28 +186,3 @@ function DraftCard({ d, conversationId, sendLabel }: { d: ReplyDraft; conversati
   );
 }
 
-function IntentCorrection({ e, conversationId }: { e: IntentEval; conversationId: string }) {
-  const s = useScope();
-  const review = useReviewIntent(s, conversationId);
-  const [open, setOpen] = useState(false);
-  const [intent, setIntent] = useState("");
-  const [note, setNote] = useState("");
-  if (!open) return <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setOpen(true)}>تصحيح النية</Button>;
-  return (
-    <div className="space-y-2 border-t pt-2">
-      <Select value={intent} onValueChange={setIntent}>
-        <SelectTrigger aria-label="النية الصحيحة"><SelectValue placeholder="اختر النية الصحيحة" /></SelectTrigger>
-        <SelectContent>{INTENT_VOCAB[s.system].filter((i) => i !== e.primary_intent).map((i) => <SelectItem key={i} value={i}>{i}</SelectItem>)}</SelectContent>
-      </Select>
-      <Input placeholder="سبب التصحيح" value={note} onChange={(ev) => setNote(ev.target.value)} />
-      <div className="flex gap-2">
-        <Button size="sm" disabled={!intent || !note.trim() || review.isPending}
-          onClick={() => review.mutate({ evaluationId: e.id, correctedIntent: intent, note: note.trim() }, {
-            onSuccess: () => { toast.success("تم حفظ التصحيح — التقييم الأصلي محفوظ"); setOpen(false); setIntent(""); setNote(""); },
-            onError: (er) => toast.error(er.message),
-          })}>حفظ التصحيح</Button>
-        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>إلغاء</Button>
-      </div>
-    </div>
-  );
-}

@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { useScope } from "@/lib/scope";
 import { guidanceQuery, useDeleteGuidanceCard, useSetGuidanceCardActive, type CardDraft, type GuidanceCardRow } from "@/lib/guidance";
 import { CardEditor, emptyCard as empty } from "@/components/app/guidance-card-editor";
+import { CardProcessingResult } from "@/components/app/card-processing-result";
+import { cardRunsQuery } from "@/lib/card-processing";
 import { GuidanceMediaList } from "@/components/app/guidance-media-editor";
 import { parseAttachments } from "@/core/media";
 import { catalogListQuery } from "@/lib/catalog";
@@ -14,7 +16,6 @@ import { Check, X, Pencil, Trash2, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { FieldsTemplateButton } from "@/components/app/dynamic-fields";
-import { FollowupPanel } from "@/components/app/followup-panel";
 import { LoadingState, ErrorState, EmptyState, PageHeader, Confirm } from "@/components/app/states";
 
 export const Route = createFileRoute("/_authenticated/app/guidance")({
@@ -40,6 +41,7 @@ function GuidancePage() {
   const s = useScope();
   const { data, isLoading, error, refetch } = useQuery(guidanceQuery(s));
   const items = useQuery(catalogListQuery(s));
+  const runs = useQuery(cardRunsQuery(s));
   const del = useDeleteGuidanceCard(s);
   const setActive = useSetGuidanceCardActive(s);
   const { cards: filter, withItem } = Route.useSearch();
@@ -47,7 +49,6 @@ function GuidancePage() {
   const shown = (data?.cards ?? []).filter((c) => !only || only.includes(c.id));
   const [edit, setEdit] = useState<CardDraft | null>(null);
   const canEdit = s.role === "owner" || s.role === "admin";
-  const sitName = (id: string) => data?.situations.find((x) => x.id === id)?.name ?? "—";
   const itemName = (id: string) => items.data?.find((x) => x.id === id)?.name ?? "—";
   const add = canEdit ? <Button size="sm" onClick={() => setEdit({ ...empty })}>بطاقة جديدة</Button> : undefined;
 
@@ -56,7 +57,7 @@ function GuidancePage() {
       <PageHeader title="بطاقات التوجيه" subtitle={`عند حالة معينة، ماذا يفعل الذكاء الاصطناعي وماذا يتجنب`} action={<div className="flex gap-2"><FieldsTemplateButton scope="guidance" />{add}</div>} />
       {!canEdit && <p className="mb-4 text-sm text-muted-foreground">إضافة وتعديل البطاقات متاحة للمالك والمدير فقط.</p>}
       {edit && data && (
-        <CardEditor key={edit.id ?? "new"} draft={edit} situations={data.situations} items={(items.data ?? []).map((i) => ({ id: i.id, name: i.name }))}
+        <CardEditor key={edit.id ?? "new"} draft={edit} items={(items.data ?? []).map((i) => ({ id: i.id, name: i.name }))}
           cards={data.cards} onClose={() => setEdit(null)} />
       )}
       {isLoading ? <LoadingState /> : error ? <ErrorState error={error} onRetry={() => refetch()} /> : !data?.cards.length ? (
@@ -73,27 +74,33 @@ function GuidancePage() {
             </div>
           )}
           {shown.map((c: GuidanceCardRow) => (
-            <GuidanceCardView key={c.id} c={c} canEdit={canEdit} sitName={sitName} itemName={itemName}
+            <div key={c.id}>
+            <GuidanceCardView key={c.id} c={c} canEdit={canEdit} itemName={itemName}
               toggling={setActive.isPending} deleting={del.isPending}
               onToggle={(on) => setActive.mutate({ id: c.id, active: on }, { onSuccess: () => toast.success(on ? "تم تفعيل البطاقة" : "تم إيقاف البطاقة"), onError: (e) => toast.error(e.message) })}
-              onEdit={() => setEdit({ id: c.id, title: c.title || c.situation_ids.map(sitName).join("، "), description: c.description, item_ids: c.item_ids, dont_text: c.dont_text, status: c.status === "active" ? "active" : "inactive", resolve_text: c.resolve_text, do_media: parseAttachments(c.do_media), dont_media: parseAttachments(c.dont_media) })}
+              onEdit={() => setEdit({ id: c.id, title: c.title, description: c.description, item_ids: c.item_ids, dont_text: c.dont_text, status: c.status === "active" ? "active" : "inactive", resolve_text: c.resolve_text, do_media: parseAttachments(c.do_media), dont_media: parseAttachments(c.dont_media) })}
               onDelete={() => del.mutate(c.id, { onSuccess: () => toast.success("تم حذف البطاقة نهائيًا"), onError: (e) => toast.error(e.message) })} />
+            {(runs.data ?? []).some((r) => r.card_id === c.id) && <details className="px-5 py-3">
+              <summary className="cursor-pointer text-sm font-medium">سجل معالجات البطاقة ({runs.data?.filter((r) => r.card_id === c.id).length})</summary>
+              {(runs.data ?? []).filter((r) => r.card_id === c.id).map((r) => <CardProcessingResult key={r.id} run={r} />)}
+            </details>}
+            </div>
           ))}
         </div>
       )}
-      <FollowupPanel />
+      {runs.error && <p role="alert" className="mt-3 text-sm text-destructive">تعذر تحميل سجل المعالجات: {runs.error.message}</p>}
     </div>
   );
 }
 
-function GuidanceCardView({ c, canEdit, sitName, itemName, toggling, deleting, onToggle, onEdit, onDelete }: {
-  c: GuidanceCardRow; canEdit: boolean; sitName: (id: string) => string; itemName: (id: string) => string;
+function GuidanceCardView({ c, canEdit, itemName, toggling, deleting, onToggle, onEdit, onDelete }: {
+  c: GuidanceCardRow; canEdit: boolean; itemName: (id: string) => string;
   toggling: boolean; deleting: boolean; onToggle: (on: boolean) => void; onEdit: () => void; onDelete: () => void;
 }) {
   const active = c.status === "active";
   const [open, setOpen] = useState(false);
   const doMedia = parseAttachments(c.do_media), dontMedia = parseAttachments(c.dont_media);
-  const title = c.title || (c.situation_ids.length ? c.situation_ids.map(sitName).join("، ") : "بدون عنوان");
+  const title = c.title || "بدون عنوان";
   const scope = c.item_ids.length ? c.item_ids.map(itemName).join("، ") : "كل المنتجات والخدمات";
   return (
     <Card className={`overflow-hidden p-0 shadow-soft transition-opacity ${active ? "" : "opacity-60"}`}>

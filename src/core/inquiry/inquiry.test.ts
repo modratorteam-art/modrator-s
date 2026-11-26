@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { compactJson, parseInquiryAnswer, suggestedItemIds, threadTitle } from "./index";
+import { compactJson, explainStages, isGenericAdvice, parseInquiryAnswer, suggestedItemIds, threadTitle } from "./index";
 
 describe("parseInquiryAnswer", () => {
   it("keeps the markdown and a complete suggested card", () => {
     const r = parseInquiryAnswer({ markdown_text: "## السبب", diagnosis: { inquiry_type: "bot_reply", root_cause: "لا توجد بطاقة شحن", source_found: null, suggested_card: { title: "سعر الشحن", response: "الشحن 50 جنيه", dont_text: "لا تعد بموعد", applies_to: "all" } } });
     expect(r.markdown).toBe("## السبب");
     expect(r.diagnosis?.inquiry_type).toBe("bot_reply");
-    expect(r.diagnosis?.suggested_card).toEqual({ title: "سعر الشحن", response: "الشحن 50 جنيه", dont_text: "لا تعد بموعد", applies_to: "all" });
+    expect(r.diagnosis?.suggested_card).toEqual({ title: "سعر الشحن", response: "الشحن 50 جنيه", dont_text: "لا تعد بموعد", applies_to: "all", situation: null, conditions: null });
   });
   it("drops a suggested card without a title or response", () => {
     const r = parseInquiryAnswer({ markdown_text: "x", diagnosis: { root_cause: "y", suggested_card: { title: "", response: "z" } } });
@@ -56,5 +56,30 @@ describe("helpers", () => {
   it("bounds the context size", () => {
     expect(compactJson({ a: "x".repeat(1000) }, 100_000, 10)).toBe(JSON.stringify({ a: `${"x".repeat(10)}…` }));
     expect(compactJson({ a: "x".repeat(5000) }, 200, 5000).length).toBeLessThan(260);
+  });
+});
+
+describe("surgical diagnosis rules", () => {
+  it("drops a generic-advice root cause but keeps a quoted, specific one", () => {
+    const g = parseInquiryAnswer({ markdown_text: "x", diagnosis: { root_cause: "يجب تحسين الردود مستقبلاً", checked: ["a"] } });
+    expect(g.diagnosis?.root_cause).toBeNull();
+    const s = parseInquiryAnswer({ markdown_text: "x", diagnosis: { root_cause: "بطاقة «الشحن» تقول «الشحن مجاني» والصحيح 50 جنيه" } });
+    expect(s.diagnosis?.root_cause).toContain("«الشحن مجاني»");
+    expect(isGenericAdvice("وجه فريق عملك")).toBe(true);
+  });
+  it("keeps the priority ladder: item data beats card edit beats new card", () => {
+    const r = parseInquiryAnswer({ markdown_text: "x", diagnosis: { fix_kind: "new_card",
+      item_updates: [{ item_id: "i1", item_name: "تيشيرت", what: "السعر", suggested: "200" }],
+      card_edits: [{ card_id: "c1", new_response: "نص" }], suggested_card: { title: "t", response: "r" } } });
+    expect(r.diagnosis?.fix_kind).toBe("update_item");
+    expect(r.diagnosis?.suggested_card).toBeNull();
+  });
+  it("tells an AI hold from a system hold and a delivery failure", () => {
+    const dec = (action: string, has_reply: boolean) => ({ data_status: { two_stage: { raw_ai: { action, reason: "r", has_reply } } }, decision: { action: "ask_info" } });
+    expect(explainStages(dec("ask_info", false), { mode: "held" }).hold_origin).toBe("ai");
+    expect(explainStages(dec("reply", true), { mode: "held", hold_reason: "تكرار" }).hold_origin).toBe("system");
+    expect(explainStages(dec("reply", true), { mode: "auto" }, [{ status: "failed", last_error: "2018300" }]).hold_origin).toBe("delivery");
+    expect(explainStages({ data_status: {}, decision: {} }, { mode: "held" }).hold_origin).toBe("unknown");
+    expect(explainStages(dec("reply", true), { mode: "auto" }).hold_origin).toBe("none");
   });
 });

@@ -1,4 +1,4 @@
-// Catalog (services/products), variants, knowledge, audit log, learning cases.
+// Catalog (services/products), variants, knowledge, audit log.
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
@@ -10,7 +10,6 @@ export type ItemVariant = T["item_variants"]["Row"];
 export type ItemKnowledge = T["item_knowledge"]["Row"];
 export type KnowledgeKind = Database["public"]["Enums"]["knowledge_kind"];
 export type ItemStatus = Database["public"]["Enums"]["item_status"];
-export type LearningCase = T["learning_cases"]["Row"];
 
 function must<D>(r: { data: D; error: { message: string } | null }): D {
   if (r.error) throw new Error(r.error.message);
@@ -49,21 +48,6 @@ export const itemAuditQuery = (s: Scope, id: string) =>
     queryKey: ["catalog", ...scopeKey(s), id, "audit"],
     queryFn: async () =>
       must(await supabase.from("item_audit_log").select("*").eq("item_id", id).order("created_at", { ascending: false }).limit(50)),
-  });
-
-export const learningCasesQuery = (s: Scope, id: string) =>
-  queryOptions({
-    queryKey: ["catalog", ...scopeKey(s), id, "learning"],
-    queryFn: async () =>
-      must(
-        await supabase
-          .from("learning_cases")
-          .select("*")
-          .eq("item_id", id)
-          .eq("workspace_id", s.workspaceId)
-          .eq("system", s.system)
-          .order("created_at", { ascending: false }),
-      ),
   });
 
 export interface ItemInput {
@@ -159,16 +143,3 @@ export function useDeleteKnowledge(s: Scope, itemId: string) {
   });
 }
 
-export function useReviewCase(s: Scope, itemId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (r: { id: string; review_status: LearningCase["review_status"]; edited_reply?: string | null }) =>
-      void must(
-        await supabase
-          .from("learning_cases")
-          .update({ review_status: r.review_status, edited_reply: r.edited_reply ?? null })
-          .eq("id", r.id),
-      ),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["catalog", ...scopeKey(s), itemId, "learning"] }),
-  });
-}

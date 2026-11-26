@@ -4,7 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { scopeKey, type Scope } from "./scope";
-import { duplicateFlow, runWorkflowTimeouts, processConversationEvent, resumeAutomation, reviewIntentEvaluation, saveFlowVersion, setFlowActive, submitManualReply } from "./engine.functions";
+import { runWorkflowTimeouts, processConversationEvent, resumeAutomation, submitManualReply } from "./engine.functions";
 
 type T = Database["public"]["Tables"];
 export type ReplyDraft = T["reply_drafts"]["Row"];
@@ -73,49 +73,6 @@ export function useSetConversationItem(s: Scope, conversationId: string) {
     mutationFn: async (itemId: string | null) => void must(await supabase.from("conversations").update({ item_id: itemId }).eq("id", conversationId)),
     onSettled: () => qc.invalidateQueries({ queryKey: ["conversations", ...scopeKey(s)] }),
   });
-}
-
-export const flowDetailQuery = (s: Scope, flowId: string) =>
-  queryOptions({
-    queryKey: ["flows", ...scopeKey(s), flowId],
-    queryFn: async () => {
-      const flow = must(await supabase.from("flows").select("*").eq("id", flowId).eq("workspace_id", s.workspaceId).eq("system", s.system).maybeSingle());
-      const versions = must(await supabase.from("flow_versions").select("id, version, created_at, definition").eq("flow_id", flowId).order("version", { ascending: false }));
-      return { flow, versions };
-    },
-  });
-
-export function useSaveFlowVersion(s: Scope, flowId: string) {
-  const qc = useQueryClient();
-  const fn = useServerFn(saveFlowVersion);
-  return useMutation({
-    mutationFn: (definition: unknown) => fn({ data: { flowId, definition } }),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["flows", ...scopeKey(s)] }),
-  });
-}
-
-export function useSetFlowActive(s: Scope, flowId: string) {
-  const qc = useQueryClient();
-  const fn = useServerFn(setFlowActive);
-  return useMutation({
-    mutationFn: (active: boolean) => fn({ data: { flowId, active } }),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["flows", ...scopeKey(s)] }),
-  });
-}
-
-export function useReviewIntent(s: Scope, conversationId: string) {
-  const qc = useQueryClient();
-  const fn = useServerFn(reviewIntentEvaluation);
-  return useMutation({
-    mutationFn: (v: { evaluationId: string; correctedIntent: string; note: string | null }) => fn({ data: v }),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["conversations", ...scopeKey(s), conversationId] }),
-  });
-}
-
-export function useDuplicateFlow(s: Scope) {
-  const qc = useQueryClient();
-  const fn = useServerFn(duplicateFlow);
-  return useMutation({ mutationFn: (flowId: string) => fn({ data: { flowId } }), onSettled: () => qc.invalidateQueries({ queryKey: ["flows", ...scopeKey(s)] }) });
 }
 
 export function useRunTimeouts(s: Scope) {

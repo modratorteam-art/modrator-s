@@ -74,7 +74,6 @@ function Unanswered() {
       {editor && guidance.data && (
         <CardEditor
           draft={{ ...emptyCard }}
-          situations={guidance.data.situations}
           items={(items.data ?? []).map((i) => ({ id: i.id, name: i.name }))}
           cards={guidance.data.cards}
           onClose={() => setEditor(null)}

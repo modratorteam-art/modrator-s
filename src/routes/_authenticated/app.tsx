@@ -17,6 +17,8 @@ import {
 } from "@/components/ui/sidebar";
 import { LoadingState, ErrorState, EmptyState } from "@/components/app/states";
 import { HandoverAlert } from "@/components/app/handover-troubleshoot";
+import { getRepoUpdate } from "@/lib/repo-update.functions";
+import { formatUpdateTime } from "@/lib/repo-update";
 
 export const Route = createFileRoute("/_authenticated/app")({
   head: () => ({
@@ -58,6 +60,22 @@ function SourceNavLink({ to, label }: { to: string; label: string }) {
   );
 }
 
+function LastUpdate() {
+  const q = useQuery({
+    queryKey: ["repo-update"],
+    queryFn: () => getRepoUpdate(),
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+  });
+  const u = q.data?.update;
+  if (!u) return <p className="px-1 text-[11px] text-sidebar-foreground/50">{q.isLoading ? "آخر تحديث: …" : "آخر تحديث: غير متاح"}</p>;
+  return (
+    <p className="px-1 text-[11px] leading-tight text-sidebar-foreground/60" title={`${u.source === "lovable" ? "من Lovable" : "دفع من أداة خارجية"}${u.repo ? ` — ${u.repo}` : ""}`}>
+      آخر تحديث: <time dateTime={u.at}>{formatUpdateTime(u.at)}</time> · {u.source === "lovable" ? "Lovable" : "خارجي"}
+    </p>
+  );
+}
+
 function AppLayout() {
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -93,8 +111,8 @@ function AppLayout() {
   const sourceNav = [
     { to: "/app/catalog", label: t.items },
     { to: "/app/guidance", label: "بطاقات التوجيه" },
-    { to: "/app/offers", label: "العروض المرتبطة" },
-    { to: "/app/policies", label: "السياسات" },
+    { to: "/app/merge-info", label: "صفحة دمج المعلومات" },
+    { to: "/app/card-prompts", label: "تعليمات معالجة البطاقة" },
   ];
   const settingsNav = [
     { to: "/app/wallet", label: "المحفظة" },
@@ -104,7 +122,6 @@ function AppLayout() {
   const nav = [
     { to: "/app", label: "الرئيسية", exact: true },
     { to: "/app/conversations", label: "المحادثات" },
-    { to: "/app/learning", label: "التعلم اليدوي" },
     { to: "/app/customers", label: "العملاء" },
     { to: "/app/system-chat", label: "المساعد الذكي" },
   ];
@@ -165,8 +182,9 @@ function AppLayout() {
               {role.data?.isAdmin && <NavLink to="/admin/finance" label="إدارة المنصة المالية" />}
             </SidebarMenu>
           </SidebarContent>
-          <SidebarFooter className="p-3">
+          <SidebarFooter className="gap-2 p-3">
             <Button variant="sidebar" size="sm" onClick={signOut}>خروج</Button>
+            <LastUpdate />
           </SidebarFooter>
         </Sidebar>
         <SidebarInset>

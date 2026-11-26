@@ -1,0 +1,40 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+
+const input = z.object({ workspaceId: z.string().uuid(), system: z.enum(["services", "ecommerce"]), runId: z.string().uuid().optional(), cardId: z.string().uuid().optional(), expectedVersion: z.number().int().positive().optional(), title: z.string().max(200).optional(), text: z.string().min(1).max(30000) });
+
+export const processGuidanceCard = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth]).inputValidator(input)
+  .handler(async ({ data, context }) => {
+    const db = context.supabase;
+    if (!data.text.trim()) throw new Error("اكتب محتوى بطاقة التوجيه");
+    const [role, ws, savedPrompts] = await Promise.all([
+      db.rpc("has_workspace_role", { _ws: data.workspaceId, _user: context.userId, _roles: ["owner", "admin"] }),
+      db.from("workspaces").select("system").eq("id", data.workspaceId).single(),
+      db.from("card_processing_prompts").select("stage,prompt").eq("workspace_id", data.workspaceId).eq("system", data.system),
+    ]);
+    if (role.error || !role.data) throw new Error("إنشاء البطاقات متاح للمالك أو المدير فقط");
+    if (ws.error || ws.data.system !== data.system) throw new Error("مساحة العمل غير صحيحة");
+    if (savedPrompts.error) throw new Error(savedPrompts.error.message);
+    const prompts = new Map(savedPrompts.data.map((r) => [r.stage, r.prompt]));
+    const missing = [2, 3, 5, 7].filter((st) => !prompts.get(st)?.trim());
+    if (missing.length) throw new Error(`أضف تعليمات المراحل ${missing.join("، ")} في صفحة تعليمات إنشاء البطاقات أولًا`);
+    const scope = { workspace_id: data.workspaceId, system: data.system };
+    // Stage 1 records the source text and immutable run-version snapshot before any AI call.
+    const title = data.title?.trim() || data.text.trim().slice(0, 80);
+    let card;
+    if (data.cardId) {
+      const old = await db.from("guidance_cards").select("version").eq("id", data.cardId).eq("workspace_id", data.workspaceId).eq("system", data.system).single();
+      if (old.error) throw new Error(old.error.message);
+      if (data.expectedVersion && data.expectedVersion !== old.data.version) throw new Error("تم تعديل البطاقة؛ افتح نسختها الحالية وأعد المحاولة");
+      card = await db.from("guidance_cards").update({ title, description: data.text }).eq("id", data.cardId).eq("workspace_id", data.workspaceId).eq("system", data.system).eq("version", old.data.version).select("*").single();
+    } else {
+      card = await db.from("guidance_cards").insert({ ...scope, title, description: data.text }).select("*").single();
+    }
+    if (card.error) throw new Error(card.error.message);
+    const run = await db.from("card_processing_runs").insert({ ...scope, ...(data.runId ? { id: data.runId } : {}), card_id: card.data.id, card_version: card.data.version, input_text: data.text, stage: 1 }).select("*").single();
+    if (run.error) throw new Error(run.error.message);
+    const { runCardProcessing } = await import("./card-processing.server");
+    return runCardProcessing(db, run.data, prompts);
+  });

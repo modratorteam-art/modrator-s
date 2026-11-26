@@ -8,7 +8,6 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ConflictNotesSection } from "@/components/app/learning-cards";
 import { LoadingState, ErrorState, EmptyState, PageHeader } from "@/components/app/states";
 
 export const Route = createFileRoute("/_authenticated/app/conversations/")({
@@ -25,7 +24,7 @@ export const Route = createFileRoute("/_authenticated/app/conversations/")({
   component: Conversations,
 });
 
-const FILTERS = ["all", "open", "conflicts", "closed"] as const;
+const FILTERS = ["all", "open", "closed"] as const;
 
 function Conversations() {
   const s = useScope();
@@ -46,12 +45,12 @@ function Conversations() {
           {FILTERS.map((k) => (
             <Button type="button" size="sm" variant="outline" key={k} onClick={() => setF(k)}
               className={`h-11 shrink-0 snap-start rounded-full border-2 px-5 text-sm font-semibold ${f === k ? "border-brand bg-brand/15 text-brand" : "text-foreground/80"}`}>
-              {k === "all" ? "الكل" : k === "conflicts" ? "ملاحظات التعارض" : CONV_STATUS[k]}
+              {k === "all" ? "الكل" : CONV_STATUS[k]}
             </Button>
           ))}
         </div>
       </div>
-      {f === "conflicts" ? <ConflictNotesSection /> : isLoading ? <LoadingState /> : error ? <ErrorState error={error} onRetry={() => refetch()} /> : list.length === 0 ? (
+      {isLoading ? <LoadingState /> : error ? <ErrorState error={error} onRetry={() => refetch()} /> : list.length === 0 ? (
         <EmptyState title="لا توجد محادثات" hint="ستظهر المحادثات هنا بعد ربط القنوات في المرحلة الرابعة." />
       ) : (
         <div className="space-y-2">

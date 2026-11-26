@@ -19,9 +19,8 @@ export const Route = createFileRoute("/api/public/cron/workflow-timeouts")({
         if (!got || !(await safeEqual(got, secret))) return new Response("forbidden", { status: 403 });
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const { runDueTimeouts } = await import("@/lib/engine.server");
-        const { lovableIntentProvider } = await import("@/core/ai/lovable.server");
         try {
-          const r = await runDueTimeouts(supabaseAdmin, null, lovableIntentProvider, { limit: 100, source: "scheduler" });
+          const r = await runDueTimeouts(supabaseAdmin, null, undefined, { limit: 100, source: "scheduler" });
           // Maintenance lives here, never on the webhook path: due webhook rows, send retries, idle auto-close.
           const { recoverDue } = await import("@/lib/channels.server");
           const rec = await recoverDue(supabaseAdmin, 25).catch((e) => { console.error("recovery sweep failed", e instanceof Error ? e.message : e); return null; });

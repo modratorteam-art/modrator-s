@@ -24,12 +24,11 @@ import { Route as AuthenticatedAdminPaymentsRouteImport } from './routes/_authen
 import { Route as AuthenticatedAdminPricingRouteImport } from './routes/_authenticated/admin.pricing'
 import { Route as AuthenticatedAdminSupportCodesRouteImport } from './routes/_authenticated/admin.support-codes'
 import { Route as AuthenticatedAppIndexRouteImport } from './routes/_authenticated/app.index'
+import { Route as AuthenticatedAppCardPromptsRouteImport } from './routes/_authenticated/app.card-prompts'
 import { Route as AuthenticatedAppGuidanceRouteImport } from './routes/_authenticated/app.guidance'
 import { Route as AuthenticatedAppHealthRouteImport } from './routes/_authenticated/app.health'
-import { Route as AuthenticatedAppLearningRouteImport } from './routes/_authenticated/app.learning'
-import { Route as AuthenticatedAppOffersRouteImport } from './routes/_authenticated/app.offers'
+import { Route as AuthenticatedAppMergeInfoRouteImport } from './routes/_authenticated/app.merge-info'
 import { Route as AuthenticatedAppOperationsRouteImport } from './routes/_authenticated/app.operations'
-import { Route as AuthenticatedAppPoliciesRouteImport } from './routes/_authenticated/app.policies'
 import { Route as AuthenticatedAppSettingsRouteImport } from './routes/_authenticated/app.settings'
 import { Route as AuthenticatedAppSystemChatRouteImport } from './routes/_authenticated/app.system-chat'
 import { Route as AuthenticatedAppUnansweredRouteImport } from './routes/_authenticated/app.unanswered'
@@ -40,8 +39,6 @@ import { Route as AuthenticatedAppConversationsIndexRouteImport } from './routes
 import { Route as AuthenticatedAppConversationsIdRouteImport } from './routes/_authenticated/app.conversations.$id'
 import { Route as AuthenticatedAppCustomersIndexRouteImport } from './routes/_authenticated/app.customers.index'
 import { Route as AuthenticatedAppCustomersIdRouteImport } from './routes/_authenticated/app.customers.$id'
-import { Route as AuthenticatedAppFlowsIndexRouteImport } from './routes/_authenticated/app.flows.index'
-import { Route as AuthenticatedAppFlowsIdRouteImport } from './routes/_authenticated/app.flows.$id'
 import { Route as ApiPublicCronWorkflowTimeoutsRouteImport } from './routes/api/public/cron/workflow-timeouts'
 import { Route as ApiPublicMessengerWebhookRouteImport } from './routes/api/public/messenger/webhook'
 import { Route as ApiPublicMetaDataDeletionRouteImport } from './routes/api/public/meta/data-deletion'
@@ -132,6 +129,12 @@ const AuthenticatedAppIndexRoute = AuthenticatedAppIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AuthenticatedAppRoute,
 } as any)
+const AuthenticatedAppCardPromptsRoute =
+  AuthenticatedAppCardPromptsRouteImport.update({
+    id: '/card-prompts',
+    path: '/card-prompts',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
 const AuthenticatedAppGuidanceRoute =
   AuthenticatedAppGuidanceRouteImport.update({
     id: '/guidance',
@@ -143,27 +146,16 @@ const AuthenticatedAppHealthRoute = AuthenticatedAppHealthRouteImport.update({
   path: '/health',
   getParentRoute: () => AuthenticatedAppRoute,
 } as any)
-const AuthenticatedAppLearningRoute =
-  AuthenticatedAppLearningRouteImport.update({
-    id: '/learning',
-    path: '/learning',
+const AuthenticatedAppMergeInfoRoute =
+  AuthenticatedAppMergeInfoRouteImport.update({
+    id: '/merge-info',
+    path: '/merge-info',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
-const AuthenticatedAppOffersRoute = AuthenticatedAppOffersRouteImport.update({
-  id: '/offers',
-  path: '/offers',
-  getParentRoute: () => AuthenticatedAppRoute,
-} as any)
 const AuthenticatedAppOperationsRoute =
   AuthenticatedAppOperationsRouteImport.update({
     id: '/operations',
     path: '/operations',
-    getParentRoute: () => AuthenticatedAppRoute,
-  } as any)
-const AuthenticatedAppPoliciesRoute =
-  AuthenticatedAppPoliciesRouteImport.update({
-    id: '/policies',
-    path: '/policies',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
 const AuthenticatedAppSettingsRoute =
@@ -225,17 +217,6 @@ const AuthenticatedAppCustomersIdRoute =
     path: '/customers/$id',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
-const AuthenticatedAppFlowsIndexRoute =
-  AuthenticatedAppFlowsIndexRouteImport.update({
-    id: '/flows/',
-    path: '/flows/',
-    getParentRoute: () => AuthenticatedAppRoute,
-  } as any)
-const AuthenticatedAppFlowsIdRoute = AuthenticatedAppFlowsIdRouteImport.update({
-  id: '/flows/$id',
-  path: '/flows/$id',
-  getParentRoute: () => AuthenticatedAppRoute,
-} as any)
 const ApiPublicCronWorkflowTimeoutsRoute =
   ApiPublicCronWorkflowTimeoutsRouteImport.update({
     id: '/api/public/cron/workflow-timeouts',
@@ -297,12 +278,11 @@ export interface FileRoutesByFullPath {
   '/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
+  '/app/card-prompts': typeof AuthenticatedAppCardPromptsRoute
   '/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/app/health': typeof AuthenticatedAppHealthRoute
-  '/app/learning': typeof AuthenticatedAppLearningRoute
-  '/app/offers': typeof AuthenticatedAppOffersRoute
+  '/app/merge-info': typeof AuthenticatedAppMergeInfoRoute
   '/app/operations': typeof AuthenticatedAppOperationsRoute
-  '/app/policies': typeof AuthenticatedAppPoliciesRoute
   '/app/settings': typeof AuthenticatedAppSettingsRoute
   '/app/system-chat': typeof AuthenticatedAppSystemChatRoute
   '/app/unanswered': typeof AuthenticatedAppUnansweredRoute
@@ -312,7 +292,6 @@ export interface FileRoutesByFullPath {
   '/app/catalog/$id': typeof AuthenticatedAppCatalogIdRoute
   '/app/conversations/$id': typeof AuthenticatedAppConversationsIdRoute
   '/app/customers/$id': typeof AuthenticatedAppCustomersIdRoute
-  '/app/flows/$id': typeof AuthenticatedAppFlowsIdRoute
   '/api/public/cron/workflow-timeouts': typeof ApiPublicCronWorkflowTimeoutsRoute
   '/api/public/messenger/webhook': typeof ApiPublicMessengerWebhookRoute
   '/api/public/meta/data-deletion': typeof ApiPublicMetaDataDeletionRoute
@@ -323,7 +302,6 @@ export interface FileRoutesByFullPath {
   '/app/catalog/': typeof AuthenticatedAppCatalogIndexRoute
   '/app/conversations/': typeof AuthenticatedAppConversationsIndexRoute
   '/app/customers/': typeof AuthenticatedAppCustomersIndexRoute
-  '/app/flows/': typeof AuthenticatedAppFlowsIndexRoute
   '/api/public/meta/oauth/callback': typeof ApiPublicMetaOauthCallbackRoute
 }
 export interface FileRoutesByTo {
@@ -337,12 +315,11 @@ export interface FileRoutesByTo {
   '/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
+  '/app/card-prompts': typeof AuthenticatedAppCardPromptsRoute
   '/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/app/health': typeof AuthenticatedAppHealthRoute
-  '/app/learning': typeof AuthenticatedAppLearningRoute
-  '/app/offers': typeof AuthenticatedAppOffersRoute
+  '/app/merge-info': typeof AuthenticatedAppMergeInfoRoute
   '/app/operations': typeof AuthenticatedAppOperationsRoute
-  '/app/policies': typeof AuthenticatedAppPoliciesRoute
   '/app/settings': typeof AuthenticatedAppSettingsRoute
   '/app/system-chat': typeof AuthenticatedAppSystemChatRoute
   '/app/unanswered': typeof AuthenticatedAppUnansweredRoute
@@ -352,7 +329,6 @@ export interface FileRoutesByTo {
   '/app/catalog/$id': typeof AuthenticatedAppCatalogIdRoute
   '/app/conversations/$id': typeof AuthenticatedAppConversationsIdRoute
   '/app/customers/$id': typeof AuthenticatedAppCustomersIdRoute
-  '/app/flows/$id': typeof AuthenticatedAppFlowsIdRoute
   '/api/public/cron/workflow-timeouts': typeof ApiPublicCronWorkflowTimeoutsRoute
   '/api/public/messenger/webhook': typeof ApiPublicMessengerWebhookRoute
   '/api/public/meta/data-deletion': typeof ApiPublicMetaDataDeletionRoute
@@ -363,7 +339,6 @@ export interface FileRoutesByTo {
   '/app/catalog': typeof AuthenticatedAppCatalogIndexRoute
   '/app/conversations': typeof AuthenticatedAppConversationsIndexRoute
   '/app/customers': typeof AuthenticatedAppCustomersIndexRoute
-  '/app/flows': typeof AuthenticatedAppFlowsIndexRoute
   '/api/public/meta/oauth/callback': typeof ApiPublicMetaOauthCallbackRoute
 }
 export interface FileRoutesById {
@@ -381,12 +356,11 @@ export interface FileRoutesById {
   '/_authenticated/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/_authenticated/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/_authenticated/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
+  '/_authenticated/app/card-prompts': typeof AuthenticatedAppCardPromptsRoute
   '/_authenticated/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/_authenticated/app/health': typeof AuthenticatedAppHealthRoute
-  '/_authenticated/app/learning': typeof AuthenticatedAppLearningRoute
-  '/_authenticated/app/offers': typeof AuthenticatedAppOffersRoute
+  '/_authenticated/app/merge-info': typeof AuthenticatedAppMergeInfoRoute
   '/_authenticated/app/operations': typeof AuthenticatedAppOperationsRoute
-  '/_authenticated/app/policies': typeof AuthenticatedAppPoliciesRoute
   '/_authenticated/app/settings': typeof AuthenticatedAppSettingsRoute
   '/_authenticated/app/system-chat': typeof AuthenticatedAppSystemChatRoute
   '/_authenticated/app/unanswered': typeof AuthenticatedAppUnansweredRoute
@@ -396,7 +370,6 @@ export interface FileRoutesById {
   '/_authenticated/app/catalog/$id': typeof AuthenticatedAppCatalogIdRoute
   '/_authenticated/app/conversations/$id': typeof AuthenticatedAppConversationsIdRoute
   '/_authenticated/app/customers/$id': typeof AuthenticatedAppCustomersIdRoute
-  '/_authenticated/app/flows/$id': typeof AuthenticatedAppFlowsIdRoute
   '/api/public/cron/workflow-timeouts': typeof ApiPublicCronWorkflowTimeoutsRoute
   '/api/public/messenger/webhook': typeof ApiPublicMessengerWebhookRoute
   '/api/public/meta/data-deletion': typeof ApiPublicMetaDataDeletionRoute
@@ -407,7 +380,6 @@ export interface FileRoutesById {
   '/_authenticated/app/catalog/': typeof AuthenticatedAppCatalogIndexRoute
   '/_authenticated/app/conversations/': typeof AuthenticatedAppConversationsIndexRoute
   '/_authenticated/app/customers/': typeof AuthenticatedAppCustomersIndexRoute
-  '/_authenticated/app/flows/': typeof AuthenticatedAppFlowsIndexRoute
   '/api/public/meta/oauth/callback': typeof ApiPublicMetaOauthCallbackRoute
 }
 export interface FileRouteTypes {
@@ -425,12 +397,11 @@ export interface FileRouteTypes {
     | '/admin/payments'
     | '/admin/pricing'
     | '/admin/support-codes'
+    | '/app/card-prompts'
     | '/app/guidance'
     | '/app/health'
-    | '/app/learning'
-    | '/app/offers'
+    | '/app/merge-info'
     | '/app/operations'
-    | '/app/policies'
     | '/app/settings'
     | '/app/system-chat'
     | '/app/unanswered'
@@ -440,7 +411,6 @@ export interface FileRouteTypes {
     | '/app/catalog/$id'
     | '/app/conversations/$id'
     | '/app/customers/$id'
-    | '/app/flows/$id'
     | '/api/public/cron/workflow-timeouts'
     | '/api/public/messenger/webhook'
     | '/api/public/meta/data-deletion'
@@ -451,7 +421,6 @@ export interface FileRouteTypes {
     | '/app/catalog/'
     | '/app/conversations/'
     | '/app/customers/'
-    | '/app/flows/'
     | '/api/public/meta/oauth/callback'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -465,12 +434,11 @@ export interface FileRouteTypes {
     | '/admin/payments'
     | '/admin/pricing'
     | '/admin/support-codes'
+    | '/app/card-prompts'
     | '/app/guidance'
     | '/app/health'
-    | '/app/learning'
-    | '/app/offers'
+    | '/app/merge-info'
     | '/app/operations'
-    | '/app/policies'
     | '/app/settings'
     | '/app/system-chat'
     | '/app/unanswered'
@@ -480,7 +448,6 @@ export interface FileRouteTypes {
     | '/app/catalog/$id'
     | '/app/conversations/$id'
     | '/app/customers/$id'
-    | '/app/flows/$id'
     | '/api/public/cron/workflow-timeouts'
     | '/api/public/messenger/webhook'
     | '/api/public/meta/data-deletion'
@@ -491,7 +458,6 @@ export interface FileRouteTypes {
     | '/app/catalog'
     | '/app/conversations'
     | '/app/customers'
-    | '/app/flows'
     | '/api/public/meta/oauth/callback'
   id:
     | '__root__'
@@ -508,12 +474,11 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/payments'
     | '/_authenticated/admin/pricing'
     | '/_authenticated/admin/support-codes'
+    | '/_authenticated/app/card-prompts'
     | '/_authenticated/app/guidance'
     | '/_authenticated/app/health'
-    | '/_authenticated/app/learning'
-    | '/_authenticated/app/offers'
+    | '/_authenticated/app/merge-info'
     | '/_authenticated/app/operations'
-    | '/_authenticated/app/policies'
     | '/_authenticated/app/settings'
     | '/_authenticated/app/system-chat'
     | '/_authenticated/app/unanswered'
@@ -523,7 +488,6 @@ export interface FileRouteTypes {
     | '/_authenticated/app/catalog/$id'
     | '/_authenticated/app/conversations/$id'
     | '/_authenticated/app/customers/$id'
-    | '/_authenticated/app/flows/$id'
     | '/api/public/cron/workflow-timeouts'
     | '/api/public/messenger/webhook'
     | '/api/public/meta/data-deletion'
@@ -534,7 +498,6 @@ export interface FileRouteTypes {
     | '/_authenticated/app/catalog/'
     | '/_authenticated/app/conversations/'
     | '/_authenticated/app/customers/'
-    | '/_authenticated/app/flows/'
     | '/api/public/meta/oauth/callback'
   fileRoutesById: FileRoutesById
 }
@@ -659,6 +622,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppIndexRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
+    '/_authenticated/app/card-prompts': {
+      id: '/_authenticated/app/card-prompts'
+      path: '/card-prompts'
+      fullPath: '/app/card-prompts'
+      preLoaderRoute: typeof AuthenticatedAppCardPromptsRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
     '/_authenticated/app/guidance': {
       id: '/_authenticated/app/guidance'
       path: '/guidance'
@@ -673,18 +643,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppHealthRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
-    '/_authenticated/app/learning': {
-      id: '/_authenticated/app/learning'
-      path: '/learning'
-      fullPath: '/app/learning'
-      preLoaderRoute: typeof AuthenticatedAppLearningRouteImport
-      parentRoute: typeof AuthenticatedAppRoute
-    }
-    '/_authenticated/app/offers': {
-      id: '/_authenticated/app/offers'
-      path: '/offers'
-      fullPath: '/app/offers'
-      preLoaderRoute: typeof AuthenticatedAppOffersRouteImport
+    '/_authenticated/app/merge-info': {
+      id: '/_authenticated/app/merge-info'
+      path: '/merge-info'
+      fullPath: '/app/merge-info'
+      preLoaderRoute: typeof AuthenticatedAppMergeInfoRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
     '/_authenticated/app/operations': {
@@ -692,13 +655,6 @@ declare module '@tanstack/react-router' {
       path: '/operations'
       fullPath: '/app/operations'
       preLoaderRoute: typeof AuthenticatedAppOperationsRouteImport
-      parentRoute: typeof AuthenticatedAppRoute
-    }
-    '/_authenticated/app/policies': {
-      id: '/_authenticated/app/policies'
-      path: '/policies'
-      fullPath: '/app/policies'
-      preLoaderRoute: typeof AuthenticatedAppPoliciesRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
     '/_authenticated/app/settings': {
@@ -769,20 +725,6 @@ declare module '@tanstack/react-router' {
       path: '/customers/$id'
       fullPath: '/app/customers/$id'
       preLoaderRoute: typeof AuthenticatedAppCustomersIdRouteImport
-      parentRoute: typeof AuthenticatedAppRoute
-    }
-    '/_authenticated/app/flows/': {
-      id: '/_authenticated/app/flows/'
-      path: '/flows'
-      fullPath: '/app/flows/'
-      preLoaderRoute: typeof AuthenticatedAppFlowsIndexRouteImport
-      parentRoute: typeof AuthenticatedAppRoute
-    }
-    '/_authenticated/app/flows/$id': {
-      id: '/_authenticated/app/flows/$id'
-      path: '/flows/$id'
-      fullPath: '/app/flows/$id'
-      preLoaderRoute: typeof AuthenticatedAppFlowsIdRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
     '/api/public/cron/workflow-timeouts': {
@@ -872,12 +814,11 @@ const AuthenticatedAdminRouteWithChildren =
   AuthenticatedAdminRoute._addFileChildren(AuthenticatedAdminRouteChildren)
 
 interface AuthenticatedAppRouteChildren {
+  AuthenticatedAppCardPromptsRoute: typeof AuthenticatedAppCardPromptsRoute
   AuthenticatedAppGuidanceRoute: typeof AuthenticatedAppGuidanceRoute
   AuthenticatedAppHealthRoute: typeof AuthenticatedAppHealthRoute
-  AuthenticatedAppLearningRoute: typeof AuthenticatedAppLearningRoute
-  AuthenticatedAppOffersRoute: typeof AuthenticatedAppOffersRoute
+  AuthenticatedAppMergeInfoRoute: typeof AuthenticatedAppMergeInfoRoute
   AuthenticatedAppOperationsRoute: typeof AuthenticatedAppOperationsRoute
-  AuthenticatedAppPoliciesRoute: typeof AuthenticatedAppPoliciesRoute
   AuthenticatedAppSettingsRoute: typeof AuthenticatedAppSettingsRoute
   AuthenticatedAppSystemChatRoute: typeof AuthenticatedAppSystemChatRoute
   AuthenticatedAppUnansweredRoute: typeof AuthenticatedAppUnansweredRoute
@@ -886,20 +827,17 @@ interface AuthenticatedAppRouteChildren {
   AuthenticatedAppCatalogIdRoute: typeof AuthenticatedAppCatalogIdRoute
   AuthenticatedAppConversationsIdRoute: typeof AuthenticatedAppConversationsIdRoute
   AuthenticatedAppCustomersIdRoute: typeof AuthenticatedAppCustomersIdRoute
-  AuthenticatedAppFlowsIdRoute: typeof AuthenticatedAppFlowsIdRoute
   AuthenticatedAppCatalogIndexRoute: typeof AuthenticatedAppCatalogIndexRoute
   AuthenticatedAppConversationsIndexRoute: typeof AuthenticatedAppConversationsIndexRoute
   AuthenticatedAppCustomersIndexRoute: typeof AuthenticatedAppCustomersIndexRoute
-  AuthenticatedAppFlowsIndexRoute: typeof AuthenticatedAppFlowsIndexRoute
 }
 
 const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
+  AuthenticatedAppCardPromptsRoute: AuthenticatedAppCardPromptsRoute,
   AuthenticatedAppGuidanceRoute: AuthenticatedAppGuidanceRoute,
   AuthenticatedAppHealthRoute: AuthenticatedAppHealthRoute,
-  AuthenticatedAppLearningRoute: AuthenticatedAppLearningRoute,
-  AuthenticatedAppOffersRoute: AuthenticatedAppOffersRoute,
+  AuthenticatedAppMergeInfoRoute: AuthenticatedAppMergeInfoRoute,
   AuthenticatedAppOperationsRoute: AuthenticatedAppOperationsRoute,
-  AuthenticatedAppPoliciesRoute: AuthenticatedAppPoliciesRoute,
   AuthenticatedAppSettingsRoute: AuthenticatedAppSettingsRoute,
   AuthenticatedAppSystemChatRoute: AuthenticatedAppSystemChatRoute,
   AuthenticatedAppUnansweredRoute: AuthenticatedAppUnansweredRoute,
@@ -908,12 +846,10 @@ const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
   AuthenticatedAppCatalogIdRoute: AuthenticatedAppCatalogIdRoute,
   AuthenticatedAppConversationsIdRoute: AuthenticatedAppConversationsIdRoute,
   AuthenticatedAppCustomersIdRoute: AuthenticatedAppCustomersIdRoute,
-  AuthenticatedAppFlowsIdRoute: AuthenticatedAppFlowsIdRoute,
   AuthenticatedAppCatalogIndexRoute: AuthenticatedAppCatalogIndexRoute,
   AuthenticatedAppConversationsIndexRoute:
     AuthenticatedAppConversationsIndexRoute,
   AuthenticatedAppCustomersIndexRoute: AuthenticatedAppCustomersIndexRoute,
-  AuthenticatedAppFlowsIndexRoute: AuthenticatedAppFlowsIndexRoute,
 }
 
 const AuthenticatedAppRouteWithChildren =

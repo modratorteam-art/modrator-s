@@ -201,11 +201,10 @@ export async function ingestInbound(db: DB, m: InboundMessage): Promise<{ result
   const dedupeKey = `${m.channel}:${m.externalId}`;
   if (await debounceSuperseded(db, scope, conversationId!, messageId!, dedupeKey, engineText)) { await typing; return { result: "processed", conversationId }; }
   const { processEvent } = await import("./engine.server");
-  const { lovableIntentProvider } = await import("@/core/ai/lovable.server");
   const { withConversationLease } = await import("./lease.server");
   // Processing and sending happen under one conversation lease; sending re-checks the fencing token first.
   await withConversationLease(conversationId!, async (lease) => {
-    const out = await processEvent(db, null, { conversationId: conversationId!, eventType: "customer_message", text: engineText, messageId, dedupeKey }, lovableIntentProvider, { lease });
+    const out = await processEvent(db, null, { conversationId: conversationId!, eventType: "customer_message", text: engineText, messageId, dedupeKey }, undefined, { lease });
     const drafts = (out as { drafts?: string[] }).drafts ?? [];
     for (const d of drafts) await deliverDraft(db, d, { onlyAuto: true, lease });
   });

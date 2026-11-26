@@ -23,7 +23,6 @@ export const ORDER_STATUS: Record<string, string> = {
 export const BOOKING_STATUS: Record<string, string> = {
   pending: "قيد الانتظار", confirmed: "مؤكد", completed: "مكتمل", cancelled: "ملغي", no_show: "لم يحضر",
 };
-export const FLOW_STATUS: Record<string, string> = { draft: "مسودة", active: "نشط", archived: "مؤرشف" };
 export const REVIEW_STATUS: Record<string, string> = {
   pending: "بانتظار المراجعة", approved: "معتمد", rejected: "مرفوض", edited: "معدّل ومعتمد",
 };

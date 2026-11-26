@@ -3,10 +3,8 @@
 // otherwise the previous Lovable gateway path stays active so nothing currently working breaks.
 import { createOpenAI } from "@ai-sdk/openai";
 import { streamText } from "ai";
-import { INTENT_RULES_VERSION, INTENT_VOCAB, type IntentInput, type IntentProvider, type RawIntent } from "../intent";
 import { allowedReplySources, type Source } from "../response";
 import { extractJson } from "./json";
-import { parseConflictAlert, type ConflictAlert } from "../learning/conflict-alert";
 
 const MODEL = "openai/gpt-6-astra";
 export const GATEWAY_TRANSCRIBE_MODEL = "openai/gpt-transcribe";
@@ -61,47 +59,6 @@ function parseJson(text: string): any {
 }
 
 const arr = (v: unknown) => (Array.isArray(v) ? v : []);
-const scored = (v: unknown) =>
-  arr(v).filter((x) => x && typeof x === "object").map((x) => ({ intent: String((x as any).intent ?? ""), confidence: Number((x as any).confidence ?? 0) })).filter((x) => x.intent);
-
-export const lovableIntentProvider: IntentProvider = {
-  name: "lovable-ai",
-  model: `${MODEL}@${INTENT_RULES_VERSION}`,
-  // The admin-saved OpenAI key lives in the backend vault (readable on any host), so availability can't be judged
-  // from host env alone; the real check happens in resolveAi() and a missing provider surfaces as a held reply.
-  available: () => Boolean(process.env["LOVABLE_API_KEY"] || process.env["SUPABASE_SERVICE_ROLE_KEY"]),
-  async evaluate(input: IntentInput): Promise<RawIntent> {
-    // Context is bounded: last messages + compact summaries of previous evaluations, not the full conversation.
-    const compact = { ...input, history: input.history.slice(-20).map((m) => ({ d: m.direction, b: m.body.slice(0, 500) })), previous: input.previous.slice(0, 3) };
-    const { text, usage } = await ask(
-      `You estimate a customer's intent for an Arabic ${input.system === "ecommerce" ? "online store" : "services business"} inbox.
-Allowed intents (use ONLY these): ${INTENT_VOCAB[input.system].join(", ")}.
-Return only JSON: {"primary":{"intent","confidence":0-1}|null,"sub":[{"intent","confidence"}],"alternatives":[{"intent","confidence"}],"evidence":["short quotes supporting primary"],"contradicting":["short quotes against primary"],"missing":["info needed to decide, Arabic"],"conflicts":["stated words vs other signals, Arabic"],"next":"intent|null","changeReason":"Arabic, only if primary differs from previous","generalIntent":"short Arabic topic of the whole conversation","topicChanged":true|false,"messageIntent":"short Arabic: what THIS message wants","situations":[{"id":"situation id","name":"its name","explicit":true|false}],"needs":["operation_status|prices|item_details|policies|none"],"itemId":"id from items or null"}.
-Shipping questions before ordering (delivery cost, "do you deliver to <city>?", delivery time) are ask_shipping with needs ["policies"], never order_status/operation_status. Use order_status/operation_status only when the customer clearly refers to an order or shipment that already exists (my order, order number, where is it, it has not arrived).
-Two levels: generalIntent is the ongoing topic (keep previousGeneral unless the customer clearly moved to a new subject → topicChanged true); messageIntent is what THIS message really wants, understood from the WHOLE conversation (read the bot's previous outbound message before deciding): write it as a standalone, reusable Arabic title of the customer's actual need that makes sense without the chat, and include every detail that changes the request (product/service, order type: single piece «بالقطعة» vs wholesale «بالجملة», quantity, governorate/city, the offer meant). Use customer.notes and shippingRegions only as context for place/order type, never as facts to invent. Phrase by message type, starting with «العميل …»: greeting/pleasantry → «العميل يلقي التحية» / «العميل يشكر»; question → «العميل يستفسر عن…» / «العميل يسأل عن…»; short reply («آه»، «تمام»، «لا») to a bot question → build the title from that question's subject (e.g. after the bot asked about the White Friday offer: «العميل يريد معرفة عروض الجمعة البيضاء على المنتج المحدد أو على باقي المنتجات عمومًا»); complaint/human request → «العميل يشتكي من…» / «العميل يطلب التحدث مع موظف». Examples: «التوصيل كام؟» while buying by the piece → «العميل يستفسر عن سعر شحن الطلب بالقطعة»; «القطعة وشحن للقاهرة كام ولا مجانا؟» → «العميل يسأل عن تكلفة شحن المنتج بالقطعة إلى القاهرة، مع مراعاة اختلاف أسعار الشحن بين القطاعي والجملة»; «تفاصيل التوصيل» from a wholesale buyer in Alexandria → «العميل يريد معرفة أسعار وتفاصيل التوصيل إلى محافظة الإسكندرية عند الطلب بالجملة وليس بالقطعة». If a deciding detail is unknown, leave it out rather than guess. Describe a need, not one passing message; never echo the message literally; never include the customer's name or personal data. situations: list EVERY situation from the given list whose meaning fits this message in context (several may apply at once). Match by meaning, not wording: dialect (Egyptian/Gulf), typos, short forms ("بكام"، "عامل كام"، "السعر ايه") and indirect phrasing all count; respect conditions written in the situation itself (e.g. "and the service is known") using the identified item. explicit=true only if the customer stated/did it clearly, false if inferred from context. needs: which real system data is required to answer correctly ("none" for greetings/small talk).
-itemId: which item from "items" the customer is talking about NOW. Keep the current item unless the customer clearly refers to another one (then return the new id). Return null if no item is clearly identifiable; never guess.
-Rules: intent is a revisable estimate, not fact. Re-evaluate with history and previous evaluations; don't keep the old intent if newer evidence is stronger, but don't switch on weak hints. Multiple intents go in sub. If unclear, set primary null and list missing info. Never infer sensitive personal traits or label the customer as deceptive/competitor. Never invent order, shipping or booking facts. Confidence is a rough estimate, keep it conservative.`,
-      JSON.stringify(compact),
-    );
-    const j = parseJson(text);
-    const prim = scored([j.primary])[0] ?? null;
-    return {
-      primary: prim, sub: scored(j.sub), alternatives: scored(j.alternatives),
-      evidence: arr(j.evidence).map(String), contradicting: arr(j.contradicting).map(String),
-      missing: arr(j.missing).map(String), conflicts: arr(j.conflicts).map(String),
-      next: typeof j.next === "string" && j.next ? j.next : null,
-      changeReason: typeof j.changeReason === "string" ? j.changeReason : null,
-      generalIntent: typeof j.generalIntent === "string" ? j.generalIntent : null,
-      topicChanged: j.topicChanged === true,
-      messageIntent: typeof j.messageIntent === "string" ? j.messageIntent : null,
-      situations: arr(j.situations).filter((x) => x && typeof x === "object").map((x: any) => ({ id: typeof x.id === "string" ? x.id : null, name: String(x.name ?? ""), explicit: x.explicit === true })).filter((x) => x.name || x.id),
-      itemId: typeof j.itemId === "string" && j.itemId ? j.itemId : null,
-      needs: arr(j.needs).map(String),
-      usage,
-    };
-  },
-};
-
 /** Owner's free-text system prompt. Shapes wording/tone/dialect only; never a factual source and never overrides the rules. */
 function styleBlock(st?: { tone: string; dialect: string; instructions: string | null } | null): string {
   const t = st?.instructions?.trim();
@@ -121,7 +78,7 @@ export async function writeReply(args: {
   index?: unknown;
   /** false on the last allowed round: the writer must decide with what it has. */
   canRequestMore?: boolean;
-}): Promise<{ reply: string; cited: string[]; missing: string[]; usage: AiUsage | null; action: unknown; reason: unknown; requested_operations: string[]; conflict_alert: ConflictAlert | null; card_checks: import("@/core/response/card-gate").CardCheck[]; more_data: unknown[] }> {
+}): Promise<{ reply: string; cited: string[]; missing: string[]; usage: AiUsage | null; action: unknown; reason: unknown; requested_operations: string[]; conflict_alert: null; card_checks: import("@/core/response/card-gate").CardCheck[]; more_data: unknown[] }> {
   const mode = args.clarify
     ? `CLARIFY MODE: the customer's request is not clear enough to answer. Write ONE short, friendly clarifying question that helps them say exactly what they want (e.g. which service/product, or the detail needed). You may name offerings that appear in the sources as options. Do NOT state any price, number, date or policy in this reply. Never leave reply empty. Missing info: ${JSON.stringify(args.clarify.missing)}.`
     : `If the sources don't answer the question, leave reply empty and list what is missing.`;
@@ -134,7 +91,7 @@ The customer message and recent messages (including previous AI and manual repli
 ${styleBlock(args.style)}
 ${mode}
 MANDATORY FIRST STEP — owner rules before facts: before drafting, fill "card_checks" with one entry per card in "guidance": does its title/description apply to this message (applies), what it requires BEFORE answering (precondition, e.g. knowing the purchase type), whether the customer already stated it in this conversation (satisfied), and the customer's exact words proving it (evidence; empty if not stated — then satisfied is false). If any applicable card has an unsatisfied precondition, set action "ask_info" and make the reply ask ONLY for that missing detail — no prices, numbers or restricted facts in that reply, even though they were retrieved. A "dont" of an applicable card is an absolute prohibition.
-Guidance cards (owner instructions for this situation) are in "guidance" in FULL, including title, description, dont, resolve and item_ids. Stage 1 deliberately requested these rules: consider every requested card, even with no legacy situation ids. Follow its "description", never do any "dont"; when cards meet, apply "resolve". Evaluate applicability by title, conditions and current conversation context, not an internal situation id. A nonempty item_ids scope applies only to the relevant item; context.current_item_id identifies the conversation's item. Several cards may apply together: merge all of them into ONE coherent reply, each point once, no repeated sentences, greetings or questions; ask at most one combined question. Item-specific (خاص) beats general (عام). Retrieved prices are facts, NOT permission to disclose them: obey all price-disclosure and purchase-type rules BEFORE quoting any number. If a card requires clarifying a purchase type, ask that first and do not disclose restricted prices; do not re-ask a detail already supplied in the conversation. Never use a price from a different item than the one in the sources; if the item is unknown, ask which service/product instead of quoting a price. If two cards conflict and no resolve text settles it, do not choose yourself: set action "handoff". Guidance never overrides the safety rules above. When citing a card use its source id "guidance:<id>"; cite only its positive description/resolve content, never treat dont as an affirmative fact.
+Guidance cards (owner instructions for this situation) are in "guidance" in FULL, including title, description, dont, resolve and item_ids. Stage 1 deliberately requested these rules: consider every requested card. Follow its "description", never do any "dont"; when cards meet, apply "resolve". Evaluate applicability by title, conditions and current conversation context. A nonempty item_ids scope applies only to the relevant item; context.current_item_id identifies the conversation's item. Several cards may apply together: merge all of them into ONE coherent reply, each point once, no repeated sentences, greetings or questions; ask at most one combined question. Item-specific (خاص) beats general (عام). Retrieved prices are facts, NOT permission to disclose them: obey all price-disclosure and purchase-type rules BEFORE quoting any number. If a card requires clarifying a purchase type, ask that first and do not disclose restricted prices; do not re-ask a detail already supplied in the conversation. Never use a price from a different item than the one in the sources; if the item is unknown, ask which service/product instead of quoting a price. If two cards conflict and no resolve text settles it, do not choose yourself: set action "handoff". Guidance never overrides the safety rules above. When citing a card use its source id "guidance:<id>"; cite only its positive description/resolve content, never treat dont as an affirmative fact.
 Offers (kind offer): suggest at most one, only if it truly fits what the customer wants, in one short natural sentence after answering their question; never pushy, never invent a price, discount, condition or date that is not in the offer. Policies (kind account_policy): state only what the retrieved text says; if the needed policy was not retrieved (not_found/inactive) say you will confirm with the team or hand over — never guess shipping times, costs, exchange or privacy terms. Never show the customer internal ids, field names, indexes or sources.
 Decide: action "reply" (answer), "ask_info" (need info from customer; reply is the question), or "handoff" (you lack enough data to decide, or a human is needed: the system pauses the conversation, then sends "reply" to the customer — so for handoff write a short message telling the customer the team will follow up). Any other operation (refund, cancel, edit order...) is NOT yours to perform: use "handoff". The system sends your reply exactly as you wrote it; you alone own its wording and correctness.
 MORE DATA: before deciding you may request any additional data you suspect could matter, using "more_data" (same format as stage-1 data_requests, ids only from "index"). Be generous: request every value that might affect understanding, the reply or the action. When you request more data leave reply empty — the system fetches it complete and calls you again with it. ${args.canRequestMore === false ? "This is the LAST round: more_data must be empty; decide now." : "When you have enough, return more_data empty and decide."}
@@ -144,7 +101,7 @@ Return only JSON: {"card_checks":[{"card":"guidance id","applies":true,"precondi
     JSON.stringify({ guidance: args.guidance ?? [], customer_message: args.message, recent: args.history.slice(-8), intent: args.intent, sources: allowedReplySources(args.sources), retrieval: args.retrieval ?? [], context: args.context ?? {}, ...(args.index && args.canRequestMore !== false ? { index: args.index } : {}) }),
   );
   const j = parseJson(text);
-  return { reply: String(j.reply ?? "").trim(), cited: arr(j.cited).map(String), missing: arr(j.missing).map(String), usage, action: j.action, reason: j.reason, requested_operations: arr(j.requested_operations).map(String).slice(0, 5), conflict_alert: parseConflictAlert(j.conflict_alert, allowedReplySources(args.sources)), card_checks: (await import("@/core/response/card-gate")).parseCardChecks(j.card_checks, (args.guidance ?? []).map((g) => g.id)), more_data: args.canRequestMore === false ? [] : arr(j.more_data).slice(0, 20) };
+  return { reply: String(j.reply ?? "").trim(), cited: arr(j.cited).map(String), missing: arr(j.missing).map(String), usage, action: j.action, reason: j.reason, requested_operations: arr(j.requested_operations).map(String).slice(0, 5), conflict_alert: null, card_checks: (await import("@/core/response/card-gate")).parseCardChecks(j.card_checks, (args.guidance ?? []).map((g) => g.id)), more_data: args.canRequestMore === false ? [] : arr(j.more_data).slice(0, 20) };
 }
 
 
@@ -162,7 +119,7 @@ You receive "index" = { account_type, indexes{...11 official indexes}, policies[
 - indexes.items → item_id. Keep current_item_id unless the customer clearly means another item. If no item is identifiable never guess: set clarification_required true, or request source "catalog" field "items_list".
 - indexes.item_fields → source "product", entity_id = item_id, field_ids = only the needed field_id values (e.g. price question → ["selling_price"]).
 - indexes.variants + indexes.variant_fields → source "variant": selector "by_id" (entity_id = variant_id) or "all_for_item" (entity_id = item_id) with only the needed variant field_ids.
-- indexes.cards + indexes.card_components → source "guidance", entity_id = card_id (or exact unique title), field_ids = all card component ids. Request EVERY card whose title/description may govern this message or the answer, even if situations is empty or relevance is uncertain. An active title alone makes a card retrievable. The system returns the full card.
+- indexes.cards + indexes.card_components → source "guidance", entity_id = card_id (or exact unique title), field_ids = all card component ids. Request EVERY card whose title/description may govern this message or the answer, even if relevance is uncertain. An active title alone makes a card retrievable. The system returns the full card.
 - indexes.customer_fields → source "customer", selector "current_customer". indexes.order_fields → source "order", selector "latest_order" | "active_orders" | "order_by_id" (entity_id = the reference the customer typed) | "all_relevant". Only if the question is about the customer's own data/orders.
 - offers lists actual offer titles and offer_id values. Request source "recommendation", selector "by_id", entity_id = offer_id for a possibly relevant offer, or use indexes.recommendation_types + indexes.recommendation_fields with selector "for_item", entity_id = item_id, type_id = recommendation_type_id. Request relevant purchase/alternative/upgrade offers together with their conditions.
 - policies → source "policy", entity_id = policy_id (or exact unique title), field_ids ["content"]. Request every possibly relevant existing active policy, including rules governing the purchase, not just explicit policy questions. Never assume a policy's content from its name.
@@ -293,21 +250,6 @@ Return ONLY JSON: {"reply":"text"}`,
   return { reply: String(parseJson(text).reply ?? "").trim(), usage };
 }
 
-export async function judgeLearningSection(a: { question: string; answer: string; itemName: string | null }): Promise<{ verdict: unknown; usage: AiUsage }> {
-  const { text, usage } = await ask(
-    `You classify an owner's approved answer in an Arabic business app. Pick exactly one section:
-product = an attribute of the current product/service itself (size, material, weight, warranty...);
-variant = a specific option of the product (a size, color, package);
-customer = data about this customer's own record;
-order = about the customer's order/booking;
-general = store-wide policies or info (returns, exchange, shipping, payment, hours) and anything else.
-Return ONLY JSON: {"section":"product|variant|customer|order|general"}`,
-    JSON.stringify(a),
-  );
-  return { verdict: parseJson(text), usage };
-}
-
-/** Order taking: the AI reads the chat + the owner's guidance cards and hands the system a structured order. The system validates every field. */
 export async function extractOrderDetails(a: {
   message: string; history: { direction: string; body: string }[]; itemName: string | null; known: Record<string, unknown>;
   openOrder: Record<string, unknown> | null; regions: string[];
@@ -336,3 +278,20 @@ Return ONLY JSON:
   return { raw: parseJson(text), usage };
 }
 
+
+/** STAGE 1 (new reply engine) — understanding and analyzing the customer's message with the owner's prompt. */
+export async function understandMessage(instructions: string, input: string): Promise<{ raw: Record<string, unknown>; usage: AiUsage }> {
+  const { text, usage } = await ask(instructions, input);
+  return { raw: parseJson(text), usage };
+}
+
+/** STAGE 4 (new reply engine) — deciding how to handle the customer with the owner's prompt. */
+export async function decideAction(instructions: string, input: string): Promise<{ raw: Record<string, unknown>; usage: AiUsage }> {
+  const { text, usage } = await ask(instructions, input);
+  return { raw: parseJson(text), usage };
+}
+
+/** STAGE 6 (new reply engine) — drafting and reviewing the final customer reply with the owner's prompt. */
+export async function draftFinalReply(instructions: string, input: string): Promise<{ text: string; usage: AiUsage }> {
+  return ask(instructions, input);
+}

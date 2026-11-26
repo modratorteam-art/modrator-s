@@ -1,0 +1,1 @@
+ALTER TABLE public.system_inquiry_threads ADD COLUMN IF NOT EXISTS focus_conversation_id uuid;

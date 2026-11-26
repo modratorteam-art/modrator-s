@@ -141,14 +141,6 @@ function CustomerPage() {
             </div>
           ))}
       </Card>
-
-      <Card className="space-y-2 p-4 shadow-sm">
-        <h2 className="font-semibold">سجل النوايا</h2>
-        {(data.intents ?? []).length === 0 ? <p className="text-sm text-muted-foreground">لا توجد نوايا مسجلة لهذا العميل.</p> :
-          (data.intents ?? []).map((x) => (
-            <p key={x.id} className="text-sm"><span className="text-muted-foreground">{fmtDate(x.created_at)}</span> — {x.estimated_intent}</p>
-          ))}
-      </Card>
     </div>
   );
 }

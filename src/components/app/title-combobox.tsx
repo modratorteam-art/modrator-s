@@ -1,4 +1,4 @@
-// Searchable title picker with "add new" — shared by guidance cards and manual learning cards.
+// Searchable title picker with "add new" for guidance cards.
 // The typing box lives inline in the form (no floating popover): on phones a popover flipped
 // above the field and hid its own search box behind the keyboard/top bar.
 import { useState } from "react";

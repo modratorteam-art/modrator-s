@@ -31,9 +31,12 @@ export const askSystemInquiry = createServerFn({ method: "POST" })
     }
 
     let threadId = data.threadId;
+    let threadFocus: string | null = null;
+    let focusId: string | null = null;
     if (threadId) {
-      const t = (await db.from("system_inquiry_threads").select("id").eq("id", threadId).eq("workspace_id", data.workspaceId).eq("system", data.system).maybeSingle()).data;
+      const t = (await db.from("system_inquiry_threads").select("id, focus_conversation_id").eq("id", threadId).eq("workspace_id", data.workspaceId).eq("system", data.system).maybeSingle()).data;
       if (!t) throw new Error("المحادثة غير موجودة");
+      threadFocus = t.focus_conversation_id;
     } else {
       const t = await db.from("system_inquiry_threads").insert({ workspace_id: data.workspaceId, system: data.system, title: threadTitle(text, !!data.imagePath), created_by: context.userId }).select("id").single();
       if (t.error) throw new Error(t.error.message);
@@ -44,17 +47,19 @@ export const askSystemInquiry = createServerFn({ method: "POST" })
     const own = await db.from("system_inquiry_messages").insert({ thread_id: threadId, workspace_id: data.workspaceId, system: data.system, role: "owner", text, image_url: data.imagePath }).select("id").single();
     if (own.error) throw new Error(own.error.message);
 
-    const { buildInquiryContext, answerInquiry } = await import("./system-inquiry.server");
+    const { buildInquiryContext, answerInquiry, readScreenshot } = await import("./system-inquiry.server");
     const { billedAiCall, InsufficientBalanceError } = await import("./billing.server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     let reply: { text: string; diagnosis: unknown };
     try {
-      const snapshot = await buildInquiryContext(db, data.workspaceId, data.system, text);
+      const shot = imageUrl ? await readScreenshot(imageUrl) : null;
+      const snapshot = await buildInquiryContext(db, data.workspaceId, data.system, text, { hints: shot?.hints ?? null, threadFocus });
+      focusId = ((snapshot.focused as Record<string, { rows?: unknown }>)["focus_conversation_id"]?.rows as string | null) ?? null;
       const est = Math.ceil(JSON.stringify(snapshot).length / 3) + 4000;
       const r = await billedAiCall({ workspace_id: data.workspaceId, system: data.system },
         { operation: "ai_system_inquiry", key: `inquiry:${own.data.id}`, reference: threadId, estInputTokens: Math.min(est, 60_000), estOutputTokens: 3000 },
         () => answerInquiry({ sys: data.system, history: prev.map((m) => ({ role: m.role as "owner" | "assistant", text: m.text })), question: text, imageUrl, context: snapshot }),
-        (x) => x.usage);
+        (x) => ({ ...x.usage, inputTokens: (x.usage.inputTokens ?? 0) + (shot?.usage.inputTokens ?? 0) || null, outputTokens: (x.usage.outputTokens ?? 0) + (shot?.usage.outputTokens ?? 0) || null }));
       reply = { text: r.markdown, diagnosis: r.diagnosis };
     } catch (e) {
       const msg = e instanceof InsufficientBalanceError ? "رصيد الذكاء الاصطناعي غير كافٍ للرد على استفسارك. اشحن المحفظة من صفحة «المحفظة» ثم أعد السؤال." : `تعذر الرد الآن: ${e instanceof Error ? e.message : String(e)}`;
@@ -63,6 +68,6 @@ export const askSystemInquiry = createServerFn({ method: "POST" })
     // Assistant answers are written server-side only (owners cannot forge them from the browser).
     const ins = await supabaseAdmin.from("system_inquiry_messages").insert({ thread_id: threadId, workspace_id: data.workspaceId, system: data.system, role: "assistant", text: reply.text, diagnosis: reply.diagnosis as never }).select("id").single();
     if (ins.error) throw new Error(ins.error.message);
-    await db.from("system_inquiry_threads").update({ updated_at: new Date().toISOString() }).eq("id", threadId);
+    await db.from("system_inquiry_threads").update({ updated_at: new Date().toISOString(), ...(focusId ? { focus_conversation_id: focusId } : {}) }).eq("id", threadId);
     return { threadId };
   });

@@ -1,17 +1,16 @@
 // Guidance Cards engine (pure). Owners describe "when X → do / don't" in plain words;
-// this module dedupes situations, detects card conflicts, selects cards for a message,
+// this module normalizes card titles, detects card conflicts, selects cards for a message,
 // plans which data to fetch, and validates the AI's structured decision. No I/O here.
 import { parseAttachments } from "@/core/media";
 
 export interface Situation { id: string; name: string }
 /**
  * A card = title (the situation that calls for action) · description (what the reply does) · applies to ·
- * don't · status · resolve conflict. `situation_ids` links the title to its saved situation for detection.
+ * don't · status · resolve conflict.
  */
 export interface GuidanceCard {
   id: string;
   title: string;
-  situation_ids: string[];
   item_ids: string[]; // empty = general (عام)
   description: string;
   dont_text: string;
@@ -72,7 +71,7 @@ const isGeneral = (c: GuidanceCard) => c.item_ids.length === 0;
 export function scopesOverlap(a: GuidanceCard, b: GuidanceCard) {
   return isGeneral(a) || isGeneral(b) || a.item_ids.some((i) => b.item_ids.includes(i));
 }
-const shareSituation = (a: GuidanceCard, b: GuidanceCard) => a.situation_ids.some((s) => b.situation_ids.includes(s)) || (!!a.title.trim() && normalizeSituation(a.title) === normalizeSituation(b.title));
+const shareSituation = (a: GuidanceCard, b: GuidanceCard) => !!a.title.trim() && normalizeSituation(a.title) === normalizeSituation(b.title);
 /** "Do X" in one card vs "don't X" in the other (meaning-level match on normalized phrases). */
 export function contradicts(a: GuidanceCard, b: GuidanceCard): string | null {
   const hit = (doT: string, dontT: string) => {
@@ -109,16 +108,6 @@ export function detectConflicts(card: GuidanceCard, others: GuidanceCard[]): Car
 }
 export const canSave = (conflicts: CardConflict[]) => !conflicts.some((c) => c.level === "confirmed");
 
-// ---------- Situation resolution ----------
-/** Links the AI's detected situations to saved ones: by id first, then by meaning-tolerant wording match. Deduped. */
-export function resolveSituations(raw: { id?: string | null; name: string; explicit: boolean }[], saved: Situation[]): DetectedSituation[] {
-  const out = new Map<string, boolean>();
-  for (const r of raw) {
-    const s = (r.id && saved.find((x) => x.id === r.id)) || matchSituation(r.name, saved);
-    if (s) out.set(s.id, (out.get(s.id) ?? false) || r.explicit);
-  }
-  return [...out].map(([id, explicit]) => ({ id, explicit }));
-}
 
 // ---------- Current item (service/product) tracking ----------
 /**
@@ -141,7 +130,6 @@ export function priceNeedsItem(needs: DataNeed[], itemId: string | null, activeI
 }
 
 // ---------- Selection ----------
-export interface DetectedSituation { id: string; explicit: boolean } // explicit = customer stated/did it
 /** Priority of a card for this message: specific > general. */
 const priority = (c: GuidanceCard) => (isGeneral(c) ? 0 : 1);
 const sameInstruction = (a: GuidanceCard, b: GuidanceCard) =>
@@ -149,20 +137,17 @@ const sameInstruction = (a: GuidanceCard, b: GuidanceCard) =>
   JSON.stringify(parseAttachments(a.do_media).map((x) => x.path).sort()) === JSON.stringify(parseAttachments(b.do_media).map((x) => x.path).sort()) &&
   JSON.stringify(parseAttachments(a.dont_media).map((x) => x.path).sort()) === JSON.stringify(parseAttachments(b.dont_media).map((x) => x.path).sort());
 /**
- * Every card whose situation was detected, whose title fits a topic, that was requested, or that has no legacy
- * situation link (title-only) applies (several cards combine into one reply):
+ * Every active card in scope applies (several cards combine into one reply):
  * - scope: general cards always; item cards only for the conversation's current item.
  * - identical instructions are kept once (no repetition).
  * - a general card never blocks a specific one: on contradiction the higher-priority card wins
  *   (specific > general). Equal priority without resolve text → unresolved (escalate).
  * Result is ordered by priority (most specific first).
  */
-export function selectCards(cards: GuidanceCard[], detected: DetectedSituation[], itemId: string | null, topics: string[] = [], requested: string[] = []) {
-  // A title alone makes a card valid: empty situation_ids never drop it. Requested cards always apply.
-  const fits = (c: GuidanceCard) => requested.includes(c.id) || c.situation_ids.length === 0 ||
-    c.situation_ids.some((s) => detected.some((d) => d.id === s)) || topics.some((name) => matchSituation(name, [{ id: c.id, name: c.title }]) != null);
+export function selectCards(cards: GuidanceCard[], itemId: string | null) {
+  // A title alone makes a card valid: every active in-scope card applies.
   const matched = cards.filter((c) => (c.status == null || c.status === "active") &&
-    (isGeneral(c) || (itemId != null && c.item_ids.includes(itemId))) && fits(c))
+    (isGeneral(c) || (itemId != null && c.item_ids.includes(itemId))))
     .sort((a, b) => priority(b) - priority(a));
   const dropped = new Set<string>();
   const duplicates: string[] = [];
@@ -235,7 +220,7 @@ export function validateDecision(raw: { action?: unknown; reason?: unknown }, ct
   return { action: a, reason: a === "handoff" && !reason ? "إجراء غير مسجل أو غير مصرح به" : reason };
 }
 
-/** Requested cards reach Stage 2 intact; the writer, not legacy situation filtering, evaluates their applicability. */
+/** Requested cards reach Stage 2 intact; the writer evaluates their applicability. */
 export function guidanceForPrompt(cards: GuidanceCard[]) {
   return cards.map((c) => {
     const description = [c.description, parseAttachments(c.do_media).length ? "مرفقات الوصف المعتمدة سترسل مع الإجابة (صور/صوت)، لا تدّعِ معرفة محتواها من اسم الملف." : ""].filter(Boolean).join("\n");

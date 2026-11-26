@@ -26,11 +26,10 @@ export const createTestConversation = createServerFn({ method: "POST" })
 
 async function runEngine(ctx: { supabase: any; userId: string }, conversationId: string, messageId: string, text: string) {
   const { processEvent } = await import("./engine.server");
-  const { lovableIntentProvider } = await import("@/core/ai/lovable.server");
   const { deliverDraft } = await import("./channels.server");
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   try {
-    const out = await processEvent(ctx.supabase, ctx.userId, { conversationId, eventType: "customer_message", text, messageId, dedupeKey: `test:${messageId}` }, lovableIntentProvider);
+    const out = await processEvent(ctx.supabase, ctx.userId, { conversationId, eventType: "customer_message", text, messageId, dedupeKey: `test:${messageId}` }, undefined);
     const drafts = (out as { drafts?: string[] }).drafts ?? [];
     for (const d of drafts) await deliverDraft(supabaseAdmin, d, { onlyAuto: true, actorId: ctx.userId });
     return { ok: true as const };

@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { useScope } from "@/lib/scope";
 import { dataFieldsQuery, recordValuesQuery, useDeleteDataField, useSaveDataField, useSaveFieldValue, useSaveRecordValues, useSetDataFieldActive, type DataField, type FieldValue } from "@/lib/fields";
 import { FIELD_SCOPE_LABELS, FIELD_TYPES, FIELD_TYPE_LABELS, generateFieldKey, type FieldType } from "@/core/registry/fields";
-import type { FieldScope } from "@/core/registry";
+type FieldScope = "item" | "variant" | "customer" | "order" | "guidance" | "offer" | "faq";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";

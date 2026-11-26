@@ -36,19 +36,17 @@ export const customerQuery = (s: Scope, id: string) =>
       const ops = s.system === "ecommerce"
         ? supabase.from("orders").select("id, reference, total, currency, status, created_at").eq("customer_id", id).order("created_at", { ascending: false })
         : supabase.from("bookings").select("id, scheduled_at, status, created_at, catalog_items(name)").eq("customer_id", id).order("created_at", { ascending: false });
-      const [c, ch, conv, op, lc] = await Promise.all([
+      const [c, ch, conv, op] = await Promise.all([
         supabase.from("customers").select("*").eq("id", id).eq("workspace_id", s.workspaceId).eq("system", s.system).maybeSingle(),
         supabase.from("customer_channels").select("*").eq("customer_id", id).order("created_at"),
         supabase.from("conversations").select("id, subject, channel, status, last_message_at").eq("customer_id", id).order("last_message_at", { ascending: false, nullsFirst: false }),
         ops,
-        supabase.from("learning_cases").select("id, estimated_intent, created_at, conversation_id, conversations!inner(customer_id)").eq("conversations.customer_id", id).not("estimated_intent", "is", null),
       ]);
       return {
         customer: must(c),
         channels: must(ch),
         conversations: must(conv),
         operations: must(op as { data: unknown[] | null; error: { message: string } | null }) ?? [],
-        intents: must(lc),
       };
     },
   });

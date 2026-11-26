@@ -1,13 +1,11 @@
-// Orders/bookings (manual edit/delete for owner/admin), flows, system settings, dashboard counts, workspace members.
+// Orders/bookings (manual edit/delete for owner/admin), system settings, dashboard counts, workspace members.
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
-import { isActiveClaim, originalHoldReason } from "@/core/learning/claim";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { scopeKey, type Scope } from "./scope";
 import { manualStatusPatch } from "./manual-edit";
 
 type T = Database["public"]["Tables"];
-export type Flow = T["flows"]["Row"];
 export type SystemSettings = T["system_settings"]["Row"];
 
 function must<D>(r: { data: D; error: { message: string } | null }): D {
@@ -127,24 +125,6 @@ export function useDeleteOperation(s: Scope) {
   });
 }
 
-export const flowsQuery = (s: Scope) =>
-  queryOptions({
-    queryKey: ["flows", ...scopeKey(s)],
-    queryFn: async () =>
-      must(await supabase.from("flows").select("*").eq("workspace_id", s.workspaceId).eq("system", s.system).order("updated_at", { ascending: false })),
-  });
-
-export function useSaveFlow(s: Scope) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, input }: { id?: string; input: Partial<Pick<Flow, "name" | "description" | "status" | "item_id">> }) => {
-      if (id) must(await supabase.from("flows").update(input).eq("id", id));
-      else must(await supabase.from("flows").insert({ name: input.name ?? "", description: input.description ?? null, item_id: input.item_id ?? null, workspace_id: s.workspaceId, system: s.system }));
-    },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["flows", ...scopeKey(s)] }),
-  });
-}
-
 export const settingsQuery = (s: Scope) =>
   queryOptions({
     queryKey: ["settings", ...scopeKey(s)],
@@ -222,7 +202,7 @@ export const unansweredQuery = (s: Scope) =>
       );
       // Questions being approved in the background are no longer waiting for a human.
       const now = new Date();
-      return (rows ?? []).filter((r) => !isActiveClaim(r.hold_reason, now)).map((r) => ({ ...r, hold_reason: originalHoldReason(r.hold_reason) }));
+      return rows ?? [];
     },
   });
 

@@ -4,24 +4,19 @@ import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { scopeKey, type Scope } from "./scope";
-import { createSituation, renameSituation, saveGuidanceCard } from "./guidance.functions";
+import { saveGuidanceCard } from "./guidance.functions";
 import { uploadChatMedia } from "./media";
 import type { Attachment } from "@/core/media";
 
 export type GuidanceCardRow = Database["public"]["Tables"]["guidance_cards"]["Row"];
-export type SituationRow = Database["public"]["Tables"]["guidance_situations"]["Row"];
 
 export const guidanceQuery = (s: Scope) =>
   queryOptions({
     queryKey: ["guidance", ...scopeKey(s)],
     queryFn: async () => {
-      const [c, st] = await Promise.all([
-        supabase.from("guidance_cards").select("*").eq("workspace_id", s.workspaceId).eq("system", s.system).in("status", ["active", "inactive"]).order("created_at", { ascending: true }),
-        supabase.from("guidance_situations").select("*").eq("workspace_id", s.workspaceId).eq("system", s.system).order("name"),
-      ]);
+      const c = await supabase.from("guidance_cards").select("*").eq("workspace_id", s.workspaceId).eq("system", s.system).in("status", ["active", "inactive"]).order("created_at", { ascending: true });
       if (c.error) throw new Error(c.error.message);
-      if (st.error) throw new Error(st.error.message);
-      return { cards: c.data, situations: st.data };
+      return { cards: c.data };
     },
   });
 
@@ -37,12 +32,6 @@ export const guidanceCardQuery = (s: Scope, id: string) =>
       return r.data;
     },
   });
-
-export function useCreateSituation(s: Scope) {
-  const qc = useQueryClient();
-  const fn = useServerFn(createSituation);
-  return useMutation({ mutationFn: (name: string) => fn({ data: { workspaceId: s.workspaceId, system: s.system, name } }), onSuccess: () => qc.invalidateQueries({ queryKey: ["guidance", ...scopeKey(s)] }) });
-}
 
 /** Card form = title (the situation calling for action) · description · applies to · don't · status · resolve conflict. */
 export type CardDraft = { id?: string; title: string; description: string; item_ids: string[]; dont_text: string; status: "active" | "inactive"; resolve_text: string | null; do_media?: Attachment[]; dont_media?: Attachment[] };
@@ -80,12 +69,6 @@ export function useArchiveGuidanceCard(s: Scope) {
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["guidance", ...scopeKey(s)] }),
   });
-}
-
-export function useRenameSituation(s: Scope) {
-  const qc = useQueryClient();
-  const fn = useServerFn(renameSituation);
-  return useMutation({ mutationFn: (v: { id: string; name: string }) => fn({ data: { workspaceId: s.workspaceId, system: s.system, ...v } }), onSuccess: () => qc.invalidateQueries({ queryKey: ["guidance", ...scopeKey(s)] }) });
 }
 
 /** Active cards guide the AI; inactive cards are kept but ignored by the engine. */

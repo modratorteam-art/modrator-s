@@ -147,10 +147,9 @@ async function smartReply(db: DB, conversationId: string, messageId: string, c: 
   if (!c.message.trim()) return null;
   try {
     const { processEvent } = await import("./engine.server");
-    const { lovableIntentProvider } = await import("@/core/ai/lovable.server");
     const { withConversationLease } = await import("./lease.server");
     await withConversationLease(conversationId, (lease) =>
-      processEvent(db, null, { conversationId, eventType: "customer_message", text: c.message, messageId, dedupeKey: `comment:${c.commentId}` }, lovableIntentProvider, { lease }));
+      processEvent(db, null, { conversationId, eventType: "customer_message", text: c.message, messageId, dedupeKey: `comment:${c.commentId}` }, undefined, { lease }));
   } catch (e) {
     console.error("comment smart reply failed", e instanceof Error ? e.message : e);
   }

@@ -1,5 +1,5 @@
 // Pure rules for account-defined data fields (mirrors the validate_data_field trigger).
-import type { FieldScope } from "./index";
+export type FieldScope = "item" | "variant" | "customer" | "order" | "guidance" | "offer" | "faq";
 
 export const FIELD_TYPES = ["text", "long_text", "number", "money", "list", "boolean", "date"] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];

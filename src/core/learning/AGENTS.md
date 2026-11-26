@@ -1,5 +1,0 @@
-# src/core/learning rules
-- Manual learning: choosing an existing active card's title loads it into the form; approval updates that same card in place via `runReuse` (only changed fields, `cardChanges`) and never creates a copy, because duplicate cards caused conflicts.
-- Approving a learning card checks the live chat first (`planDelivery` in `src/core/learning/approval.ts`): manual reply after the question → cancel old draft; newer customer message → cancel and re-run the engine on it; else send. Stale held drafts confused customers.
-- Learning conflicts are decided only by the AI (`judgeConflict` port → `judgeLearningConflict`): it gets the official index, requests related data (fetched complete via `validatePlan`/`retrieve`), and its verdict either records the conflict alert/card (existing resolution flow) or continues the usual approval; AI failure blocks approval. No text matching decides conflicts.
-- Re-running the same question after approval (`reevaluate`) keeps the earlier intent analysis (`reuseIntent` → carry "relearn") and lets the new card fill the gap through normal retrieval + writer; a newer customer message gets a fresh analysis.

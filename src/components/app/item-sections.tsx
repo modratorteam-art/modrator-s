@@ -4,12 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useScope } from "@/lib/scope";
 import {
-  itemAuditQuery, learningCasesQuery, useDeleteKnowledge, useDeleteVariant, useReviewCase, useSaveItem,
-  useSaveKnowledge, useSaveVariant, type CatalogItem, type ItemKnowledge, type ItemVariant, type KnowledgeKind, type LearningCase,
+  itemAuditQuery, useDeleteKnowledge, useDeleteVariant, useSaveItem,
+  useSaveKnowledge, useSaveVariant, type CatalogItem, type ItemKnowledge, type ItemVariant, type KnowledgeKind,
 } from "@/lib/catalog";
-import { REVIEW_STATUS, FLOW_STATUS, fmtDate, fmtMoney } from "@/lib/format";
-import { flowsQuery } from "@/lib/operations";
-import { Link } from "@tanstack/react-router";
+import { REVIEW_STATUS, fmtDate, fmtMoney } from "@/lib/format";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -285,69 +283,5 @@ export function AuditSection({ itemId }: { itemId: string }) {
         </p>
       ))}
     </div>
-  );
-}
-
-export function LearningSection({ itemId }: { itemId: string }) {
-  const s = useScope();
-  const { data, isLoading, error } = useQuery(learningCasesQuery(s, itemId));
-  return (
-    <>
-      <p className="rounded-lg bg-muted p-3 text-xs text-muted-foreground">تُسجَّل الحالات عند الرد اليدوي في محادثة مرتبطة بهذا العنصر. الحالات المعتمدة فقط تُستخدم كمصدر لردود هذا العنصر وحده، ويمكنك رفضها لاحقًا للتراجع.</p>
-      {isLoading ? <LoadingState rows={1} /> : error ? <ErrorState error={error} /> : !data?.length ? (
-        <p className="text-sm text-muted-foreground">لا توجد حالات تعلم لهذا العنصر.</p>
-      ) : data.map((c) => <LearningCaseCard key={c.id} c={c} itemId={itemId} />)}
-    </>
-  );
-}
-
-function LearningCaseCard({ c, itemId }: { c: LearningCase; itemId: string }) {
-  const s = useScope();
-  const review = useReviewCase(s, itemId);
-  const [editing, setEditing] = useState(false);
-  const [reply, setReply] = useState(c.edited_reply ?? c.manual_reply ?? "");
-  const rows: [string, string | null][] = [
-    ["رسالة العميل", c.customer_message], ["السياق", c.context], ["الرد اليدوي", c.manual_reply],
-    ["النية المقدرة", c.estimated_intent], ["المسار", c.flow_label], ["المرحلة", c.stage],
-    ["النتيجة", c.outcome], ["سبب التدخل البشري", c.human_reason],
-  ];
-  const act = (review_status: LearningCase["review_status"], edited_reply?: string) =>
-    review.mutate({ id: c.id, review_status, edited_reply: edited_reply ?? null }, { onSuccess: () => { toast.success("تم حفظ المراجعة"); setEditing(false); }, onError: err });
-  return (
-    <div className="space-y-2 rounded-lg border p-3 text-sm">
-      <Badge variant="outline">{REVIEW_STATUS[c.review_status]}</Badge>
-      {rows.filter(([, v]) => v).map(([k, v]) => <p key={k}><strong>{k}:</strong> {v}</p>)}
-      {c.edited_reply && <p><strong>الرد المعدل:</strong> {c.edited_reply}</p>}
-      {c.reviewed_at && <p className="text-xs text-muted-foreground">آخر مراجعة: {fmtDate(c.reviewed_at)}</p>}
-      {editing ? (
-        <div className="space-y-2">
-          <Textarea value={reply} onChange={(e) => setReply(e.target.value)} />
-          <div className="flex gap-2">
-            <Button size="sm" disabled={!reply.trim() || review.isPending} onClick={() => act("edited", reply.trim())}>حفظ واعتماد</Button>
-            <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>إلغاء</Button>
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-wrap gap-2">
-          <Confirm trigger={<Button size="sm">اعتماد</Button>} title="اعتماد هذه الحالة؟" onConfirm={() => act("approved")} />
-          <Confirm trigger={<Button size="sm" variant="outline">رفض</Button>} title="رفض هذه الحالة؟" onConfirm={() => act("rejected")} />
-          <Button size="sm" variant="outline" onClick={() => setEditing(true)}>تعديل</Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function LinkedFlows({ itemId }: { itemId: string }) {
-  const s = useScope();
-  const { data, isLoading, error } = useQuery(flowsQuery(s));
-  if (isLoading) return <LoadingState rows={1} />;
-  if (error) return <ErrorState error={error} />;
-  const list = (data ?? []).filter((f) => f.item_id === itemId);
-  return list.length === 0 ? <p className="text-sm text-muted-foreground">لا توجد مسارات مرتبطة. يمكنك ربط مسار من صفحة المسارات.</p> : (
-    <div className="space-y-1">{list.map((f) => (
-      <Link key={f.id} to="/app/flows/$id" params={{ id: f.id }} className="flex justify-between text-sm hover:text-link">
-        <span>{f.name}</span><span className="text-muted-foreground">{FLOW_STATUS[f.status]}</span>
-      </Link>))}</div>
   );
 }
