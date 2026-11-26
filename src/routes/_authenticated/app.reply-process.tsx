@@ -1,10 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Bot, ChevronDown, Code2, FileJson, Lightbulb, LogIn, LogOut, Sparkles } from "lucide-react";
+import { Bot, ChevronDown, Code2, FileJson, Lightbulb, LogIn, RefreshCw, LogOut, Sparkles } from "lucide-react";
 import { useScope } from "@/lib/scope";
-import { REPLY_STAGES, replyPromptsQuery, useSaveReplyPrompt, type ReplyStage } from "@/lib/reply-process";
+import { REPLY_STAGES, replyArchitectureQuery, useSaveReplyPrompt, type ReplyStage } from "@/lib/reply-process";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { LoadingState, ErrorState, PageHeader } from "@/components/app/states";
@@ -14,9 +14,9 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/_authenticated/app/reply-process")({
   head: () => ({
     meta: [
-      { title: "عملية الرد على العملاء — Modrator" },
+      { title: "معمارية الرد على العملاء — Modrator" },
       { name: "description", content: "مراحل الرد على العملاء السبع: الفلسفة والمدخلات والمخرجات وتعليمات الذكاء الاصطناعي" },
-      { property: "og:title", content: "عملية الرد على العملاء — Modrator" },
+      { property: "og:title", content: "معمارية الرد على العملاء — Modrator" },
       { property: "og:description", content: "مراحل الرد على العملاء السبع وتعليمات كل مرحلة" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -47,14 +47,23 @@ const List = ({ items }: { items: string[] }) => (
 
 function ReplyProcessPage() {
   const s = useScope();
-  const { data, isLoading, error, refetch } = useQuery(replyPromptsQuery(s));
+  const q = replyArchitectureQuery(s);
+  const qc = useQueryClient();
+  const { data, isLoading, error, refetch, isFetching } = useQuery(q);
+  const refresh = async () => {
+    await qc.invalidateQueries({ queryKey: q.queryKey });
+    const r = await refetch();
+    if (r.error) toast.error(r.error.message); else toast.success("تم تحديث المعمارية من النظام");
+  };
   if (isLoading) return <LoadingState />;
   if (error) return <ErrorState error={error} onRetry={() => refetch()} />;
   return (
     <div dir="rtl" className="space-y-3">
-      <PageHeader title="عملية الرد على العملاء" subtitle="المراحل السبع التي تمر بها كل رسالة حتى يصل الرد للعميل" />
-      {REPLY_STAGES.map((st) => {
-        const row = data?.find((r) => r.stage === st.n);
+      <PageHeader title="معمارية الرد على العملاء" subtitle={`المراحل السبع التي تمر بها كل رسالة حتى يصل الرد للعميل — إصدار ${data?.version ?? ""}`}
+        action={<Button variant="outline" size="sm" onClick={refresh} disabled={isFetching}>
+          <RefreshCw className={cn("size-4", isFetching && "animate-spin")} />تحديث</Button>} />
+      {(data?.stages ?? REPLY_STAGES).map((st) => {
+        const row = data?.prompts.find((r) => r.stage === st.n);
         return <StageCard key={st.n} st={st} saved={row?.prompt ?? ""} updatedAt={row?.updated_at} />;
       })}
     </div>

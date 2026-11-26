@@ -113,7 +113,7 @@ function AppLayout() {
     { to: "/app/guidance", label: "بطاقات التوجيه" },
     { to: "/app/merge-info", label: "صفحة دمج المعلومات" },
     { to: "/app/card-prompts", label: "تعليمات معالجة البطاقة" },
-    { to: "/app/reply-process", label: "عملية الرد على العملاء" },
+    { to: "/app/reply-process", label: "معمارية الرد على العملاء" },
   ];
   const settingsNav = [
     { to: "/app/wallet", label: "المحفظة" },

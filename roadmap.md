@@ -1,4 +1,9 @@
 # Roadmap
+## Current request: Stage 4 conversation/database discrepancy output
+- [ ] Add the named output to the Stage 4 prompt, fixed JSON format, parser and architecture page
+- [ ] Propagate a non-empty discrepancy to the final-reply input so the customer is alerted to correct the information
+- [ ] Test the exact output name, «لا يوجد» empty state, saved-prompt behavior and final-reply propagation; verify the preview build
+
 ## Current request: additive Stage 2 customer and order data
 - [x] Preserve existing records and add recorded customer plus latest open and closed orders, including order lines
 - [x] Pass the additions through the unchanged Stage 3 unified file to Stage 4 without changing prompts, decisions or reply guards

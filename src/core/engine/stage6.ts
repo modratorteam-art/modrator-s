@@ -49,7 +49,13 @@ export function stage6Input(a: {
   stage5: Stage5Result;
   style: ToneStyleCard;
 }): string {
+  const discrepancy = a.stage5.resulting_data["وجه_الخلاف_بين_بيانات_المحادثة_وقاعدة_البيانات"];
+  const discrepancyText = typeof discrepancy === "string" ? discrepancy.trim() : "";
+  const correctionAlert = discrepancyText && discrepancyText !== "لا يوجد" && discrepancyText !== "غير محدد"
+    ? `لابد من تنبيه العميل بأن هناك معلومة تحتاج تصحيح. وجه الخلاف: ${discrepancyText}`
+    : "لا يوجد";
   return JSON.stringify({
+    تنبيه_إلزامي_للعميل: correctionAlert,
     سياق_المحادثة: {
       آخر_رسالة_من_العميل: a.lastMessage,
       آخر_الرسائل: a.recent.slice(-6).map((m) => ({ من: m.direction === "inbound" ? "العميل" : "المتجر", النص: m.body.slice(0, 600) })),

@@ -71,6 +71,7 @@ Upsell (ترقية البيع).
 متطلبات التنفيذ: الإجراء ومدخلاته وشروطه ونتيجته المتوقعة إن وجد.
 أسباب القرار: المبررات عند الحاجة.
 التحذيرات والقيود: أي تعارض أو نقص أو صلاحية غير متاحة تؤثر على التعامل.
+وجه الخلاف بين البيانات المستخرجة من المحادثه والبيانات المستخرجه من قاعدة البيانات: قارن البيانات التي ذكرها العميل في المحادثة بالبيانات المسجلة في الملف الموحد، واذكر الخلاف المحدد إن وجد أو اكتب «لا يوجد». إذا كان هذا المخرج له قيمة، فلابد من تنبيه العميل بأن هناك معلومة تحتاج تصحيح.
 التزم بشكل المخرجات المحدد في تعليمات النظام، ولا تضف قرارات أو معلومات خارج المطلوب.`;
 
 /** The 16 exclusively allowed decisions from the specification and prompt. */
@@ -119,12 +120,13 @@ export interface Stage4Result {
   execution_requirements: ExecutionRequirements;
   reasons: string;
   warnings_and_constraints: string[];
+  data_discrepancy: string;
 }
 
-/** Output format line (technical only: maps the owner's 8 output sections to fixed JSON keys). */
+/** Output format line (technical only: maps the owner's 9 output sections to fixed JSON keys). */
 export function stage4Instructions(custom?: string | null): string {
   const allowed = ALLOWED_DECISIONS.map((d) => `"${d}"`).join(" | ");
-  return `${custom?.trim() || STAGE4_PROMPT}\n\nOUTPUT FORMAT: return only one JSON object with these keys: {"situation_summary":"فهم موقف العميل","decisions":[${allowed}],"decision_details":[{"decision":"من القائمة المسموحة","required":"المطلوب","purpose":"الغرض"}],"decision_order":["ترتيب التنفيذ والعلاقات"],"required_info":["البيانات الناقصة أو التوضيحات المطلوبة"],"execution_requirements":{"requires_action":false,"action":"الإجراء المطلوب أو لا يوجد","inputs":{},"conditions":[],"missing_data":[],"expected_result":"النتيجة المتوقعة أو لا يوجد"},"reasons":"أسباب القرار","warnings_and_constraints":["التحذيرات والقيود"]}`;
+  return `${custom?.trim() || STAGE4_PROMPT}\n\nOUTPUT FORMAT: return only one JSON object with these keys: {"situation_summary":"فهم موقف العميل","decisions":[${allowed}],"decision_details":[{"decision":"من القائمة المسموحة","required":"المطلوب","purpose":"الغرض"}],"decision_order":["ترتيب التنفيذ والعلاقات"],"required_info":["البيانات الناقصة أو التوضيحات المطلوبة"],"execution_requirements":{"requires_action":false,"action":"الإجراء المطلوب أو لا يوجد","inputs":{},"conditions":[],"missing_data":[],"expected_result":"النتيجة المتوقعة أو لا يوجد"},"reasons":"أسباب القرار","warnings_and_constraints":["التحذيرات والقيود"],"data_discrepancy":"وجه الخلاف بين البيانات المستخرجة من المحادثه والبيانات المستخرجه من قاعدة البيانات؛ إن كان له قيمة فلابد من تنبيه العميل بأن هناك معلومة تحتاج تصحيح، وإلا اكتب لا يوجد"}`;
 }
 
 export function stage4Input(unified: UnifiedFile, prevState?: unknown): string {
@@ -198,5 +200,6 @@ export function parseStage4(raw: Record<string, unknown>): Stage4Result {
     },
     reasons: str(raw["reasons"], "لا يوجد"),
     warnings_and_constraints: strList(raw["warnings_and_constraints"]),
+    data_discrepancy: str(raw["data_discrepancy"], "لا يوجد"),
   };
 }

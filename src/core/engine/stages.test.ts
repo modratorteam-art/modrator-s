@@ -81,6 +81,46 @@ describe("reply engine stages 4–5", () => {
     expect(r.rejected_decisions).toEqual(["قرار مخترع"]);
   });
 
+  it("Stage 4 requires the named conversation/database discrepancy output and customer correction alert", () => {
+    const name = "وجه الخلاف بين البيانات المستخرجة من المحادثه والبيانات المستخرجه من قاعدة البيانات";
+    expect(STAGE4_PROMPT).toContain(name);
+    expect(STAGE4_PROMPT).toContain("إذا كان هذا المخرج له قيمة، فلابد من تنبيه العميل بأن هناك معلومة تحتاج تصحيح");
+    const custom = stage4Instructions("تعليمات المالك المحفوظة");
+    expect(custom.startsWith("تعليمات المالك المحفوظة")).toBe(true);
+    expect(custom).toContain('"data_discrepancy"');
+    expect(custom).toContain("إن كان له قيمة فلابد من تنبيه العميل بأن هناك معلومة تحتاج تصحيح");
+  });
+
+  it("Stage 4 preserves a discrepancy value and uses «لا يوجد» when there is none", () => {
+    const value = "العميل ذكر أن الشحن 50 جنيهًا بينما قاعدة البيانات تسجل 75 جنيهًا";
+    expect(parseStage4({ data_discrepancy: value }).data_discrepancy).toBe(value);
+    expect(parseStage4({}).data_discrepancy).toBe("لا يوجد");
+    expect(parseStage4({ data_discrepancy: "" }).data_discrepancy).toBe("لا يوجد");
+  });
+
+  it("Stage 5 passes the discrepancy to Stage 6 on both action and pass-through paths", () => {
+    const value = "العميل ذكر أن الشحن 50 جنيهًا بينما قاعدة البيانات تسجل 75 جنيهًا";
+    const withDiscrepancy = parseStage4({ decisions: ["الرد بالمعلومات"], data_discrepancy: value });
+    const passed = executePassThrough(withDiscrepancy, unified);
+    const action = buildActionResult({
+      stage4: withDiscrepancy, status: "نجح", executedAction: "لا يوجد", resultText: "تم التحقق",
+      resultingData: {}, confirmed: true, confirmationNote: "تم التحقق", nextStep: "تسليم", ranAction: true,
+    });
+    for (const result of [passed, action]) {
+      expect(result.resulting_data.وجه_الخلاف_بين_بيانات_المحادثة_وقاعدة_البيانات).toBe(value);
+      const input = JSON.parse(stage6Input({ lastMessage: "الشحن بكام؟", recent: [], stage5: result, style: {} }));
+      expect(input.مخرجات_المرحلة_الخامسة.البيانات_الناتجة.وجه_الخلاف_بين_بيانات_المحادثة_وقاعدة_البيانات).toBe(value);
+      expect(input.تنبيه_إلزامي_للعميل).toBe(`لابد من تنبيه العميل بأن هناك معلومة تحتاج تصحيح. وجه الخلاف: ${value}`);
+    }
+  });
+
+  it("Stage 6 does not request a correction when the discrepancy is «لا يوجد»", () => {
+    const withoutDiscrepancy = parseStage4({ decisions: ["الرد بالمعلومات"] });
+    const result = executePassThrough(withoutDiscrepancy, unified);
+    const input = JSON.parse(stage6Input({ lastMessage: "الشحن بكام؟", recent: [], stage5: result, style: {} }));
+    expect(input.تنبيه_إلزامي_للعميل).toBe("لا يوجد");
+  });
+
   it("Stage 5 Path 2 (no action): verify → outputs → confirm → pass", () => {
     const s4 = parseStage4({
       situation_summary: "العميل يسأل عن الشحن",
@@ -166,5 +206,16 @@ describe("reply engine stages 6–7", () => {
     expect(state["إجراء قائم حاليًا للعميل"]).toBe("لا يوجد");
     expect(state["آخر رد تم الرد به على العميل"]).toBe("تم تسجيل طلبك برقم ORD-123 بنجاح.");
     expect(state["حالة المحادثة الحالية"]).toBe("تم تنفيذ الإجراء وتسليم النتيجة");
+  });
+});
+
+import { REPLY_STAGES } from "./architecture";
+describe("reply architecture page", () => {
+  it("lists every backend element without merging", () => {
+    expect(REPLY_STAGES.find((s) => s.n === 1)?.outputs).toHaveLength(16);
+    expect(REPLY_STAGES.find((s) => s.n === 4)?.outputs).toHaveLength(9);
+    expect(REPLY_STAGES.find((s) => s.n === 4)?.outputs).toContain("وجه الخلاف بين البيانات المستخرجة من المحادثه والبيانات المستخرجه من قاعدة البيانات (data_discrepancy)");
+    expect(REPLY_STAGES.find((s) => s.n === 5)?.outputs).toHaveLength(11);
+    expect(REPLY_STAGES.find((s) => s.n === 7)?.outputs).toHaveLength(17);
   });
 });
