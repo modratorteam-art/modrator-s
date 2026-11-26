@@ -24,7 +24,7 @@ import { Route as AuthenticatedAdminPaymentsRouteImport } from './routes/_authen
 import { Route as AuthenticatedAdminPricingRouteImport } from './routes/_authenticated/admin.pricing'
 import { Route as AuthenticatedAdminSupportCodesRouteImport } from './routes/_authenticated/admin.support-codes'
 import { Route as AuthenticatedAppIndexRouteImport } from './routes/_authenticated/app.index'
-import { Route as AuthenticatedAppCardPromptsRouteImport } from './routes/_authenticated/app.card-prompts'
+import { Route as AuthenticatedAppCardProcessRouteImport } from './routes/_authenticated/app.card-process'
 import { Route as AuthenticatedAppGuidanceRouteImport } from './routes/_authenticated/app.guidance'
 import { Route as AuthenticatedAppHealthRouteImport } from './routes/_authenticated/app.health'
 import { Route as AuthenticatedAppMergeInfoRouteImport } from './routes/_authenticated/app.merge-info'
@@ -130,10 +130,10 @@ const AuthenticatedAppIndexRoute = AuthenticatedAppIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AuthenticatedAppRoute,
 } as any)
-const AuthenticatedAppCardPromptsRoute =
-  AuthenticatedAppCardPromptsRouteImport.update({
-    id: '/card-prompts',
-    path: '/card-prompts',
+const AuthenticatedAppCardProcessRoute =
+  AuthenticatedAppCardProcessRouteImport.update({
+    id: '/card-process',
+    path: '/card-process',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
 const AuthenticatedAppGuidanceRoute =
@@ -285,7 +285,7 @@ export interface FileRoutesByFullPath {
   '/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
-  '/app/card-prompts': typeof AuthenticatedAppCardPromptsRoute
+  '/app/card-process': typeof AuthenticatedAppCardProcessRoute
   '/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/app/health': typeof AuthenticatedAppHealthRoute
   '/app/merge-info': typeof AuthenticatedAppMergeInfoRoute
@@ -323,7 +323,7 @@ export interface FileRoutesByTo {
   '/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
-  '/app/card-prompts': typeof AuthenticatedAppCardPromptsRoute
+  '/app/card-process': typeof AuthenticatedAppCardProcessRoute
   '/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/app/health': typeof AuthenticatedAppHealthRoute
   '/app/merge-info': typeof AuthenticatedAppMergeInfoRoute
@@ -365,7 +365,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/_authenticated/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/_authenticated/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
-  '/_authenticated/app/card-prompts': typeof AuthenticatedAppCardPromptsRoute
+  '/_authenticated/app/card-process': typeof AuthenticatedAppCardProcessRoute
   '/_authenticated/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/_authenticated/app/health': typeof AuthenticatedAppHealthRoute
   '/_authenticated/app/merge-info': typeof AuthenticatedAppMergeInfoRoute
@@ -407,7 +407,7 @@ export interface FileRouteTypes {
     | '/admin/payments'
     | '/admin/pricing'
     | '/admin/support-codes'
-    | '/app/card-prompts'
+    | '/app/card-process'
     | '/app/guidance'
     | '/app/health'
     | '/app/merge-info'
@@ -445,7 +445,7 @@ export interface FileRouteTypes {
     | '/admin/payments'
     | '/admin/pricing'
     | '/admin/support-codes'
-    | '/app/card-prompts'
+    | '/app/card-process'
     | '/app/guidance'
     | '/app/health'
     | '/app/merge-info'
@@ -486,7 +486,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/payments'
     | '/_authenticated/admin/pricing'
     | '/_authenticated/admin/support-codes'
-    | '/_authenticated/app/card-prompts'
+    | '/_authenticated/app/card-process'
     | '/_authenticated/app/guidance'
     | '/_authenticated/app/health'
     | '/_authenticated/app/merge-info'
@@ -635,11 +635,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppIndexRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
-    '/_authenticated/app/card-prompts': {
-      id: '/_authenticated/app/card-prompts'
-      path: '/card-prompts'
-      fullPath: '/app/card-prompts'
-      preLoaderRoute: typeof AuthenticatedAppCardPromptsRouteImport
+    '/_authenticated/app/card-process': {
+      id: '/_authenticated/app/card-process'
+      path: '/card-process'
+      fullPath: '/app/card-process'
+      preLoaderRoute: typeof AuthenticatedAppCardProcessRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
     '/_authenticated/app/guidance': {
@@ -834,7 +834,7 @@ const AuthenticatedAdminRouteWithChildren =
   AuthenticatedAdminRoute._addFileChildren(AuthenticatedAdminRouteChildren)
 
 interface AuthenticatedAppRouteChildren {
-  AuthenticatedAppCardPromptsRoute: typeof AuthenticatedAppCardPromptsRoute
+  AuthenticatedAppCardProcessRoute: typeof AuthenticatedAppCardProcessRoute
   AuthenticatedAppGuidanceRoute: typeof AuthenticatedAppGuidanceRoute
   AuthenticatedAppHealthRoute: typeof AuthenticatedAppHealthRoute
   AuthenticatedAppMergeInfoRoute: typeof AuthenticatedAppMergeInfoRoute
@@ -854,7 +854,7 @@ interface AuthenticatedAppRouteChildren {
 }
 
 const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
-  AuthenticatedAppCardPromptsRoute: AuthenticatedAppCardPromptsRoute,
+  AuthenticatedAppCardProcessRoute: AuthenticatedAppCardProcessRoute,
   AuthenticatedAppGuidanceRoute: AuthenticatedAppGuidanceRoute,
   AuthenticatedAppHealthRoute: AuthenticatedAppHealthRoute,
   AuthenticatedAppMergeInfoRoute: AuthenticatedAppMergeInfoRoute,

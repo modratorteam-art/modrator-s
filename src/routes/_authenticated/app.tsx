@@ -112,7 +112,7 @@ function AppLayout() {
     { to: "/app/catalog", label: t.items },
     { to: "/app/guidance", label: "بطاقات التوجيه" },
     { to: "/app/merge-info", label: "صفحة دمج المعلومات" },
-    { to: "/app/card-prompts", label: "تعليمات معالجة البطاقة" },
+    { to: "/app/card-process", label: "معمارية معالجة بطاقات التوجيه" },
     { to: "/app/reply-process", label: "معمارية الرد على العملاء" },
   ];
   const settingsNav = [

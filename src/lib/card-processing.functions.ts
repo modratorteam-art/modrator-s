@@ -19,7 +19,7 @@ export const processGuidanceCard = createServerFn({ method: "POST" })
     if (savedPrompts.error) throw new Error(savedPrompts.error.message);
     const prompts = new Map(savedPrompts.data.map((r) => [r.stage, r.prompt]));
     const missing = [2, 3, 5, 7].filter((st) => !prompts.get(st)?.trim());
-    if (missing.length) throw new Error(`أضف تعليمات المراحل ${missing.join("، ")} في صفحة تعليمات إنشاء البطاقات أولًا`);
+    if (missing.length) throw new Error(`أضف تعليمات المراحل ${missing.join("، ")} في صفحة معمارية معالجة بطاقات التوجيه أولًا`);
     const scope = { workspace_id: data.workspaceId, system: data.system };
     // Stage 1 records the source text and immutable run-version snapshot before any AI call.
     const title = data.title?.trim() || data.text.trim().slice(0, 80);

@@ -1,4 +1,16 @@
 # Roadmap
+## Current request: remove standalone card-processing instructions page
+- [x] Remove the standalone page, sidebar link and its dedicated data module
+- [x] Keep prompt storage and editing exclusively connected to the architecture page; update missing-prompt guidance
+- [ ] Run focused regressions and verify removed route plus architecture availability
+
+## Current request: guidance-card architecture page matching reply architecture
+- [x] Inspect the reference page and actual seven-stage card pipeline
+- [x] Add matching architecture view, authenticated reads and existing prompt save integration without changing processing
+- [x] Verify 25 tests: card processing, architecture reads, scoped prompts and cache refresh
+- [ ] Signed-in visual and save/read-back check — blocked: external user-managed Supabase cannot mint a preview session; desktop/mobile both redirect to /auth without runtime errors
+- [x] Status: IMPLEMENTED / automated tests passed; final live verification remains blocked, not formally CLOSED
+
 ## Current request: Stage 4 conversation/database discrepancy output
 - [ ] Add the named output to the Stage 4 prompt, fixed JSON format, parser and architecture page
 - [ ] Propagate a non-empty discrepancy to the final-reply input so the customer is alerted to correct the information
