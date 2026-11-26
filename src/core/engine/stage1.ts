@@ -109,9 +109,9 @@ export interface Stage1Result {
 }
 
 /** Output format line (technical only: names the fixed JSON keys for the owner's elements). */
-export function stage1Instructions(): string {
+export function stage1Instructions(custom?: string | null): string {
   const keys = STAGE1_ELEMENTS.map(([k, l]) => `"${k}": "${l}"`).join(", ");
-  return `${STAGE1_PROMPT}\n\nOUTPUT FORMAT: return only one JSON object with exactly these keys (string values, «${UNSET}» when undetermined): {${keys}, "requested_info_ids": ["ids from the index"]}`;
+  return `${custom?.trim() || STAGE1_PROMPT}\n\nOUTPUT FORMAT: return only one JSON object with exactly these keys (string values, «${UNSET}» when undetermined): {${keys}, "requested_info_ids": ["ids from the index"]}`;
 }
 
 export interface IndexEntry { name: string; id: string; branch1: string; branch2: string }

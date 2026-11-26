@@ -25,13 +25,16 @@ export interface ReplyStagesOutput {
 
 export async function runReplyStages(db: DB, conv: Conv, a: { text: string; messageId: string | null; key: string }): Promise<ReplyStagesOutput> {
   const scope = { workspace_id: conv.workspace_id, system: conv.system };
-  const [mergeEntries, msgs, last, items, settings] = await Promise.all([
+  const [mergeEntries, msgs, last, items, settings, prompts] = await Promise.all([
     db.from("merge_info_entries").select("section_name, section_id, subsection_name, subsection_id, info_name, info_id, info_value, use_when, do_not_use_when, usage_conditions, use_with_whom, do_not_use_with_whom, priority, status, source_method, updated_at").eq("workspace_id", scope.workspace_id).eq("system", scope.system).eq("status", "active"),
     db.from("messages").select("id, direction, body").eq("conversation_id", conv.id).order("created_at", { ascending: false }).limit(6),
     db.from("engine_events").select("payload").eq("conversation_id", conv.id).not("payload->conversation_state", "is", null).order("created_at", { ascending: false }).limit(1),
     db.from("catalog_items").select("id, name").eq("workspace_id", scope.workspace_id).eq("system", scope.system).eq("status", "active"),
     db.from("system_settings").select("ai_tone, ai_language, ai_instructions, auto_reply_enabled").eq("workspace_id", scope.workspace_id).eq("system", scope.system).maybeSingle(),
+    db.from("reply_engine_prompts").select("stage, prompt").eq("workspace_id", scope.workspace_id).eq("system", scope.system),
   ]);
+  // Owner-saved System Prompt per AI stage (صفحة عملية الرد على العملاء); empty → built-in default.
+  const ownerPrompt = (n: number) => prompts.data?.find((p) => p.stage === n)?.prompt ?? null;
   const entries = mergeEntries.data ?? [];
   const index = buildIndex(entries);
   const recent = (msgs.data ?? []).filter((m) => m.id !== a.messageId).reverse().map((m) => ({ direction: m.direction, body: m.body ?? "" }));
@@ -41,7 +44,7 @@ export async function runReplyStages(db: DB, conv: Conv, a: { text: string; mess
   const { billedAiCall } = await import("./billing.server");
   const { decideAction, draftFinalReply, understandMessage } = await import("@/core/ai/lovable.server");
   const out = await billedAiCall(scope, { operation: "reply_stage1", key: `stage1:${a.key}`, reference: conv.id },
-    () => understandMessage(stage1Instructions(), stage1Input({ lastMessage: a.text, recent, lastState, index })), (r) => r.usage);
+    () => understandMessage(stage1Instructions(ownerPrompt(1)), stage1Input({ lastMessage: a.text, recent, lastState, index })), (r) => r.usage);
   const stage1 = parseStage1(out.raw, index);
 
   // Stage 2 — fetch the intended item(s), requested merge info and the customer's own records.
@@ -94,7 +97,7 @@ export async function runReplyStages(db: DB, conv: Conv, a: { text: string; mess
 
   // Stage 4 — AI decision making assisted by code, billed like every paid AI call.
   const s4Out = await billedAiCall(scope, { operation: "reply_stage4", key: `stage4:${a.key}`, reference: conv.id },
-    () => decideAction(stage4Instructions(), stage4Input(unified, lastState)), (r) => r.usage);
+    () => decideAction(stage4Instructions(ownerPrompt(4)), stage4Input(unified, lastState)), (r) => r.usage);
   const stage4 = parseStage4(s4Out.raw);
 
   // Stage 5 — Code executes or verifies/passes through the Stage 4 decision.
@@ -107,7 +110,7 @@ export async function runReplyStages(db: DB, conv: Conv, a: { text: string; mess
     instructions: settings.data?.ai_instructions ?? null,
   };
   const s6Out = await billedAiCall(scope, { operation: "reply_stage6", key: `stage6:${a.key}`, reference: conv.id },
-    () => draftFinalReply(stage6Instructions(), stage6Input({ lastMessage: a.text, recent, stage5, style })), (r) => r.usage);
+    () => draftFinalReply(stage6Instructions(ownerPrompt(6)), stage6Input({ lastMessage: a.text, recent, stage5, style })), (r) => r.usage);
   const finalReply = parseStage6(s6Out.text);
 
   // Stage 7 — Code builds the updated 17-field conversation state and syncs resolved item on the conversation.

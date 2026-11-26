@@ -3429,6 +3429,44 @@ export type Database = {
           },
         ]
       }
+      reply_engine_prompts: {
+        Row: {
+          created_at: string
+          id: string
+          prompt: string
+          stage: number
+          system: Database["public"]["Enums"]["business_system"]
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          prompt?: string
+          stage: number
+          system: Database["public"]["Enums"]["business_system"]
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          prompt?: string
+          stage?: number
+          system?: Database["public"]["Enums"]["business_system"]
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reply_engine_prompts_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       shipping_rates: {
         Row: {
           created_at: string

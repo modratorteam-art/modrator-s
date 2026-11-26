@@ -29,6 +29,7 @@ import { Route as AuthenticatedAppGuidanceRouteImport } from './routes/_authenti
 import { Route as AuthenticatedAppHealthRouteImport } from './routes/_authenticated/app.health'
 import { Route as AuthenticatedAppMergeInfoRouteImport } from './routes/_authenticated/app.merge-info'
 import { Route as AuthenticatedAppOperationsRouteImport } from './routes/_authenticated/app.operations'
+import { Route as AuthenticatedAppReplyProcessRouteImport } from './routes/_authenticated/app.reply-process'
 import { Route as AuthenticatedAppSettingsRouteImport } from './routes/_authenticated/app.settings'
 import { Route as AuthenticatedAppSystemChatRouteImport } from './routes/_authenticated/app.system-chat'
 import { Route as AuthenticatedAppUnansweredRouteImport } from './routes/_authenticated/app.unanswered'
@@ -158,6 +159,12 @@ const AuthenticatedAppOperationsRoute =
     path: '/operations',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
+const AuthenticatedAppReplyProcessRoute =
+  AuthenticatedAppReplyProcessRouteImport.update({
+    id: '/reply-process',
+    path: '/reply-process',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
 const AuthenticatedAppSettingsRoute =
   AuthenticatedAppSettingsRouteImport.update({
     id: '/settings',
@@ -283,6 +290,7 @@ export interface FileRoutesByFullPath {
   '/app/health': typeof AuthenticatedAppHealthRoute
   '/app/merge-info': typeof AuthenticatedAppMergeInfoRoute
   '/app/operations': typeof AuthenticatedAppOperationsRoute
+  '/app/reply-process': typeof AuthenticatedAppReplyProcessRoute
   '/app/settings': typeof AuthenticatedAppSettingsRoute
   '/app/system-chat': typeof AuthenticatedAppSystemChatRoute
   '/app/unanswered': typeof AuthenticatedAppUnansweredRoute
@@ -320,6 +328,7 @@ export interface FileRoutesByTo {
   '/app/health': typeof AuthenticatedAppHealthRoute
   '/app/merge-info': typeof AuthenticatedAppMergeInfoRoute
   '/app/operations': typeof AuthenticatedAppOperationsRoute
+  '/app/reply-process': typeof AuthenticatedAppReplyProcessRoute
   '/app/settings': typeof AuthenticatedAppSettingsRoute
   '/app/system-chat': typeof AuthenticatedAppSystemChatRoute
   '/app/unanswered': typeof AuthenticatedAppUnansweredRoute
@@ -361,6 +370,7 @@ export interface FileRoutesById {
   '/_authenticated/app/health': typeof AuthenticatedAppHealthRoute
   '/_authenticated/app/merge-info': typeof AuthenticatedAppMergeInfoRoute
   '/_authenticated/app/operations': typeof AuthenticatedAppOperationsRoute
+  '/_authenticated/app/reply-process': typeof AuthenticatedAppReplyProcessRoute
   '/_authenticated/app/settings': typeof AuthenticatedAppSettingsRoute
   '/_authenticated/app/system-chat': typeof AuthenticatedAppSystemChatRoute
   '/_authenticated/app/unanswered': typeof AuthenticatedAppUnansweredRoute
@@ -402,6 +412,7 @@ export interface FileRouteTypes {
     | '/app/health'
     | '/app/merge-info'
     | '/app/operations'
+    | '/app/reply-process'
     | '/app/settings'
     | '/app/system-chat'
     | '/app/unanswered'
@@ -439,6 +450,7 @@ export interface FileRouteTypes {
     | '/app/health'
     | '/app/merge-info'
     | '/app/operations'
+    | '/app/reply-process'
     | '/app/settings'
     | '/app/system-chat'
     | '/app/unanswered'
@@ -479,6 +491,7 @@ export interface FileRouteTypes {
     | '/_authenticated/app/health'
     | '/_authenticated/app/merge-info'
     | '/_authenticated/app/operations'
+    | '/_authenticated/app/reply-process'
     | '/_authenticated/app/settings'
     | '/_authenticated/app/system-chat'
     | '/_authenticated/app/unanswered'
@@ -657,6 +670,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppOperationsRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
+    '/_authenticated/app/reply-process': {
+      id: '/_authenticated/app/reply-process'
+      path: '/reply-process'
+      fullPath: '/app/reply-process'
+      preLoaderRoute: typeof AuthenticatedAppReplyProcessRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
     '/_authenticated/app/settings': {
       id: '/_authenticated/app/settings'
       path: '/settings'
@@ -819,6 +839,7 @@ interface AuthenticatedAppRouteChildren {
   AuthenticatedAppHealthRoute: typeof AuthenticatedAppHealthRoute
   AuthenticatedAppMergeInfoRoute: typeof AuthenticatedAppMergeInfoRoute
   AuthenticatedAppOperationsRoute: typeof AuthenticatedAppOperationsRoute
+  AuthenticatedAppReplyProcessRoute: typeof AuthenticatedAppReplyProcessRoute
   AuthenticatedAppSettingsRoute: typeof AuthenticatedAppSettingsRoute
   AuthenticatedAppSystemChatRoute: typeof AuthenticatedAppSystemChatRoute
   AuthenticatedAppUnansweredRoute: typeof AuthenticatedAppUnansweredRoute
@@ -838,6 +859,7 @@ const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
   AuthenticatedAppHealthRoute: AuthenticatedAppHealthRoute,
   AuthenticatedAppMergeInfoRoute: AuthenticatedAppMergeInfoRoute,
   AuthenticatedAppOperationsRoute: AuthenticatedAppOperationsRoute,
+  AuthenticatedAppReplyProcessRoute: AuthenticatedAppReplyProcessRoute,
   AuthenticatedAppSettingsRoute: AuthenticatedAppSettingsRoute,
   AuthenticatedAppSystemChatRoute: AuthenticatedAppSystemChatRoute,
   AuthenticatedAppUnansweredRoute: AuthenticatedAppUnansweredRoute,

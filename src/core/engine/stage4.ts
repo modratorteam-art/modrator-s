@@ -122,9 +122,9 @@ export interface Stage4Result {
 }
 
 /** Output format line (technical only: maps the owner's 8 output sections to fixed JSON keys). */
-export function stage4Instructions(): string {
+export function stage4Instructions(custom?: string | null): string {
   const allowed = ALLOWED_DECISIONS.map((d) => `"${d}"`).join(" | ");
-  return `${STAGE4_PROMPT}\n\nOUTPUT FORMAT: return only one JSON object with these keys: {"situation_summary":"فهم موقف العميل","decisions":[${allowed}],"decision_details":[{"decision":"من القائمة المسموحة","required":"المطلوب","purpose":"الغرض"}],"decision_order":["ترتيب التنفيذ والعلاقات"],"required_info":["البيانات الناقصة أو التوضيحات المطلوبة"],"execution_requirements":{"requires_action":false,"action":"الإجراء المطلوب أو لا يوجد","inputs":{},"conditions":[],"missing_data":[],"expected_result":"النتيجة المتوقعة أو لا يوجد"},"reasons":"أسباب القرار","warnings_and_constraints":["التحذيرات والقيود"]}`;
+  return `${custom?.trim() || STAGE4_PROMPT}\n\nOUTPUT FORMAT: return only one JSON object with these keys: {"situation_summary":"فهم موقف العميل","decisions":[${allowed}],"decision_details":[{"decision":"من القائمة المسموحة","required":"المطلوب","purpose":"الغرض"}],"decision_order":["ترتيب التنفيذ والعلاقات"],"required_info":["البيانات الناقصة أو التوضيحات المطلوبة"],"execution_requirements":{"requires_action":false,"action":"الإجراء المطلوب أو لا يوجد","inputs":{},"conditions":[],"missing_data":[],"expected_result":"النتيجة المتوقعة أو لا يوجد"},"reasons":"أسباب القرار","warnings_and_constraints":["التحذيرات والقيود"]}`;
 }
 
 export function stage4Input(unified: UnifiedFile, prevState?: unknown): string {

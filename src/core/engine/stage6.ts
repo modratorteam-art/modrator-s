@@ -38,8 +38,8 @@ export interface ToneStyleCard {
   instructions?: string | null;
 }
 
-export function stage6Instructions(): string {
-  return STAGE6_PROMPT;
+export function stage6Instructions(custom?: string | null): string {
+  return custom?.trim() || STAGE6_PROMPT;
 }
 
 /** Build Stage 6 input from Stage 5 outputs, conversation context and tone/style card content. */
