@@ -409,6 +409,124 @@ export type Database = {
           },
         ]
       }
+      api_logs: {
+        Row: {
+          created_at: string
+          direction: string
+          error: string | null
+          id: string
+          method: string
+          ok: boolean
+          request: Json | null
+          response: Json | null
+          status_code: number | null
+          target: string
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          direction: string
+          error?: string | null
+          id?: string
+          method: string
+          ok?: boolean
+          request?: Json | null
+          response?: Json | null
+          status_code?: number | null
+          target: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          direction?: string
+          error?: string | null
+          id?: string
+          method?: string
+          ok?: boolean
+          request?: Json | null
+          response?: Json | null
+          status_code?: number | null
+          target?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "api_logs_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      api_settings: {
+        Row: {
+          created_at: string
+          enabled: boolean
+          external_enabled: boolean
+          external_events: string[]
+          external_name: string | null
+          external_token_ciphertext: string | null
+          external_token_iv: string | null
+          external_token_last4: string | null
+          external_url: string | null
+          key_hash: string | null
+          key_last4: string | null
+          permissions: Json
+          signing_ciphertext: string | null
+          signing_iv: string | null
+          updated_at: string
+          updated_by: string | null
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          enabled?: boolean
+          external_enabled?: boolean
+          external_events?: string[]
+          external_name?: string | null
+          external_token_ciphertext?: string | null
+          external_token_iv?: string | null
+          external_token_last4?: string | null
+          external_url?: string | null
+          key_hash?: string | null
+          key_last4?: string | null
+          permissions?: Json
+          signing_ciphertext?: string | null
+          signing_iv?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          enabled?: boolean
+          external_enabled?: boolean
+          external_events?: string[]
+          external_name?: string | null
+          external_token_ciphertext?: string | null
+          external_token_iv?: string | null
+          external_token_last4?: string | null
+          external_url?: string | null
+          key_hash?: string | null
+          key_last4?: string | null
+          permissions?: Json
+          signing_ciphertext?: string | null
+          signing_iv?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "api_settings_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: true
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       audit_logs: {
         Row: {
           action: string
