@@ -3,7 +3,7 @@ import { Check, Circle, Loader2, AlertCircle } from "lucide-react";
 import type { CardRun } from "@/lib/card-processing";
 import type { Json } from "@/integrations/supabase/types";
 
-const stages = ["إدخال المحتوى", "فهم وتحليل المحتوى", "تفكيك وتصنيف المحتوى", "تجهيز ملف المطابقة", "المطابقة واتخاذ القرار", "تنفيذ القرارات والتحقق", "تلخيص وعرض النتيجة"];
+const stages = ["إدخال المحتوى", "فهم وتحليل المحتوى", "تفكيك وتصنيف المحتوى", "تجهيز ملف المطابقة", "المطابقة واتخاذ القرار", "تنفيذ القرارات والتحقق"];
 const statuses: Record<string, string> = { success: "نجح", failed: "فشل", partial: "جزئي", stopped: "متوقف" };
 
 export function CardProcessingResult({ run }: { run: CardRun }) {

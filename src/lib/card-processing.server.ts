@@ -4,6 +4,7 @@ import { INFO_FIELDS, indexOf, parseClassified, buildMatchFile, parseDecisions, 
 import { mergeAttachments } from "@/core/engine/media";
 import { executeDecision, type ExecutionResult, type ExecutionStore } from "@/core/cards/execution";
 import { subsectionId } from "@/core/cards/identifiers";
+import { humanSummary } from "@/core/cards/human";
 
 type DB = SupabaseClient<Database>;
 type Run = Database["public"]["Tables"]["card_processing_runs"]["Row"];
@@ -19,7 +20,7 @@ export async function runCardProcessing(db: DB, run: Run, prompts: Map<number, s
   };
   try {
     const { billedAiCall } = await import("./billing.server");
-    const { understandMessage, draftFinalReply } = await import("@/core/ai/lovable.server");
+    const { understandMessage } = await import("@/core/ai/lovable.server");
     const ai = async (stage: number, input: unknown) => {
       const prompt = prompts.get(stage);
       if (!prompt?.trim()) throw new Error(`تعليمات المرحلة ${stage} غير موجودة`);
@@ -69,7 +70,7 @@ export async function runCardProcessing(db: DB, run: Run, prompts: Map<number, s
         if (r.error) throw new Error(r.error.message); return r.data;
       },
       async create(item) {
-        const r = await db.from("merge_info_entries").insert({ ...scope, ...fields(item), attachments: cardMedia }).select("id").single();
+        const r = await db.from("merge_info_entries").insert({ ...scope, ...fields(item), notes: item.notes?.trim() || humanSummary(item), attachments: cardMedia }).select("id").single();
         if (r.error) throw new Error(r.error.message); return r.data.id;
       },
       async update(old, changes) {
@@ -99,13 +100,8 @@ export async function runCardProcessing(db: DB, run: Run, prompts: Map<number, s
       // Persist each actual result before processing the next decision or generating a report.
       await save({ execution: json(execution) });
     }
-    await save({ stage: 7 });
-    const prompt = prompts.get(7);
-    if (!prompt?.trim()) throw new Error("تعليمات تلخيص النتيجة غير موجودة");
-    const report = await billedAiCall(scope, { operation: "card_stage7", key: `card:${run.id}:7`, reference: run.card_id, estInputTokens: Math.ceil((JSON.stringify(execution).length + prompt.length) / 2) + 300, estOutputTokens: 4000 },
-      () => draftFinalReply(prompt, JSON.stringify({ execution_results: execution.map((r, i) => ({ ...r, info: items[decisions[i]?.index ?? -1] ? { name: items[decisions[i]!.index]!.info_name, value: items[decisions[i]!.index]!.info_value, section: items[decisions[i]!.index]!.section_name } : undefined })), writing_style: "اكتب للتاجر بالعامية المصرية فقرة بشرية قصيرة: ما الذي حُفظ أو تحدّث فعلًا وما يحتاج مراجعته، بدون معرفات أو أسماء حقول أو JSON" })), (r) => r.usage);
-    if (!report.text.trim()) throw new Error("لم يرجع تقرير نهائي؛ نتائج التنفيذ محفوظة");
-    return await save({ stage: 7, status: "done", report: report.text });
+    // The report stage is retired: verified execution results are the outcome shown to the owner.
+    return await save({ status: "done" });
   } catch (e) {
     return save({ status: "failed", error: e instanceof Error ? e.message : String(e) });
   }

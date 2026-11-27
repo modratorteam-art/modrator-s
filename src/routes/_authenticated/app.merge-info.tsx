@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
+import { ActiveSwitch } from "@/components/app/active-switch";
 import { useScope } from "@/lib/scope";
 import { emptyMergeInfo, mergeInfoQuery, useDeleteMergeInfo, useSaveMergeInfo, type MergeInfoDraft, type MergeInfoRow } from "@/lib/merge-info";
 import { Card } from "@/components/ui/card";
@@ -138,7 +139,7 @@ function MergeInfoPage() {
                 <p className="text-sm font-semibold">{sub}</p>
                 {rows.map((r) => (
                   <div key={r.id} className="rounded-md border p-2 text-sm">
-                    <p className="font-medium">{r.info_name} {r.status !== "active" && <span className="text-xs text-muted-foreground">(متوقفة)</span>}</p>
+                    <div className="flex items-center justify-between gap-2"><p className="min-w-0 font-medium">{r.info_name}</p><ActiveSwitch scope={s} source="merge_info_entries" id={r.id} active={r.status === "active"} disabled={!canEdit} /></div>
                     <p className="whitespace-pre-wrap text-muted-foreground">{r.info_value}</p>
                     {parseAttachments(r.attachments).length > 0 && <div className="mt-2"><GuidanceMediaList value={parseAttachments(r.attachments)} /></div>}
                     {canEdit && (

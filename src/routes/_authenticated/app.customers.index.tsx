@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
+import { ActiveSwitch } from "@/components/app/active-switch";
 import { useScope } from "@/lib/scope";
 import { customersQuery, useSaveCustomer } from "@/lib/crm";
 import { CHANNEL, RECORD_STATUS } from "@/lib/format";
@@ -64,7 +65,7 @@ function Customers() {
                 </div>
                 <div className="flex shrink-0 flex-wrap justify-end gap-1">
                   {[...new Set(c.customer_channels.map((x) => x.channel))].map((ch) => <Badge key={ch} variant="outline">{CHANNEL[ch]}</Badge>)}
-                  {c.status === "archived" && <Badge variant="secondary">مؤرشف</Badge>}
+                  <ActiveSwitch scope={s} source="customers" id={c.id} active={c.status === "active"} />
                 </div>
               </Card>
             </Link>

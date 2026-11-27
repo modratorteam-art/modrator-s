@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { ActiveSwitch } from "@/components/app/active-switch";
 import { useScope } from "@/lib/scope";
 import { catalogListQuery } from "@/lib/catalog";
 import { SYSTEMS } from "@/lib/systems";
@@ -78,6 +79,7 @@ function Catalog() {
                 </p>
                 <Badge variant={i.status === "active" ? "default" : "secondary"} className="mt-1">{ITEM_STATUS[i.status]}</Badge>
               </div>
+              {i.status !== "archived" && <ActiveSwitch scope={s} source="catalog_items" id={i.id} active={i.status === "active"} />}
               <Button asChild size="sm" variant="outline">
                 <Link to="/app/catalog/$id" params={{ id: i.id }}>التفاصيل</Link>
               </Button>

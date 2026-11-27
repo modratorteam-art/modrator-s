@@ -664,6 +664,7 @@ export type Database = {
           created_at: string
           customer_id: string | null
           id: string
+          is_active: boolean
           item_id: string | null
           notes: string | null
           scheduled_at: string | null
@@ -679,6 +680,7 @@ export type Database = {
           created_at?: string
           customer_id?: string | null
           id?: string
+          is_active?: boolean
           item_id?: string | null
           notes?: string | null
           scheduled_at?: string | null
@@ -694,6 +696,7 @@ export type Database = {
           created_at?: string
           customer_id?: string | null
           id?: string
+          is_active?: boolean
           item_id?: string | null
           notes?: string | null
           scheduled_at?: string | null
@@ -3063,6 +3066,7 @@ export type Database = {
           currency: string
           customer_id: string | null
           id: string
+          is_active: boolean
           is_test: boolean
           notes: string | null
           phone: string | null
@@ -3086,6 +3090,7 @@ export type Database = {
           currency?: string
           customer_id?: string | null
           id?: string
+          is_active?: boolean
           is_test?: boolean
           notes?: string | null
           phone?: string | null
@@ -3109,6 +3114,7 @@ export type Database = {
           currency?: string
           customer_id?: string | null
           id?: string
+          is_active?: boolean
           is_test?: boolean
           notes?: string | null
           phone?: string | null

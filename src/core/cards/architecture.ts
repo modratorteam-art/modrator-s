@@ -40,9 +40,4 @@ export const CARD_PROCESSING_STAGES: CardProcessingStage[] = [
     inputs: ["قرارات المرحلة 5 والمعلومات الجديدة والقديمة المرتبطة", "نسخة البطاقة الحالية ونسخة التشغيل", "جداول merge_info_entries وmerge_info_issues"],
     outputs: ["نتيجة فعلية لكل قرار مع الحالة والتأكيد والسبب والخطوة التالية (execution)", "المعلومات المحفوظة أو طلبات المراجعة والتعارض المسجلة"],
     format: json([{ index: 0, decision: {}, status: "success | failed | partial | stopped", action: "", result: "", data: {}, verified: false, reason: null, next_step: "" }]) },
-  { n: 7, title: "تلخيص وعرض النتيجة", ai: true,
-    philosophy: "نلخص ما حدث فعلًا من نتائج التنفيذ المحفوظة، مع اسم وقيمة وقسم المعلومة. نعرض للتاجر ملخصًا بشريًا بالعامية المصرية، ولا ندعي نجاح نتيجة لم يتم التحقق منها.",
-    inputs: ["نتائج التنفيذ الفعلية مع المعلومات المرتبطة (execution_results)", "أسلوب العرض الموجه للتاجر (writing_style)", "System Prompt المرحلة 7 المحفوظ"],
-    outputs: ["نص التقرير النهائي المحفوظ (report)", "حالة التشغيل done عند وجود تقرير، أو failed مع السبب عند الخطأ؛ نتائج التنفيذ السابقة تبقى محفوظة"],
-    format: '"نص التقرير النهائي الموجه لصاحب المتجر"' },
 ];

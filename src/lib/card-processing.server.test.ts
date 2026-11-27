@@ -47,17 +47,12 @@ describe("seven-stage card processing integration", () => {
       .mockResolvedValueOnce({ raw: format === "flat" ? { decisions: [{ index: 0, decision: "update", target_id: "entry", changes: { info_value: "50" } }] } : {
         matching_results: [{ new_information: { information_id: "cairo" }, information_type: "update", decision: { action: "update", target_information_id: "entry" }, execution_data: { update_data: { value: "50" } } }],
       }, usage: {} });
-    ai.draftFinalReply.mockImplementation(async () => {
-      expect(run.stage).toBe(7);
-      expect(run.execution).toEqual([expect.objectContaining({ status: "success", verified: true, data: expect.objectContaining({ info_value: "50" }) })]);
-      return { text: "تم تحديث تكلفة الشحن والتحقق منها", usage: {} };
-    });
     const final = await runCardProcessing(db, { ...run }, prompts);
-    expect(final.status).toBe("done"); expect(final.report).toBe("تم تحديث تكلفة الشحن والتحقق منها");
+    expect(final.status).toBe("done"); expect(ai.draftFinalReply).not.toHaveBeenCalled();
+    expect(final.execution).toEqual([expect.objectContaining({ status: "success", verified: true })]);
     expect(info.info_value).toBe("50");
-    expect(savedStages).toEqual([2, 3, 3, 3, 4, 5, 5, 6, 6, 7, 7]);
+    expect(savedStages).toEqual([2, 3, 3, 3, 4, 5, 5, 6, 6, 6]);
     expect(ai.understandMessage.mock.calls.map((args) => args[0])).toEqual([prompts.get(2), prompts.get(3), prompts.get(5)]);
-    expect(JSON.parse(String(ai.draftFinalReply.mock.calls[0]?.[1])).execution_results[0]).toMatchObject({ ...(run.execution as object[])[0], info: { name: "شحن القاهرة", value: "50" } });
     const stage3Input = JSON.parse(String(ai.understandMessage.mock.calls[1]?.[1])) as { index_without_values: unknown[] };
     expect(stage3Input.index_without_values).toEqual([expect.not.objectContaining({ info_value: "40" })]);
     for (const args of ai.understandMessage.mock.calls) expect(JSON.parse(String(args[1]))).not.toHaveProperty("output_format");

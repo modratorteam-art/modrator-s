@@ -57,24 +57,24 @@ export async function runReplyStages(db: DB, conv: Conv, a: { text: string; mess
   const primaryItemId = matchedItems.length === 1 ? matchedItems[0]!.id : (conv.item_id ?? null);
   const isEcommerce = scope.system === "ecommerce";
   const [fullItems, variants, knowledge, customer, records, latestOpenOrder, latestClosedOrder] = await Promise.all([
-    itemIds.length ? db.from("catalog_items").select("id, name, summary, description, price, currency, attributes").in("id", itemIds) : null,
+    itemIds.length ? db.from("catalog_items").select("id, name, summary, description, price, currency, attributes").in("id", itemIds).eq("status", "active") : null,
     itemIds.length ? db.from("item_variants").select("item_id, name, option_type, price, stock, notes, attributes").in("item_id", itemIds).eq("status", "active").order("sort_order") : null,
     itemIds.length ? db.from("item_knowledge").select("item_id, kind, title, body").in("item_id", itemIds) : null,
-    conv.customer_id ? db.from("customers").select("*").eq("id", conv.customer_id).maybeSingle() : null,
+    conv.customer_id ? db.from("customers").select("*").eq("id", conv.customer_id).eq("status", "active").maybeSingle() : null,
     conv.customer_id
       ? (isEcommerce
-          ? db.from("orders").select("*").eq("customer_id", conv.customer_id).order("created_at", { ascending: false }).limit(3)
-          : db.from("bookings").select("*").eq("customer_id", conv.customer_id).order("created_at", { ascending: false }).limit(3))
+          ? db.from("orders").select("*").eq("customer_id", conv.customer_id).eq("is_active", true).order("created_at", { ascending: false }).limit(3)
+          : db.from("bookings").select("*").eq("customer_id", conv.customer_id).eq("is_active", true).order("created_at", { ascending: false }).limit(3))
       : null,
     conv.customer_id && isEcommerce
       ? db.from("orders").select("*, order_items(item_id, item_name, quantity, unit_price, total_price)")
-          .eq("workspace_id", scope.workspace_id).eq("system", scope.system).eq("customer_id", conv.customer_id)
+          .eq("workspace_id", scope.workspace_id).eq("system", scope.system).eq("customer_id", conv.customer_id).eq("is_active", true)
           .in("status", ["pending", "confirmed", "shipped"])
           .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle()
       : null,
     conv.customer_id && isEcommerce
       ? db.from("orders").select("*, order_items(item_id, item_name, quantity, unit_price, total_price)")
-          .eq("workspace_id", scope.workspace_id).eq("system", scope.system).eq("customer_id", conv.customer_id)
+          .eq("workspace_id", scope.workspace_id).eq("system", scope.system).eq("customer_id", conv.customer_id).eq("is_active", true)
           .in("status", ["delivered", "cancelled", "returned"])
           .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle()
       : null,

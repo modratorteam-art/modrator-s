@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { ActiveSwitch } from "@/components/app/active-switch";
 import { useScope } from "@/lib/scope";
 import { bookingsQuery, ordersQuery, useDeleteOperation, useUpdateBooking, useUpdateOrder } from "@/lib/operations";
 import { orderTotals, parseAmount, parseQuantity } from "@/lib/manual-edit";
@@ -82,6 +83,7 @@ function Orders() {
                 <span className="flex shrink-0 items-center gap-1">
                   {o.is_test && <Badge variant="outline">تجريبي</Badge>}
                   <Badge variant="secondary">{ORDER_STATUS[o.status]}</Badge>
+                  <ActiveSwitch scope={s} source="orders" id={o.id} active={o.is_active} />
                   <ChevronDown className={`size-4 text-muted-foreground transition-transform ${open.has(o.id) ? "rotate-180" : ""}`} />
                 </span>
               </button>
@@ -132,6 +134,7 @@ function Bookings() {
               <div className="flex justify-between gap-2">
                 <p className="font-semibold">{b.catalog_items?.name ?? "خدمة غير محددة"}</p>
                 <Badge variant="secondary">{BOOKING_STATUS[b.status]}</Badge>
+                <ActiveSwitch scope={s} source="bookings" id={b.id} active={b.is_active} />
               </div>
               <p className="text-sm">الموعد: {fmtDate(b.scheduled_at)}</p>
               {b.customers && <Link to="/app/customers/$id" params={{ id: b.customers.id }} className="text-sm text-link">{b.customers.name}</Link>}
