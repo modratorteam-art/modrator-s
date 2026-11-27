@@ -24,13 +24,13 @@ export const Route = createFileRoute("/_authenticated/app/conversations/")({
   component: Conversations,
 });
 
-const FILTERS = ["all", "open", "closed"] as const;
+const FILTERS = ["open", "needs_human", "closed", "all"] as const;
 
 function Conversations() {
   const s = useScope();
   const { data, isLoading, error, refetch } = useQuery(conversationsQuery(s));
   const [q, setQ] = useState("");
-  const [f, setF] = useState<(typeof FILTERS)[number]>("all");
+  const [f, setF] = useState<(typeof FILTERS)[number]>("open");
   const list = (data ?? []).filter(
     (c) =>
       (f === "all" || c.status === f) &&

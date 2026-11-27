@@ -453,6 +453,8 @@ export async function processWebhookRow(db: DB, id: string) {
       return "pending";
     }
     const empty = !parsed.messages.length && !parsed.statuses.length && !comments;
+    // Daily traffic drives auto-close: each processed inbound sweeps idle conversations (throttled), no external scheduler needed.
+    if (parsed.messages.length) await sweepIdleThrottled(db);
     must(await db.from("channel_webhook_events").update({ status: empty || (unrouted && unrouted === parsed.messages.length && !parsed.statuses.length && !comments) ? "ignored" : "processed", attempts, workspace_id: ws, error: unrouted ? "حساب غير مربوط بأي مساحة عمل" : null, processed_at: new Date().toISOString() }).eq("id", id).select("id"));
     return "processed";
   } catch (e) {
@@ -474,8 +476,17 @@ export async function recoverDue(db: DB, limit = 5) {
   return { events, sends, closed };
 }
 
-/** Auto-close: open real conversations whose last message is our reply and older than 1 minute. needs_human/paused stay open. */
-export const AUTO_CLOSE_MS = 60_000;
+/** Runs closeIdleConversations at most once per SWEEP_EVERY_MS per worker; never throws. */
+export const SWEEP_EVERY_MS = 60_000;
+let lastSweep = 0;
+export async function sweepIdleThrottled(db: DB, now = Date.now()) {
+  if (now - lastSweep < SWEEP_EVERY_MS) return 0;
+  lastSweep = now;
+  return closeIdleConversations(db).catch(() => 0);
+}
+
+/** Auto-close: open real conversations whose last message is our reply and older than 15 minutes. needs_human/paused stay open. */
+export const AUTO_CLOSE_MS = 15 * 60_000;
 export async function closeIdleConversations(db: DB, limit = 100) {
   const cutoff = new Date(Date.now() - AUTO_CLOSE_MS).toISOString();
   const convs = must(await db.from("conversations").select("id").eq("status", "open").eq("is_test", false).eq("auto_reply_paused", false).lte("last_message_at", cutoff).limit(limit));

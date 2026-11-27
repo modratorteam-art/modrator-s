@@ -45,6 +45,18 @@ describe("reply engine stages 1–3", () => {
     const idx = buildIndex(entries);
     expect(idx).toEqual([{ name: "مدة الشحن للقاهرة", id: "INFO-SHIP-CAIRO", branch1: "الشحن والتوصيل", branch2: "مدد التوصيل" }]);
   });
+  it("Stage 1 receives a semantic section > subsection > customer-situation path without values", async () => {
+    const { stage1Input } = await import("./stage1");
+    const input = JSON.parse(stage1Input({ lastMessage: "طلبي اتأخر", recent: [], lastState: null, index: buildIndex(entries) }));
+    expect(input.فهرس_المعلومات).toEqual([{
+      المسار_الدلالي: "الشحن والتوصيل > مدد التوصيل > مدة الشحن للقاهرة",
+      اسم_المعلومة: "مدة الشحن للقاهرة",
+      المعرف_الأساسي: "INFO-SHIP-CAIRO",
+      التفريع_الأول: "الشحن والتوصيل",
+      التفريع_الثاني: "مدد التوصيل",
+    }]);
+    expect(JSON.stringify(input.فهرس_المعلومات)).not.toContain("الشحن خلال 3 أيام عمل");
+  });
   it("picks matched items by name, else the only active item", () => {
     const items = [{ id: "a", name: "تيشيرت" }, { id: "b", name: "بنطلون" }];
     expect(pickItem(items, "التيشيرت الأبيض", null)?.id).toBe("a");

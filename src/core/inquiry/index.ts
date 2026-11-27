@@ -388,7 +388,7 @@ const sv = (v: unknown) => (typeof v === "string" ? v : null);
 /** The account's real cards/items/variants/policies/offers as one list, so the evidence trail can say "exists but never reached the AI". */
 export function storeSourcesFrom(s: { cards?: Sec; items?: Sec; variants?: Sec; knowledge?: Sec }): StoreSource[] {
   const out: StoreSource[] = [];
-  for (const r of rowsOf(s.cards)) if (sv(r["id"])) out.push({ id: r["id"] as string, title: sv(r["title"]), kind: "card", status: sv(r["status"]) });
+  for (const r of rowsOf(s.cards)) if (sv(r["id"])) out.push({ id: r["id"] as string, title: sv(r["info_name"]) ?? sv(r["title"]), kind: "card", status: sv(r["status"]) });
   for (const r of rowsOf(s.items)) if (sv(r["id"])) out.push({ id: r["id"] as string, title: sv(r["name"]), kind: "item", status: sv(r["status"]) });
   for (const r of rowsOf(s.variants)) if (sv(r["id"])) out.push({ id: r["id"] as string, title: sv(r["name"]), kind: "variant", status: sv(r["status"]) });
   for (const r of rowsOf(s.knowledge)) if (sv(r["id"])) out.push({ id: r["id"] as string, title: sv(r["title"]), kind: r["kind"] === "offer" ? "offer" : "policy", status: r["active"] === false ? "inactive" : "active" });

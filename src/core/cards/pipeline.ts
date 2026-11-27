@@ -19,6 +19,34 @@ export function indexOf(entries: ExistingEntry[]): IndexRef[] {
   return entries.map((e) => ({ section_id: e.section_id, section_name: e.section_name, subsection_id: e.subsection_id, subsection_name: e.subsection_name, info_id: e.info_id, info_name: e.info_name }));
 }
 
+/** Matching accepts info_xxx and xxx without ever rewriting the stored identifier. */
+export const normalizeInfoId = (value: unknown) => s(value).replace(/^info_/i, "");
+export const normalizeInfoName = (value: unknown) => s(value).toLocaleLowerCase("ar").replace(/[\u064B-\u0652]/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/\s+/g, " ");
+
+/** Resolve a database UUID, full/bare info id, or an unambiguous information name. */
+export function resolveEntryReference(entries: ExistingEntry[], reference: unknown): ExistingEntry | null {
+  const ref = s(reference);
+  if (!ref) return null;
+  const row = entries.filter((e) => e.id === ref);
+  if (row.length === 1) return row[0]!;
+  const id = normalizeInfoId(ref);
+  const byId = entries.filter((e) => normalizeInfoId(e.info_id) === id);
+  if (byId.length === 1) return byId[0]!;
+  if (byId.length > 1) return null;
+  const name = normalizeInfoName(ref);
+  const byName = entries.filter((e) => normalizeInfoName(e.info_name) === name);
+  return byName.length === 1 ? byName[0]! : null;
+}
+
+/** AI may edit content and controls, never the identity of the stored row or its section. */
+export function mutableUpdateChanges(changes: Decision["changes"]): Decision["changes"] {
+  const safe = { ...changes };
+  delete safe.info_id;
+  delete safe.section_id;
+  delete (safe as Record<string, unknown>)["id"];
+  return safe;
+}
+
 export function normalizeItem(raw: any): InfoItem {
   const o: any = {};
   for (const f of INFO_FIELDS) o[f] = s(raw?.[f]);
@@ -63,15 +91,20 @@ function classifiedItem(raw: any): InfoItem {
   return item;
 }
 
-/** STAGE 4 — match file: new info + the old entries stage 3 asked for (by info id, else by section/subsection + name). */
-export function buildMatchFile(items: InfoItem[], requests: Partial<IndexRef>[], entries: ExistingEntry[]) {
+/** STAGE 4 — match file: new info + old entries requested by full/bare id or an unambiguous name. */
+export function buildMatchFile(items: InfoItem[], requests: Partial<IndexRef>[], entries: ExistingEntry[], originEntryId?: string) {
   const picked = new Map<string, ExistingEntry>();
+  // Reprocessing an entry always shows that entry to the matcher, even if stage 3 forgot to request it.
+  const origin = originEntryId ? entries.find((e) => e.id === originEntryId) : undefined;
+  if (origin) picked.set(origin.id, origin);
   for (const r of requests) {
-    for (const e of entries) {
-      const hit = (!r.section_id || e.section_id === r.section_id)
-        && (!r.subsection_id || e.subsection_id === r.subsection_id)
-        && (r.info_id ? e.info_id === r.info_id : r.info_name ? e.info_name === r.info_name : !!(r.section_id || r.subsection_id));
-      if (hit) picked.set(e.id, e);
+    const scoped = entries.filter((e) => (!r.section_id || e.section_id === r.section_id)
+      && (!r.subsection_id || e.subsection_id === r.subsection_id));
+    if (r.info_id || r.info_name) {
+      const resolved = resolveEntryReference(scoped, r.info_id || r.info_name);
+      if (resolved) picked.set(resolved.id, resolved);
+    } else if (r.section_id || r.subsection_id) {
+      for (const e of scoped) picked.set(e.id, e);
     }
   }
   return { new_info: items.map((it, index) => ({ index, ...it })), related_old_info: [...picked.values()] };
@@ -83,20 +116,22 @@ export function parseDecisions(raw: Record<string, unknown>, count: number, item
   const out = arr(raw["matching_results"] ?? raw["decisions"]).map((d): Decision => {
     if (native) {
       const identity = d?.new_information;
+      const identityId = s(identity?.information_id ?? identity?.info_id);
+      const identityName = s(identity?.information_name ?? identity?.info_name);
       const candidates = items.map((item, index) => ({ item, index })).filter(({ item }) =>
-        s(identity?.information_id) ? item.info_id === s(identity.information_id) :
-        !!s(identity?.information_name) && item.info_name === s(identity.information_name)
+        identityId ? normalizeInfoId(item.info_id) === normalizeInfoId(identityId) :
+        !!identityName && normalizeInfoName(item.info_name) === normalizeInfoName(identityName)
         && (!s(identity?.section_id) || item.section_id === s(identity.section_id))
         && (!s(identity?.value) || item.info_value === s(identity.value)));
       const action = s(d?.decision?.action);
       return { index: candidates.length === 1 ? candidates[0]?.index ?? -1 : -1,
         type: s(d?.information_type), kind: action === "create_conflict" ? "conflict" : action === "request_review" ? "review" : KIND[action] ?? "review",
         target_id: s(d?.decision?.target_information_id ?? d?.execution_data?.target_information_id) || null,
-        changes: storageFields(d?.execution_data?.update_data), reason: s(d?.decision?.reason), match: textValue(d?.matching_result) };
+        changes: mutableUpdateChanges(storageFields(d?.execution_data?.update_data)), reason: s(d?.decision?.reason), match: textValue(d?.matching_result) };
     }
     const changes: Partial<Record<InfoField, string>> = {};
     for (const f of INFO_FIELDS) if (d?.changes && d.changes[f] != null) changes[f] = s(d.changes[f]);
-    return { index: Number(d?.index), type: s(d?.type), kind: KIND[s(d?.decision)] ?? "review", target_id: s(d?.target_id) || null, changes, reason: s(d?.execution_note) || s(d?.reason), match: s(d?.match) };
+    return { index: Number(d?.index), type: s(d?.type), kind: KIND[s(d?.decision)] ?? "review", target_id: s(d?.target_id) || null, changes: mutableUpdateChanges(changes), reason: s(d?.execution_note) || s(d?.reason), match: s(d?.match) };
   }).filter((d) => Number.isInteger(d.index) && d.index >= 0 && d.index < count);
   // Every new item gets exactly one decision; missing ones go to review instead of being silently dropped.
   const seen = new Set<number>();
@@ -113,12 +148,21 @@ export function validateDecision(d: Decision, item: InfoItem | undefined, relate
   if (d.kind === "create") return item.info_name && item.info_value && item.section_name && item.section_id && item.info_id ? null : "بيانات المعلومة الجديدة ناقصة (القسم أو الاسم أو القيمة أو المعرفات)";
   if (d.kind === "update" || d.kind === "ignore" || (d.kind === "conflict" && d.target_id)) {
     if (!d.target_id) return "لم يحدد معرف المعلومة القديمة";
-    if (!related.some((e) => e.id === d.target_id || e.info_id === d.target_id)) return "المعلومة القديمة المستهدفة ليست ضمن المعلومات المستدعاة";
-    if (d.kind === "update" && !Object.keys(d.changes).length) return "لم تحدد القيم المطلوب تحديثها";
-    if (d.changes.status && !["active", "inactive"].includes(d.changes.status)) return "حالة المعلومة غير صحيحة";
-    if (d.kind === "update" && ["section_name", "section_id", "info_name", "info_id", "info_value"].some((f) => f in d.changes && !d.changes[f as InfoField])) return "التحديث يحذف بيانات إلزامية";
+    if (!resolveEntryReference(related, d.target_id)) return "المعلومة القديمة المستهدفة ليست ضمن المعلومات المستدعاة أو أن اسمها ملتبس";
+    const changes = mutableUpdateChanges(d.changes);
+    if (d.kind === "update" && !Object.keys(changes).length) return "لم تحدد القيم المطلوب تحديثها";
+    if (changes.status && !["active", "inactive"].includes(changes.status)) return "حالة المعلومة غير صحيحة";
+    if (d.kind === "update" && ["section_name", "info_name", "info_value"].some((f) => f in changes && !changes[f as InfoField])) return "التحديث يحذف بيانات إلزامية";
   }
   return null;
 }
 
 export const slugId = (name: string) => name.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_|_$/g, "").slice(0, 60) || "info";
+
+/** One guidance card = one information: extra items fold into the first item's notes, never separate rows. */
+export function singleItem(items: InfoItem[]): InfoItem[] {
+  if (items.length <= 1) return items;
+  const [main, ...rest] = items as [InfoItem, ...InfoItem[]];
+  const extra = rest.map((it) => [it.info_name, it.info_value, it.use_when && `تُستخدم متى: ${it.use_when}`, it.use_with_whom && `مع: ${it.use_with_whom}`].filter(Boolean).join(" — ")).filter(Boolean);
+  return [{ ...main, notes: [main.notes, ...extra].filter(Boolean).join("\n") }];
+}

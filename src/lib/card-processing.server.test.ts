@@ -13,7 +13,7 @@ describe("seven-stage card processing integration", () => {
     const prompts = new Map([[2, "تعليمة الفهم الأصلية"], [3, "تعليمة التفكيك الأصلية"], [5, "تعليمة القرار الأصلية"], [7, "تعليمة التقرير الأصلية"]]);
     const info = { ...normalizeItem({ section_name: "الشحن", section_id: "shipping", info_name: "شحن القاهرة", info_id: "cairo", info_value: "40" }), id: "entry", updated_at: "2026-11-26T00:00:00Z" };
     const run: Database["public"]["Tables"]["card_processing_runs"]["Row"] = {
-      id: "run", card_id: "card", card_version: 1, workspace_id: "workspace", system: "ecommerce", input_text: "الشحن للقاهرة 50 جنيه", stage: 1, status: "running", created_at: "2026-11-26T00:00:00Z", updated_at: "2026-11-26T00:00:00Z", understanding: null, classified: null, match_file: null, decisions: null, execution: null, error: null, report: null,
+      id: "run", input_media: [{ kind: "image", path: "workspace/guidance/ecommerce/photo.jpg", mime: "image/jpeg" }], workspace_id: "workspace", system: "ecommerce", input_text: "الشحن للقاهرة 50 جنيه", stage: 1, status: "running", created_at: "2026-11-26T00:00:00Z", updated_at: "2026-11-26T00:00:00Z", understanding: null, classified: null, match_file: null, decisions: null, execution: null, error: null, report: null,
     };
     const savedStages: number[] = [];
     const db = { from(table: string) {
@@ -23,7 +23,6 @@ describe("seven-stage card processing integration", () => {
           if (patch) { Object.assign(run, patch); savedStages.push(run.stage); }
           return { data: { ...run }, error: null };
         }
-        if (table === "guidance_cards") return { data: { version: 1 }, error: null };
         if (table === "merge_info_entries") {
           if (patch) Object.assign(info, patch);
           return { data: { ...info }, error: null };
@@ -47,11 +46,13 @@ describe("seven-stage card processing integration", () => {
       .mockResolvedValueOnce({ raw: format === "flat" ? { decisions: [{ index: 0, decision: "update", target_id: "entry", changes: { info_value: "50" } }] } : {
         matching_results: [{ new_information: { information_id: "cairo" }, information_type: "update", decision: { action: "update", target_information_id: "entry" }, execution_data: { update_data: { value: "50" } } }],
       }, usage: {} });
-    const final = await runCardProcessing(db, { ...run }, prompts);
+    const final = await runCardProcessing(db, { ...run }, prompts, { originEntryId: "entry" });
     expect(final.status).toBe("done"); expect(ai.draftFinalReply).not.toHaveBeenCalled();
     expect(final.execution).toEqual([expect.objectContaining({ status: "success", verified: true })]);
     expect(info.info_value).toBe("50");
-    expect(savedStages).toEqual([2, 3, 3, 3, 4, 5, 5, 6, 6, 6]);
+    expect(info).toHaveProperty("attachments", run.input_media);
+    expect(info.status).toBe("active");
+    expect(savedStages).toEqual([2, 3, 3, 3, 4, 5, 5, 6, 6, 6, 6]);
     expect(ai.understandMessage.mock.calls.map((args) => args[0])).toEqual([prompts.get(2), prompts.get(3), prompts.get(5)]);
     const stage3Input = JSON.parse(String(ai.understandMessage.mock.calls[1]?.[1])) as { index_without_values: unknown[] };
     expect(stage3Input.index_without_values).toEqual([expect.not.objectContaining({ info_value: "40" })]);

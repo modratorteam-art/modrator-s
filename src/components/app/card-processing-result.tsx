@@ -6,13 +6,33 @@ import type { Json } from "@/integrations/supabase/types";
 const stages = ["إدخال المحتوى", "فهم وتحليل المحتوى", "تفكيك وتصنيف المحتوى", "تجهيز ملف المطابقة", "المطابقة واتخاذ القرار", "تنفيذ القرارات والتحقق"];
 const statuses: Record<string, string> = { success: "نجح", failed: "فشل", partial: "جزئي", stopped: "متوقف" };
 
+/** Owner-facing notifications are derived only from verified execution rows. */
+export function processingNotifications(run: CardRun, originEntryId?: string): string[] {
+  if (run.status !== "done" || !Array.isArray(run.execution)) return [];
+  return run.execution.flatMap((raw) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+    const result = raw as { [key: string]: Json | undefined };
+    if (result["status"] !== "success" || result["verified"] !== true) return [];
+    const decision = result["decision"];
+    const data = result["data"];
+    if (!decision || typeof decision !== "object" || Array.isArray(decision) || !data || typeof data !== "object" || Array.isArray(data)) return [];
+    const kind = (decision as { [key: string]: Json | undefined })["kind"];
+    const name = (data as { [key: string]: Json | undefined })["info_name"];
+    const id = (data as { [key: string]: Json | undefined })["id"];
+    if (typeof name !== "string" || !name.trim()) return [];
+    if (kind === "create") return [`تم إنشاء معلومة جديدة: ${name.trim()}`];
+    if (kind === "update") return [originEntryId && id !== originEntryId ? `تم تحديث معلومة أخرى: ${name.trim()}` : `تم تحديث المعلومة: ${name.trim()}`];
+    return [];
+  });
+}
+
 export function CardProcessingResult({ run }: { run: CardRun }) {
   const execution = Array.isArray(run.execution) ? run.execution.filter((r): r is { [key: string]: Json | undefined } => r !== null && typeof r === "object" && !Array.isArray(r)) : [];
   return (
     <section aria-label="نتيجة معالجة البطاقة" className="min-w-0 space-y-4 py-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">{run.status === "running" ? "جارٍ معالجة البطاقة" : run.status === "failed" ? "توقفت معالجة البطاقة" : "نتيجة معالجة البطاقة"}</h3>
-        <span className="text-xs text-muted-foreground">الإصدار {run.card_version} · {new Date(run.created_at).toLocaleString("ar-EG")}</span>
+        <span className="text-xs text-muted-foreground">{new Date(run.created_at).toLocaleString("ar-EG")}</span>
       </div>
       <ol className="grid gap-2 sm:grid-cols-2" aria-label="مراحل المعالجة">
         {stages.map((label, i) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { executeDecision, type ExecutionStore } from "./execution";
+import { executeDecision, reconcileOriginStatus, type ExecutionStore } from "./execution";
 import { normalizeItem, type Decision, type DecisionKind, type ExistingEntry } from "./pipeline";
 
 const item = normalizeItem({ section_name: "الشحن", section_id: "shipping", info_name: "شحن القاهرة", info_id: "cairo", info_value: "50" });
@@ -61,5 +61,42 @@ describe("verified guidance-card decisions", () => {
     entries.set(old.id, { ...old, info_value: "60" });
     const r = await executeDecision(decision("update"), item, [old], store);
     expect(r.status).toBe("stopped"); expect(store.update).not.toHaveBeenCalled();
+  });
+  it("updates by bare id or unambiguous name and preserves every immutable identifier", async () => {
+    for (const target of ["cairo", "info_cairo", "شحن القاهرة"]) {
+      const { store, entries } = setup();
+      const d = { ...decision("update"), target_id: target, changes: { info_value: "50", info_id: "replacement", section_id: "replacement_section" } };
+      const r = await executeDecision(d, item, [old], store);
+      expect(r.verified).toBe(true);
+      expect(entries.get(old.id)).toMatchObject({ id: old.id, info_id: old.info_id, section_id: old.section_id, info_value: "50" });
+    }
+  });
+  it("keeps the reprocessed origin active after it is itself updated", async () => {
+    const { store, entries } = setup();
+    const result = await executeDecision(decision("update"), item, [old], store);
+    await reconcileOriginStatus([result], old.id, store);
+    expect(entries.get(old.id)).toMatchObject({ status: "active", info_value: "50" });
+  });
+  it("deactivates the origin after a verified new replacement is created", async () => {
+    const { store, entries } = setup();
+    const result = await executeDecision(decision("create"), item, [], store);
+    await reconcileOriginStatus([result], old.id, store);
+    expect(entries.get(old.id)?.status).toBe("inactive");
+    expect(entries.get("new")?.status).toBe("active");
+  });
+  it("deactivates the origin only after another information update is verified", async () => {
+    const { store, entries } = setup();
+    const other = { ...old, id: "other", info_id: "other_info", info_name: "معلومة أخرى" };
+    entries.set(other.id, other);
+    const result = await executeDecision({ ...decision("update"), target_id: other.id }, item, [other], store);
+    await reconcileOriginStatus([result], old.id, store);
+    expect(entries.get(old.id)?.status).toBe("inactive");
+    expect(entries.get(other.id)?.info_value).toBe("50");
+  });
+  it("does not change the origin when execution was not verified", async () => {
+    const { store, entries } = setup();
+    const result = await executeDecision(decision("review"), item, [], store);
+    await reconcileOriginStatus([result], old.id, store);
+    expect(entries.get(old.id)?.status).toBe("active");
   });
 });

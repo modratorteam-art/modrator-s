@@ -121,7 +121,13 @@ export function stage1Input(a: { lastMessage: string; recent: { direction: strin
     آخر_رسالة_من_العميل: a.lastMessage,
     آخر_5_رسائل: a.recent.slice(-5).map((m) => ({ من: m.direction === "inbound" ? "العميل" : "المتجر", النص: m.body.slice(0, 600) })),
     آخر_تحديث_لحالة_المحادثة: a.lastState ?? UNSET,
-    فهرس_المعلومات: a.index.map((e) => ({ اسم_المعلومة: e.name, المعرف_الأساسي: e.id, التفريع_الأول: e.branch1, التفريع_الثاني: e.branch2 })),
+    فهرس_المعلومات: a.index.map((e) => ({
+      المسار_الدلالي: `${e.branch1} > ${e.branch2} > ${e.name}`,
+      اسم_المعلومة: e.name,
+      المعرف_الأساسي: e.id,
+      التفريع_الأول: e.branch1,
+      التفريع_الثاني: e.branch2,
+    })),
   });
 }
 

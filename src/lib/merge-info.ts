@@ -7,6 +7,7 @@ import { subsectionId } from "@/core/cards/identifiers";
 
 export type MergeInfoRow = Database["public"]["Tables"]["merge_info_entries"]["Row"];
 export type MergeInfoDraft = Omit<MergeInfoRow, "id" | "workspace_id" | "system" | "created_at" | "updated_at"> & { id?: string };
+export type MergeInfoPatch = Partial<Omit<MergeInfoDraft, "id">>;
 
 export const emptyMergeInfo = (): MergeInfoDraft => ({
   section_name: "", section_id: "", subsection_name: "", subsection_id: "", info_name: "", info_id: "", info_value: "",
@@ -46,6 +47,19 @@ export function useDeleteMergeInfo(s: Scope) {
     mutationFn: async (id: string) => {
       const r = await supabase.from("merge_info_entries").delete().eq("id", id).eq("workspace_id", s.workspaceId);
       if (r.error) throw new Error(r.error.message);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["merge-info", ...scopeKey(s)] }),
+  });
+}
+
+/** Report edits patch only the chosen field; database constraints still govern identifiers. */
+export function useUpdateMergeInfo(s: Scope) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, patch }: { id: string; patch: MergeInfoPatch }) => {
+      const r = await supabase.from("merge_info_entries").update(patch)
+        .eq("id", id).eq("workspace_id", s.workspaceId).eq("system", s.system).select("id").single();
+      if (r.error) throw new Error(r.error.code === "23505" ? "المعرّف ده مستخدم قبل كده لمعلومة تانية" : r.error.message);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["merge-info", ...scopeKey(s)] }),
   });

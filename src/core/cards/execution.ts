@@ -1,4 +1,4 @@
-import { INFO_FIELDS, validateDecision, type Decision, type ExistingEntry, type InfoItem } from "./pipeline";
+import { INFO_FIELDS, mutableUpdateChanges, resolveEntryReference, validateDecision, type Decision, type ExistingEntry, type InfoItem } from "./pipeline";
 
 export interface ExecutionResult {
   index: number;
@@ -24,9 +24,10 @@ export async function executeDecision(d: Decision, item: InfoItem | undefined, r
   const result: ExecutionResult = { index: d.index, decision: d, status: "stopped", action: "لم ينفذ", result: "", data: null, verified: false, reason: null, next_step: "مراجعة" };
   let wrote = false;
   try {
-    const invalid = validateDecision(d, item, related);
+    const changes = mutableUpdateChanges(d.changes);
+    const invalid = validateDecision({ ...d, changes }, item, related);
     if (invalid || !item) { result.reason = invalid ?? "المعلومة غير موجودة"; return result; }
-    const old = related.find((e) => e.id === d.target_id || e.info_id === d.target_id) ?? null;
+    const old = resolveEntryReference(related, d.target_id);
     if (old) {
       const live = await store.read(old.id);
       if (!live || INFO_FIELDS.some((f) => live[f] !== old[f]) || live.updated_at !== old.updated_at) {
@@ -35,7 +36,7 @@ export async function executeDecision(d: Decision, item: InfoItem | undefined, r
       }
     }
     if (d.kind === "conflict" || d.kind === "review") {
-      const details = JSON.stringify({ reason: d.reason, match: d.match, old_info: old, proposed_changes: d.changes });
+      const details = JSON.stringify({ reason: d.reason, match: d.match, old_info: old, proposed_changes: changes });
       const id = await store.issue(d.kind, item, old, details);
       wrote = true;
       result.action = d.kind === "conflict" ? "إنشاء بطاقة تعارض" : "إنشاء طلب مراجعة أو توضيح";
@@ -52,8 +53,8 @@ export async function executeDecision(d: Decision, item: InfoItem | undefined, r
       } else {
         if (!old) { result.reason = "لم توجد المعلومة القديمة"; return result; }
         id = old.id;
-        expected = d.kind === "update" ? { ...old, ...d.changes } : old;
-        if (d.kind === "update") { await store.update(old, d.changes); wrote = true; }
+        expected = d.kind === "update" ? { ...old, ...changes } : old;
+        if (d.kind === "update") { await store.update(old, changes); wrote = true; }
         result.action = d.kind === "update" ? "تحديث معلومة قديمة" : "تجاهل المعلومة الجديدة والإبقاء على القديمة";
       }
       const saved = await store.read(id);
@@ -70,4 +71,32 @@ export async function executeDecision(d: Decision, item: InfoItem | undefined, r
     result.next_step = wrote ? "مراجعة النتيجة قبل إعادة المحاولة" : "مراجعة أو إعادة المحاولة";
   }
   return result;
+}
+
+const resultEntryId = (result: ExecutionResult): string | null => {
+  const data = result.data;
+  return data && typeof data === "object" && !Array.isArray(data) && typeof (data as { id?: unknown }).id === "string"
+    ? (data as { id: string }).id
+    : null;
+};
+
+/**
+ * Reprocessing keeps the origin active only when that same row was updated.
+ * A verified replacement (new row or another updated row) deactivates the origin.
+ */
+export async function reconcileOriginStatus(execution: ExecutionResult[], originEntryId: string | undefined, store: ExecutionStore): Promise<ExistingEntry | null> {
+  if (!originEntryId) return null;
+  const successful = execution.filter((r) => r.status === "success" && r.verified);
+  const updatedOrigin = successful.some((r) => r.decision.kind === "update" && resultEntryId(r) === originEntryId);
+  const replacedOrigin = successful.some((r) => r.decision.kind === "create"
+    || (r.decision.kind === "update" && resultEntryId(r) !== originEntryId));
+  const status = updatedOrigin ? "active" : replacedOrigin ? "inactive" : null;
+  if (!status) return null;
+  const origin = await store.read(originEntryId);
+  if (!origin) throw new Error("تعذر العثور على المعلومة الأصلية لتحديث حالتها");
+  if (origin.status !== status) await store.update(origin, { status });
+  const saved = await store.read(originEntryId);
+  if (!saved || saved.status !== status) throw new Error("تم تنفيذ القرار لكن تعذر تأكيد حالة المعلومة الأصلية");
+  for (const result of execution) if (resultEntryId(result) === originEntryId) result.data = saved;
+  return saved;
 }

@@ -1,8 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
-import { INFO_FIELDS, indexOf, parseClassified, buildMatchFile, parseDecisions, type InfoItem } from "@/core/cards/pipeline";
+import { INFO_FIELDS, indexOf, parseClassified, buildMatchFile, parseDecisions, type InfoItem, singleItem } from "@/core/cards/pipeline";
 import { mergeAttachments } from "@/core/engine/media";
-import { executeDecision, type ExecutionResult, type ExecutionStore } from "@/core/cards/execution";
+import { executeDecision, reconcileOriginStatus, type ExecutionResult, type ExecutionStore } from "@/core/cards/execution";
 import { subsectionId } from "@/core/cards/identifiers";
 import { humanSummary } from "@/core/cards/human";
 
@@ -11,7 +11,7 @@ type Run = Database["public"]["Tables"]["card_processing_runs"]["Row"];
 const json = (v: unknown): Json => JSON.parse(JSON.stringify(v)) as Json;
 const fields = (item: InfoItem) => Object.fromEntries(INFO_FIELDS.map((f) => [f, item[f]])) as Record<(typeof INFO_FIELDS)[number], string>;
 
-export async function runCardProcessing(db: DB, run: Run, prompts: Map<number, string>): Promise<Run> {
+export async function runCardProcessing(db: DB, run: Run, prompts: Map<number, string>, options: { originEntryId?: string } = {}): Promise<Run> {
   const scope = { workspace_id: run.workspace_id, system: run.system };
   const save = async (patch: Database["public"]["Tables"]["card_processing_runs"]["Update"]) => {
     const r = await db.from("card_processing_runs").update(patch).eq("id", run.id).eq("workspace_id", run.workspace_id).eq("system", run.system).select("*").single();
@@ -26,7 +26,7 @@ export async function runCardProcessing(db: DB, run: Run, prompts: Map<number, s
       if (!prompt?.trim()) throw new Error(`تعليمات المرحلة ${stage} غير موجودة`);
       await save({ stage });
       const text = JSON.stringify(input);
-      return billedAiCall(scope, { operation: `card_stage${stage}`, key: `card:${run.id}:${stage}`, reference: run.card_id, estInputTokens: Math.ceil((prompt.length + text.length) / 2) + 300, estOutputTokens: 8000 },
+      return billedAiCall(scope, { operation: `card_stage${stage}`, key: `card:${run.id}:${stage}`, reference: run.id, estInputTokens: Math.ceil((prompt.length + text.length) / 2) + 300, estOutputTokens: 8000 },
         () => understandMessage(prompt, text), (r) => r.usage);
     };
     // Saved prompts own the output contract; do not send a competing schema in the input.
@@ -38,12 +38,14 @@ export async function runCardProcessing(db: DB, run: Run, prompts: Map<number, s
     const index = indexOf(entries.data);
     const classified = await ai(3, { understanding: understanding.raw, structure: INFO_FIELDS, index_without_values: index });
     await save({ classified: json(classified.raw) });
-    const { items, requests } = parseClassified(classified.raw);
+    const parsed = parseClassified(classified.raw);
+    const items = singleItem(parsed.items);
+    const requests = parsed.requests;
     if (!items.length) throw new Error("لم ترجع مرحلة التفكيك أي معلومات؛ لم ينفذ أي قرار");
     for (const item of items) item.updated_at = run.created_at;
     await save({ classified: json({ ...classified.raw, new_info: items }), stage: 4 });
     // Stage 4: full values are supplied only for the entries requested by stage 3.
-    const match = buildMatchFile(items, requests, entries.data);
+    const match = buildMatchFile(items, requests, entries.data, options.originEntryId);
     await save({ match_file: json(match), stage: 5 });
     const decisionOutput = await ai(5, { match_file: match });
     const decisions = parseDecisions(decisionOutput.raw, items.length, items);
@@ -61,8 +63,7 @@ export async function runCardProcessing(db: DB, run: Run, prompts: Map<number, s
       index.push({ section_id: item.section_id, section_name: item.section_name, subsection_id: item.subsection_id, subsection_name: item.subsection_name, info_id: item.info_id, info_name: item.info_name });
     }
     // The card's own pictures/voice notes travel with the info it creates, so the reply engine can send them.
-    const cardRow = await db.from("guidance_cards").select("do_media").eq("id", run.card_id).eq("workspace_id", run.workspace_id).maybeSingle();
-    const cardMedia = json(cardRow.data?.do_media ?? []);
+    const cardMedia = json(run.input_media ?? []);
     await save({ decisions: json(decisions), stage: 6, execution: [] });
     const store: ExecutionStore = {
       async read(id) {
@@ -83,7 +84,7 @@ export async function runCardProcessing(db: DB, run: Run, prompts: Map<number, s
         if (!r.data) throw new Error("تغيرت المعلومة أثناء التنفيذ أو لا تملك صلاحية تعديلها");
       },
       async issue(kind, item, old, details) {
-        const r = await db.from("merge_info_issues").insert({ ...scope, run_id: run.id, card_id: run.card_id, kind, old_entry_id: old?.id ?? null, new_info: json(item), details }).select("id").single();
+        const r = await db.from("merge_info_issues").insert({ ...scope, run_id: run.id, kind, old_entry_id: old?.id ?? null, new_info: json(item), details }).select("id").single();
         if (r.error) throw new Error(r.error.message); return r.data.id;
       },
       async readIssue(id) {
@@ -93,13 +94,14 @@ export async function runCardProcessing(db: DB, run: Run, prompts: Map<number, s
     };
     const execution: ExecutionResult[] = [];
     for (const d of decisions) {
-      const card = await db.from("guidance_cards").select("version").eq("id", run.card_id).eq("workspace_id", run.workspace_id).eq("system", run.system).single();
-      if (card.error || card.data.version !== run.card_version) throw new Error("تم تعديل البطاقة أثناء المعالجة؛ توقفت القرارات المتبقية");
       const result = await executeDecision(d, items[d.index], match.related_old_info, store);
       execution.push(result);
       // Persist each actual result before processing the next decision or generating a report.
       await save({ execution: json(execution) });
     }
+    // Reprocessing changes the origin's status only after a verified create/update result.
+    const origin = await reconcileOriginStatus(execution, options.originEntryId, store);
+    if (origin) await save({ execution: json(execution) });
     // The report stage is retired: verified execution results are the outcome shown to the owner.
     return await save({ status: "done" });
   } catch (e) {

@@ -778,14 +778,13 @@ export type Database = {
       }
       card_processing_runs: {
         Row: {
-          card_id: string
-          card_version: number
           classified: Json | null
           created_at: string
           decisions: Json | null
           error: string | null
           execution: Json | null
           id: string
+          input_media: Json
           input_text: string
           match_file: Json | null
           report: string | null
@@ -797,14 +796,13 @@ export type Database = {
           workspace_id: string
         }
         Insert: {
-          card_id: string
-          card_version: number
           classified?: Json | null
           created_at?: string
           decisions?: Json | null
           error?: string | null
           execution?: Json | null
           id?: string
+          input_media?: Json
           input_text?: string
           match_file?: Json | null
           report?: string | null
@@ -816,14 +814,13 @@ export type Database = {
           workspace_id: string
         }
         Update: {
-          card_id?: string
-          card_version?: number
           classified?: Json | null
           created_at?: string
           decisions?: Json | null
           error?: string | null
           execution?: Json | null
           id?: string
+          input_media?: Json
           input_text?: string
           match_file?: Json | null
           report?: string | null
@@ -835,13 +832,6 @@ export type Database = {
           workspace_id?: string
         }
         Relationships: [
-          {
-            foreignKeyName: "card_processing_runs_card_id_fkey"
-            columns: ["card_id"]
-            isOneToOne: false
-            referencedRelation: "guidance_cards"
-            referencedColumns: ["id"]
-          },
           {
             foreignKeyName: "card_processing_runs_workspace_id_fkey"
             columns: ["workspace_id"]
@@ -1849,68 +1839,6 @@ export type Database = {
           },
         ]
       }
-      guidance_cards: {
-        Row: {
-          created_at: string
-          created_by: string | null
-          description: string
-          do_media: Json
-          dont_media: Json
-          dont_text: string
-          id: string
-          item_ids: string[]
-          resolve_text: string | null
-          status: string
-          system: Database["public"]["Enums"]["business_system"]
-          title: string
-          updated_at: string
-          version: number
-          workspace_id: string
-        }
-        Insert: {
-          created_at?: string
-          created_by?: string | null
-          description?: string
-          do_media?: Json
-          dont_media?: Json
-          dont_text?: string
-          id?: string
-          item_ids?: string[]
-          resolve_text?: string | null
-          status?: string
-          system: Database["public"]["Enums"]["business_system"]
-          title: string
-          updated_at?: string
-          version?: number
-          workspace_id: string
-        }
-        Update: {
-          created_at?: string
-          created_by?: string | null
-          description?: string
-          do_media?: Json
-          dont_media?: Json
-          dont_text?: string
-          id?: string
-          item_ids?: string[]
-          resolve_text?: string | null
-          status?: string
-          system?: Database["public"]["Enums"]["business_system"]
-          title?: string
-          updated_at?: string
-          version?: number
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "guidance_cards_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       guidance_decisions: {
         Row: {
           card_ids: string[]
@@ -2520,7 +2448,6 @@ export type Database = {
       }
       merge_info_issues: {
         Row: {
-          card_id: string | null
           created_at: string
           details: string
           id: string
@@ -2534,7 +2461,6 @@ export type Database = {
           workspace_id: string
         }
         Insert: {
-          card_id?: string | null
           created_at?: string
           details?: string
           id?: string
@@ -2548,7 +2474,6 @@ export type Database = {
           workspace_id: string
         }
         Update: {
-          card_id?: string | null
           created_at?: string
           details?: string
           id?: string
@@ -2562,13 +2487,6 @@ export type Database = {
           workspace_id?: string
         }
         Relationships: [
-          {
-            foreignKeyName: "merge_info_issues_card_id_fkey"
-            columns: ["card_id"]
-            isOneToOne: false
-            referencedRelation: "guidance_cards"
-            referencedColumns: ["id"]
-          },
           {
             foreignKeyName: "merge_info_issues_old_entry_id_fkey"
             columns: ["old_entry_id"]

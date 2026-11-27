@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
-const input = z.object({ workspaceId: z.string().uuid(), system: z.enum(["services", "ecommerce"]), runId: z.string().uuid().optional(), cardId: z.string().uuid().optional(), expectedVersion: z.number().int().positive().optional(), title: z.string().max(200).optional(), text: z.string().max(30000), media: z.array(z.object({ kind: z.enum(["image", "audio"]), path: z.string().min(1).max(300), mime: z.string().min(1).max(100) })).max(10).default([]) });
+const input = z.object({ workspaceId: z.string().uuid(), system: z.enum(["services", "ecommerce"]), runId: z.string().uuid().optional(), originEntryId: z.string().uuid().optional(), title: z.string().max(200).optional(), text: z.string().max(30000), media: z.array(z.object({ kind: z.enum(["image", "audio"]), path: z.string().min(1).max(300), mime: z.string().min(1).max(100) })).max(10).default([]) });
 
 export const processGuidanceCard = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth]).inputValidator(input)
@@ -23,27 +23,18 @@ export const processGuidanceCard = createServerFn({ method: "POST" })
     const missing = [2, 3, 5].filter((st) => !prompts.get(st)?.trim());
     if (missing.length) throw new Error(`أضف تعليمات المراحل ${missing.join("، ")} في صفحة معمارية معالجة بطاقات التوجيه أولًا`);
     const scope = { workspace_id: data.workspaceId, system: data.system };
-    // Stage 1 records the source text and immutable run-version snapshot before any AI call.
-    const title = data.title?.trim() || data.text.trim().slice(0, 80) || "بطاقة بمرفقات";
-    // Images are described and voice notes transcribed so stage 2 reads them like the typed text.
-    const { understand } = await import("./media.server");
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { mediaText } = await import("@/core/media");
-    const media = await understand(supabaseAdmin, data.media);
-    const inputText = mediaText(data.text, media).replaceAll("من العميل", "من صاحب المتجر");
-    if (!inputText.trim()) throw new Error("تعذر فهم المرفقات؛ اكتب محتوى البطاقة");
-    let card;
-    if (data.cardId) {
-      const old = await db.from("guidance_cards").select("version").eq("id", data.cardId).eq("workspace_id", data.workspaceId).eq("system", data.system).single();
-      if (old.error) throw new Error(old.error.message);
-      if (data.expectedVersion && data.expectedVersion !== old.data.version) throw new Error("تم تعديل البطاقة؛ افتح نسختها الحالية وأعد المحاولة");
-      card = await db.from("guidance_cards").update({ title, description: data.text, do_media: media as never }).eq("id", data.cardId).eq("workspace_id", data.workspaceId).eq("system", data.system).eq("version", old.data.version).select("*").single();
-    } else {
-      card = await db.from("guidance_cards").insert({ ...scope, title, description: data.text, do_media: media as never }).select("*").single();
+    if (data.originEntryId) {
+      const origin = await db.from("merge_info_entries").select("id").eq("id", data.originEntryId).eq("workspace_id", data.workspaceId).eq("system", data.system).maybeSingle();
+      if (origin.error) throw new Error(origin.error.message);
+      if (!origin.data) throw new Error("المعلومة المطلوب إعادة معالجتها غير موجودة");
     }
-    if (card.error) throw new Error(card.error.message);
-    const run = await db.from("card_processing_runs").insert({ ...scope, ...(data.runId ? { id: data.runId } : {}), card_id: card.data.id, card_version: card.data.version, input_text: inputText, stage: 1 }).select("*").single();
+    // Stage 1 records the source text and attachments directly before any AI call.
+    // Media are raw execution attachments: never described or transcribed; only the owner's typed text is understood.
+    const media = data.media;
+    const inputText = data.text.trim();
+    if (!inputText) throw new Error("اكتب نص التوجيه؛ الصور والتسجيلات تُرسل مع الرد كما هي ولا تُقرأ");
+    const run = await db.from("card_processing_runs").insert({ ...scope, ...(data.runId ? { id: data.runId } : {}), input_text: inputText, input_media: media, stage: 1 }).select("*").single();
     if (run.error) throw new Error(run.error.message);
     const { runCardProcessing } = await import("./card-processing.server");
-    return runCardProcessing(db, run.data, prompts);
+    return runCardProcessing(db, run.data, prompts, data.originEntryId ? { originEntryId: data.originEntryId } : {});
   });

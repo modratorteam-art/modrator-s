@@ -1,16 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ClipboardEvent } from "react";
 import { toast } from "sonner";
 import { Bot, ImagePlus, Loader2, MessageSquarePlus, Send, Trash2, X, Sparkles, History, Search, CircleAlert } from "lucide-react";
 import { useScope } from "@/lib/scope";
 import { inquiryMessagesQuery, inquiryThreadsQuery, uploadInquiryImage, useAskInquiry, useDeleteInquiryThread, type InquiryMessage } from "@/lib/system-inquiry";
 import { mediaUrlQuery } from "@/lib/media";
-import { guidanceCardQuery, guidanceQuery, type CardDraft, type GuidanceCardRow } from "@/lib/guidance";
 import { catalogListQuery } from "@/lib/catalog";
-import { INQUIRY_TYPE_LABEL, suggestedItemIds, type CardEdit, type SuggestedCard } from "@/core/inquiry";
-import { parseAttachments } from "@/core/media";
-import { CardEditor } from "@/components/app/guidance-card-editor";
+import { INQUIRY_TYPE_LABEL } from "@/core/inquiry";
 import { InquiryMarkdown } from "@/components/app/inquiry-markdown";
 import { Confirm } from "@/components/app/states";
 import { Button } from "@/components/ui/button";
@@ -106,7 +103,6 @@ function ThreadList({ threads, loading, active, onPick, onNew, onDelete }: {
 
 function ChatPanel({ threadId, onThread }: { threadId: string | null; onThread: (id: string) => void }) {
   const s = useScope();
-  const queryClient = useQueryClient();
   const msgs = useQuery(inquiryMessagesQuery(s, threadId));
   const ask = useAskInquiry(s);
   const [text, setText] = useState("");
@@ -114,7 +110,6 @@ function ChatPanel({ threadId, onThread }: { threadId: string | null; onThread: 
   const [pending, setPending] = useState<{ text: string; imageUrl: string | null; createdAt: string } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [zoom, setZoom] = useState<string | null>(null);
-  const [cardDraft, setCardDraft] = useState<CardDraft | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -158,47 +153,9 @@ function ChatPanel({ threadId, onThread }: { threadId: string | null; onThread: 
   }
 
   const items = useQuery(catalogListQuery(s));
-  const guidance = useQuery({ ...guidanceQuery(s), enabled: !!cardDraft });
   const canEdit = s.role === "owner" || s.role === "admin";
-  function prepareCard(c: SuggestedCard) {
-    setEditingCard(null);
-    setCardDraft({ title: c.title, description: c.response, dont_text: c.dont_text, item_ids: suggestedItemIds(c.applies_to, (items.data ?? []).map((i) => ({ id: i.id, name: i.name }))), status: "active", resolve_text: null });
-  }
-  const [editingCard, setEditingCard] = useState<GuidanceCardRow | null>(null);
-  async function prepareCardEdit(edit: CardEdit) {
-    if (!canEdit) return;
-    try {
-      const [, card] = await Promise.all([
-        queryClient.fetchQuery(guidanceQuery(s)),
-        queryClient.fetchQuery(guidanceCardQuery(s, edit.card_id)),
-      ]);
-      setEditingCard(card);
-      setCardDraft({
-        id: card.id,
-        title: edit.new_title ?? card.title ?? edit.card_title,
-        description: edit.new_response ?? card.description ?? "",
-        item_ids: card.item_ids,
-        dont_text: edit.new_dont_text ?? card.dont_text ?? "",
-        status: card.status === "active" ? "active" : "inactive",
-        resolve_text: card.resolve_text,
-        do_media: parseAttachments(card.do_media),
-        dont_media: parseAttachments(card.dont_media),
-      });
-    } catch (e) {
-      toast.error(`تعذر فتح البطاقة المقترحة: ${(e as Error).message}`);
-    }
-  }
-  function closeCardEditor() {
-    setCardDraft(null);
-    setEditingCard(null);
-  }
-
   const list = msgs.data ?? [];
   const empty = !threadId && !pending;
-  const editorCards = guidance.data?.cards ?? [];
-  const cardsForEditor = editingCard && !editorCards.some((c) => c.id === editingCard.id)
-    ? [...editorCards, editingCard]
-    : editorCards;
 
   return (
     <Card className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg bg-wa-surface p-0">
@@ -218,8 +175,7 @@ function ChatPanel({ threadId, onThread }: { threadId: string | null; onThread: 
             </div>
           )}
           {threadId && msgs.isLoading && <p className="text-sm text-muted-foreground">جارٍ تحميل المحادثة…</p>}
-          {list.map((m) => <MessageBubble key={m.id} m={m} onZoom={setZoom} onCard={canEdit ? prepareCard : null}
-            onCardEdit={canEdit ? prepareCardEdit : null} catalogItems={(items.data ?? []).map((i) => ({ id: i.id, name: i.name }))} />)}
+          {list.map((m) => <MessageBubble key={m.id} m={m} onZoom={setZoom} canEdit={canEdit} catalogItems={(items.data ?? []).map((i) => ({ id: i.id, name: i.name }))} />)}
           {pending && (
             <>
               <OwnerBubble text={pending.text} imageUrl={pending.imageUrl} createdAt={pending.createdAt} onZoom={setZoom} />
@@ -268,14 +224,7 @@ function ChatPanel({ threadId, onThread }: { threadId: string | null; onThread: 
         </DialogContent>
       </Dialog>
 
-      {cardDraft && guidance.data && (
-        <CardEditor draft={cardDraft} items={(items.data ?? []).map((i) => ({ id: i.id, name: i.name }))} cards={cardsForEditor}
-          onClose={closeCardEditor}
-          context={<div className="space-y-2 rounded-lg bg-accent p-3 text-sm text-accent-foreground">
-            <p>{editingCard ? "جهّز المساعد تعديلًا مقترحًا لهذه البطاقة. راجع التغييرات واحفظها بنفسك — لن تُحفظ إلا بضغطك على «حفظ البطاقة»." : "جهّز المساعد هذه البطاقة من التشخيص. راجعها وعدّلها، وحدد «تسري على»، ثم احفظها بنفسك — لن تُحفظ إلا بضغطك على «حفظ البطاقة»."}</p>
-            {editingCard?.status === "archived" && <p>هذه البطاقة مؤرشفة؛ حفظها من هنا سيعيدها كـ«متوقفة»، ويمكنك تفعيلها بعد ذلك من بطاقات التوجيه.</p>}
-          </div>} />
-      )}
+
     </Card>
   );
 }
@@ -298,9 +247,8 @@ function StoredImage({ path, onZoom }: { path: string; onZoom: (u: string) => vo
   return <Button type="button" variant="ghost" size="icon" className="h-auto max-w-full" onClick={() => onZoom(url.data)} aria-label="تكبير الصورة"><img src={url.data} alt="لقطة شاشة مرفقة" className="max-h-52 rounded-lg object-contain" /></Button>;
 }
 
-function MessageBubble({ m, onZoom, onCard, onCardEdit, catalogItems }: {
-  m: InquiryMessage; onZoom: (u: string) => void; onCard: ((c: SuggestedCard) => void) | null;
-  onCardEdit: ((c: CardEdit) => void) | null; catalogItems: { id: string; name: string }[];
+function MessageBubble({ m, onZoom, canEdit, catalogItems }: {
+  m: InquiryMessage; onZoom: (u: string) => void; canEdit: boolean; catalogItems: { id: string; name: string }[];
 }) {
   if (m.role === "owner") {
     return (
@@ -334,7 +282,7 @@ function MessageBubble({ m, onZoom, onCard, onCardEdit, catalogItems }: {
                 <p><b>{update.item_name}</b> — {update.what}</p>
                 {update.current && <p className="text-muted-foreground"><b>الحالي:</b> {update.current}</p>}
                 <p><b>المقترح:</b> {update.suggested}</p>
-                {onCard ? item ? (
+                {canEdit ? item ? (
                   <Button asChild size="sm" variant="outline" className="mt-1 h-auto whitespace-normal py-2"><Link to="/app/catalog/$id" params={{ id: item.id }}>فتح {item.name} للتعديل</Link></Button>
                 ) : (
                   <Button asChild size="sm" variant="outline" className="mt-1 h-auto whitespace-normal py-2"><Link to="/app/catalog">فتح قائمة المنتجات والخدمات</Link></Button>
@@ -348,7 +296,7 @@ function MessageBubble({ m, onZoom, onCard, onCardEdit, catalogItems }: {
             <p className="flex items-center gap-1.5 text-sm font-semibold"><Sparkles className="size-4 text-tone-scope" />الحل المقترح: تعديل بطاقة موجودة</p>
             {d.card_edits.map((edit) => <div key={edit.card_id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2">
               <p className="min-w-0 flex-1 text-xs"><b>{edit.card_title}</b>{edit.reason ? ` — ${edit.reason}` : ""}</p>
-              {onCardEdit ? <Button size="sm" variant="outline" className="h-auto whitespace-normal py-2" onClick={() => void onCardEdit(edit)}>تعديل البطاقة: {edit.card_title}</Button>
+              {canEdit ? <Button asChild size="sm" variant="outline" className="h-auto whitespace-normal py-2"><Link to="/app/merge-info">فتح دمج المعلومات</Link></Button>
                 : <span className="text-xs text-muted-foreground">التعديل متاح للمالك والمدير فقط.</span>}
             </div>)}
           </div>
@@ -362,8 +310,8 @@ function MessageBubble({ m, onZoom, onCard, onCardEdit, catalogItems }: {
               {d.suggested_card.dont_text && <p className="whitespace-pre-wrap"><b>لا تفعل:</b> {d.suggested_card.dont_text}</p>}
               <p><b>تسري على:</b> {/^(all|عام|الكل|كل|جميع)/i.test(d.suggested_card.applies_to) ? "عام (راجعها عند الحفظ)" : d.suggested_card.applies_to}</p>
             </div>
-            {onCard
-              ? <Button size="sm" className="h-auto whitespace-normal py-2" onClick={() => onCard(d.suggested_card as SuggestedCard)}>إنشاء بطاقة التوجيه المقترحة الآن</Button>
+            {canEdit
+              ? <Button asChild size="sm" className="h-auto whitespace-normal py-2"><Link to="/app/merge-info">إضافة التوجيه في دمج المعلومات</Link></Button>
               : <p className="text-xs text-muted-foreground">إنشاء البطاقات متاح للمالك والمدير فقط.</p>}
           </div>
         )}

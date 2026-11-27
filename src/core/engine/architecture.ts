@@ -4,7 +4,7 @@ import { ALLOWED_DECISIONS, STAGE4_PROMPT } from "./stage4";
 import { STAGE6_PROMPT } from "./stage6";
 import { STAGE7_STATE_KEYS } from "./stage7";
 
-export const ARCHITECTURE_VERSION = "2026-11-26.2";
+export const ARCHITECTURE_VERSION = "2026-11-27.1";
 
 export interface ReplyStage {
   n: number; title: string; ai: boolean;
@@ -47,7 +47,7 @@ export const REPLY_STAGES: ReplyStage[] = [
     format: json(Object.fromEntries(STAGE1_ELEMENTS.map(([k, l]) => [k, l]))) },
   { n: 2, title: "استرجاع المعلومات المطلوبة", ai: false,
     philosophy: "نجلب فقط المعلومات التي طلبها الفهم، من صفحة دمج المعلومات النشطة، بلا زيادة ولا تخمين.",
-    inputs: ["معرفات المعلومات المطلوبة المستخرجة من المرحلة الأولى (requestedIds)", "سجلات دمج المعلومات النشطة (merge_info_entries) بكافة حقولها: القسم، القسم الفرعي، اسم المعلومة، قيمتها، شروط استخدامها، الأولويات"],
+    inputs: ["معرفات المعلومات المطلوبة المستخرجة من المرحلة الأولى (requestedIds)", "سجلات دمج المعلومات النشطة (merge_info_entries) بكافة حقولها: القسم، القسم الفرعي، اسم المعلومة، قيمتها، شروط استخدامها، الأولويات، والمرفقات التنفيذية (attachments)"],
     outputs: ["قائمة السجلات النشطة المسترجعة المطابقة للمعرفات المطلوبة (picked_info)"],
     format: json([{ section_name: "", section_id: "", subsection_name: "", subsection_id: "", info_name: "", info_id: "", info_value: "", use_when: "", do_not_use_when: "", usage_conditions: "", use_with_whom: "", do_not_use_with_whom: "", priority: "", status: "active", source_method: "", updated_at: "" }]) },
   { n: 3, title: "دمج الملف الموحد", ai: false,
@@ -76,7 +76,7 @@ export const REPLY_STAGES: ReplyStage[] = [
   { n: 6, title: "صياغة الرد النهائي", ai: true, defaultPrompt: STAGE6_PROMPT,
     philosophy: "نكتب ردًا بشريًا واضحًا بنبرة المتجر، مبنيًا فقط على ما تقرر وما نُفّذ.",
     inputs: ["آخر رسالة وسياق المحادثة", "القرارات المتخذة من المرحلة 4", "نتائج التنفيذ الفعلي من المرحلة 5", "نبرة وأسلوب الرد من إعدادات النظام (ToneStyleCard)"],
-    outputs: ["نص الرد النهائي الموجه للعميل فقط دون شروح داخلية"],
+    outputs: ["نص الرد النهائي الموجه للعميل فقط دون شروح داخلية", "المرفقات التنفيذية (صور وتسجيلات صوتية) التابعة للمعلومات المستخدمة: تُرسل مع الرد كما هي دون قراءتها أو تعديلها (attachments)"],
     format: `"نص الرد الصريح الموجه للعميل"` },
   { n: 7, title: "تحديث حالة المحادثة", ai: false,
     philosophy: "نحفظ ما عرفناه عن العميل حتى تبدأ الرسالة القادمة من حيث انتهينا.",

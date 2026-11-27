@@ -1,4 +1,51 @@
 # Roadmap
+## Current request: edit all execution report data and media
+- [x] Add per-field save/cancel editing for every execution report field, preserving unrelated data
+- [x] Add image/audio upload, recording and attachment removal with explicit save/cancel
+- [x] Run report/media/save regressions: 40 tests passed; preview build OK
+- [ ] Signed-in save/read-back and visual verification — blocked: user-managed Supabase cannot mint a session; desktop/mobile both redirect to /auth without runtime errors
+
+## Current request: information matching, processing progress and semantic retrieval
+- [x] Normalize information references (full id, bare id, unambiguous name) and preserve immutable database identifiers on updates
+- [x] Show the six real processing stages for merge-information reprocessing and new input, with truthful outcome notifications
+- [x] Apply original-information active/inactive rules only after successful execution
+- [x] Add semantic naming and exclusion rules to the saved Stage 3 prompt without changing its outputs or pipeline order; live prompt read-back confirmed
+- [x] Improve the Stage 1 retrieval index with section > subsection > customer situation names only
+- [x] Add focused tests for all requested rules and run regressions — 76 tests passed, including a complete reprocessing cycle; preview build OK
+- [ ] Signed-in visual processing and real AI output verification — blocked: user-managed Supabase cannot mint a preview session; automated processing uses mocked AI/database writes and the live prompt was read back only
+
+## Current request: execution report collapsed by default
+- [x] Inspect execution report only — currently always visible inside the information card
+- [x] Wrap report in a closed-by-default disclosure card; preserve information-name editing
+- [x] Run focused regression tests and inspect preview build — 4 tests passed; build OK
+- [x] COMPLETED / CLOSED: execution report is a closed-by-default disclosure card; existing name editor preserved; signed-in visual verification remains unavailable
+- [ ] Signed-in visual verification — blocked: user-managed authentication cannot mint a preview session
+
+## Current request: human guidance and execution report
+- [x] Inspect card interior: two sections exist, execution remains a read-only form and name editing is missing
+- [x] Rename human explanation to human guidance and render execution data as a report with only information-name editing
+- [x] Test name saving, cancellation, empty-name rejection and read-only report access — 4 tests passed; preview build OK
+- [x] COMPLETED / CLOSED: two internal sections, human guidance naming, execution report and information-name-only editor implemented; live account verification remains unavailable
+- [ ] Signed-in save/read-back verification — blocked: user-managed authentication cannot mint a preview session
+
+## Current request: show only information-name cards
+- [x] Inspect only the merge-information page: outer section/subsection grouping still present; individual cards already implemented
+- [x] Remove outer grouping and show information-name cards directly, preserving details and data
+- [x] Run focused existing tests and inspect the preview build — 2 tests passed; build OK
+- [x] COMPLETED / CLOSED: removed outer section/subsection presentation; individual information-name cards and their existing details preserved
+- [ ] Signed-in visual check — blocked: user-managed authentication cannot mint a preview session
+
+## Current request: merge-information cards to two layers
+- [x] Flatten each card from three layers to two: card header, then one body holding the human explanation and the executive fields
+- [x] Run focused tests and inspect the build (2 passed, build OK)
+- [ ] Signed-in visual check — blocked: user-managed Supabase cannot mint a preview session
+
+## Current request: repair merge-information presentation
+- [x] Restore all original executive fields in a structured read-only form
+- [x] Convert structured notes to colloquial human descriptions without raw JSON or internal metadata
+- [x] Contain long text and restore calm, consistent card styling and action placement
+- [ ] Run focused tests, verify mobile/desktop overflow in the preview, and inspect the build
+
 ## Current request: repair subsection identifiers
 - [x] Generate and reuse subsection identifiers within each section in card processing and the editor
 - [x] Backfill missing identifiers and enforce named subsections at save time; live database reports zero missing ids
@@ -119,3 +166,10 @@
 - [ ] Stage 4 (code) matching file — after stage 3
 - [ ] Stage 5 (AI+code) — blocked: waiting for the owner's System Prompt
 - [ ] Stages 6–7 execution + result report, full-cycle test
+
+## Current request: retire legacy guidance cards
+- [ ] Remove legacy page, editor, data access and assistant links; preserve merge-information cards
+- [x] Legacy table and obsolete columns already removed by the existing migration; no additional data deletion
+- [ ] Decouple processing runs and media from the deleted table; update inquiry sources
+- [ ] Run regressions and inspect preview
+- [ ] Verify signed-in processing and read-back through the UI

@@ -1,7 +1,7 @@
 // Describes the existing card-processing pipeline; never supplies replacement AI instructions.
 import { INFO_FIELDS } from "./pipeline";
 
-export const CARD_ARCHITECTURE_VERSION = "2026-11-26.1";
+export const CARD_ARCHITECTURE_VERSION = "2026-11-27.1";
 export interface CardProcessingStage {
   n: number; title: string; ai: boolean;
   philosophy: string; inputs: string[]; outputs: string[]; format: string;
@@ -10,11 +10,11 @@ const json = (v: unknown) => JSON.stringify(v, null, 2);
 const info = Object.fromEntries(INFO_FIELDS.map((f) => [f, ""]));
 
 export const CARD_PROCESSING_STAGES: CardProcessingStage[] = [
-  { n: 1, title: "تسجيل النص الأصلي ونسخة البطاقة", ai: false,
-    philosophy: "نحفظ البطاقة ونثبت النص الأصلي ورقم نسختها في سجل المعالجة قبل أي استدعاء للذكاء الاصطناعي، ونرفض تعديل نسخة تغيرت بالفعل.",
-    inputs: ["اسم البطاقة ومحتواها الأصلي", "معرف البطاقة والنسخة المتوقعة عند التعديل", "مساحة العمل والنظام وتعليمات المراحل 2 و3 و5 و7 المحفوظة"],
-    outputs: ["البطاقة المحفوظة (guidance_cards)", "سجل المعالجة بالنص الأصلي ومعرف البطاقة ونسختها وتاريخ الإنشاء (card_processing_runs)"],
-    format: json({ card_id: "", card_version: 1, input_text: "", created_at: "", stage: 1 }) },
+  { n: 1, title: "تسجيل النص الأصلي والمرفقات", ai: false,
+    philosophy: "نثبت النص الأصلي ومرفقاته في سجل معالجة مستقل قبل أي استدعاء للذكاء الاصطناعي؛ لا ننشئ بطاقة توجيه قديمة.",
+    inputs: ["المحتوى الأصلي والمرفقات", "معرف التشغيل ومعرف المعلومة الأصلية عند إعادة المعالجة", "مساحة العمل والنظام وتعليمات المراحل 2 و3 و5 المحفوظة"],
+    outputs: ["سجل المعالجة بالنص الأصلي والمرفقات ومعرف التشغيل وتاريخ الإنشاء (card_processing_runs)"],
+    format: json({ id: "", input_text: "", input_media: [], created_at: "", stage: 1 }) },
   { n: 2, title: "فهم وتحليل المحتوى", ai: true,
     philosophy: "نفهم محتوى البطاقة وفق تعليمات صاحب المتجر المحفوظة بالحرف، ونحفظ الناتج قبل التصنيف. غياب التعليمات يوقف المعالجة ولا يستبدلها بتعليمات افتراضية.",
     inputs: ["النص الأصلي للبطاقة (original_text)", "System Prompt المرحلة 2 المحفوظ لصاحب مساحة العمل والنظام"],
@@ -36,8 +36,8 @@ export const CARD_PROCESSING_STAGES: CardProcessingStage[] = [
     outputs: ["قائمة القرارات: create / update / ignore / conflict / review", "معرف الهدف والتغييرات والسبب ونتيجة المطابقة لكل معلومة (decisions)"],
     format: json([{ index: 0, type: "", kind: "create", target_id: null, changes: {}, reason: "", match: "" }]) },
   { n: 6, title: "تنفيذ القرارات والتحقق من النتائج", ai: false,
-    philosophy: "نتحقق من القرار ومن ثبات نسخة البطاقة والمعلومة القديمة، وننفذ إنشاء أو تعديل المعلومات أو تسجيل التعارض والمراجعة. نقرأ النتيجة المحفوظة للتحقق ونحفظ نتيجة كل قرار قبل التالي وقبل التلخيص؛ لا نعرض المقترح كأنه نُفذ.",
-    inputs: ["قرارات المرحلة 5 والمعلومات الجديدة والقديمة المرتبطة", "نسخة البطاقة الحالية ونسخة التشغيل", "جداول merge_info_entries وmerge_info_issues"],
+    philosophy: "نتحقق من القرار ومن ثبات المعلومة القديمة، وننفذ إنشاء أو تعديل المعلومات أو تسجيل التعارض والمراجعة. نقرأ النتيجة المحفوظة للتحقق ونحفظ نتيجة كل قرار قبل التالي وقبل التلخيص؛ لا نعرض المقترح كأنه نُفذ.",
+    inputs: ["قرارات المرحلة 5 والمعلومات الجديدة والقديمة المرتبطة", "المرفقات من سجل المعالجة وثبات المعلومة القديمة عند تعديلها", "جداول merge_info_entries وmerge_info_issues"],
     outputs: ["نتيجة فعلية لكل قرار مع الحالة والتأكيد والسبب والخطوة التالية (execution)", "المعلومات المحفوظة أو طلبات المراجعة والتعارض المسجلة"],
     format: json([{ index: 0, decision: {}, status: "success | failed | partial | stopped", action: "", result: "", data: {}, verified: false, reason: null, next_step: "" }]) },
 ];

@@ -26,7 +26,6 @@ import { Route as AuthenticatedAdminSupportCodesRouteImport } from './routes/_au
 import { Route as AuthenticatedAppIndexRouteImport } from './routes/_authenticated/app.index'
 import { Route as AuthenticatedAppApiRouteImport } from './routes/_authenticated/app.api'
 import { Route as AuthenticatedAppCardProcessRouteImport } from './routes/_authenticated/app.card-process'
-import { Route as AuthenticatedAppGuidanceRouteImport } from './routes/_authenticated/app.guidance'
 import { Route as AuthenticatedAppHealthRouteImport } from './routes/_authenticated/app.health'
 import { Route as AuthenticatedAppMergeInfoRouteImport } from './routes/_authenticated/app.merge-info'
 import { Route as AuthenticatedAppOperationsRouteImport } from './routes/_authenticated/app.operations'
@@ -141,12 +140,6 @@ const AuthenticatedAppCardProcessRoute =
   AuthenticatedAppCardProcessRouteImport.update({
     id: '/card-process',
     path: '/card-process',
-    getParentRoute: () => AuthenticatedAppRoute,
-  } as any)
-const AuthenticatedAppGuidanceRoute =
-  AuthenticatedAppGuidanceRouteImport.update({
-    id: '/guidance',
-    path: '/guidance',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
 const AuthenticatedAppHealthRoute = AuthenticatedAppHealthRouteImport.update({
@@ -300,7 +293,6 @@ export interface FileRoutesByFullPath {
   '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
   '/app/api': typeof AuthenticatedAppApiRoute
   '/app/card-process': typeof AuthenticatedAppCardProcessRoute
-  '/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/app/health': typeof AuthenticatedAppHealthRoute
   '/app/merge-info': typeof AuthenticatedAppMergeInfoRoute
   '/app/operations': typeof AuthenticatedAppOperationsRoute
@@ -340,7 +332,6 @@ export interface FileRoutesByTo {
   '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
   '/app/api': typeof AuthenticatedAppApiRoute
   '/app/card-process': typeof AuthenticatedAppCardProcessRoute
-  '/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/app/health': typeof AuthenticatedAppHealthRoute
   '/app/merge-info': typeof AuthenticatedAppMergeInfoRoute
   '/app/operations': typeof AuthenticatedAppOperationsRoute
@@ -384,7 +375,6 @@ export interface FileRoutesById {
   '/_authenticated/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
   '/_authenticated/app/api': typeof AuthenticatedAppApiRoute
   '/_authenticated/app/card-process': typeof AuthenticatedAppCardProcessRoute
-  '/_authenticated/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/_authenticated/app/health': typeof AuthenticatedAppHealthRoute
   '/_authenticated/app/merge-info': typeof AuthenticatedAppMergeInfoRoute
   '/_authenticated/app/operations': typeof AuthenticatedAppOperationsRoute
@@ -428,7 +418,6 @@ export interface FileRouteTypes {
     | '/admin/support-codes'
     | '/app/api'
     | '/app/card-process'
-    | '/app/guidance'
     | '/app/health'
     | '/app/merge-info'
     | '/app/operations'
@@ -468,7 +457,6 @@ export interface FileRouteTypes {
     | '/admin/support-codes'
     | '/app/api'
     | '/app/card-process'
-    | '/app/guidance'
     | '/app/health'
     | '/app/merge-info'
     | '/app/operations'
@@ -511,7 +499,6 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/support-codes'
     | '/_authenticated/app/api'
     | '/_authenticated/app/card-process'
-    | '/_authenticated/app/guidance'
     | '/_authenticated/app/health'
     | '/_authenticated/app/merge-info'
     | '/_authenticated/app/operations'
@@ -673,13 +660,6 @@ declare module '@tanstack/react-router' {
       path: '/card-process'
       fullPath: '/app/card-process'
       preLoaderRoute: typeof AuthenticatedAppCardProcessRouteImport
-      parentRoute: typeof AuthenticatedAppRoute
-    }
-    '/_authenticated/app/guidance': {
-      id: '/_authenticated/app/guidance'
-      path: '/guidance'
-      fullPath: '/app/guidance'
-      preLoaderRoute: typeof AuthenticatedAppGuidanceRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
     '/_authenticated/app/health': {
@@ -876,7 +856,6 @@ const AuthenticatedAdminRouteWithChildren =
 interface AuthenticatedAppRouteChildren {
   AuthenticatedAppApiRoute: typeof AuthenticatedAppApiRoute
   AuthenticatedAppCardProcessRoute: typeof AuthenticatedAppCardProcessRoute
-  AuthenticatedAppGuidanceRoute: typeof AuthenticatedAppGuidanceRoute
   AuthenticatedAppHealthRoute: typeof AuthenticatedAppHealthRoute
   AuthenticatedAppMergeInfoRoute: typeof AuthenticatedAppMergeInfoRoute
   AuthenticatedAppOperationsRoute: typeof AuthenticatedAppOperationsRoute
@@ -897,7 +876,6 @@ interface AuthenticatedAppRouteChildren {
 const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
   AuthenticatedAppApiRoute: AuthenticatedAppApiRoute,
   AuthenticatedAppCardProcessRoute: AuthenticatedAppCardProcessRoute,
-  AuthenticatedAppGuidanceRoute: AuthenticatedAppGuidanceRoute,
   AuthenticatedAppHealthRoute: AuthenticatedAppHealthRoute,
   AuthenticatedAppMergeInfoRoute: AuthenticatedAppMergeInfoRoute,
   AuthenticatedAppOperationsRoute: AuthenticatedAppOperationsRoute,

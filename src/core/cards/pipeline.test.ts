@@ -47,6 +47,27 @@ describe("card pipeline", () => {
     const f = buildMatchFile([normalizeItem({ info_name: "شحن القاهرة", info_value: "50" })], [{ info_id: "ship_cairo" }], [old, other]);
     expect(f.related_old_info.map((e) => e.id)).toEqual(["u1"]);
   });
+  it("reprocessing always puts the origin entry in the match file even when stage 3 did not request it", () => {
+    const f = buildMatchFile([normalizeItem({ info_name: "شحن القاهرة", info_value: "60" })], [{ info_id: "return_days" }], [old, other], old.id);
+    expect(f.related_old_info.map((e) => e.id).sort()).toEqual([old.id, other.id].sort());
+  });
+  it.each(["ship_cairo", "info_ship_cairo"])("matches full and bare information ids without rewriting them: %s", (info_id) => {
+    const f = buildMatchFile([normalizeItem({ info_name: "شحن القاهرة", info_value: "50" })], [{ info_id }], [old, other]);
+    expect(f.related_old_info).toEqual([old]);
+    expect(f.related_old_info[0]?.info_id).toBe("ship_cairo");
+  });
+  it("matches an unambiguous name but never chooses arbitrarily between duplicate names", () => {
+    const item = normalizeItem({ info_name: "شحن القاهرة", info_value: "50" });
+    expect(buildMatchFile([item], [{ info_name: "شحن القاهرة" }], [old, other]).related_old_info).toEqual([old]);
+    expect(buildMatchFile([item], [{ info_name: "شحن القاهرة" }], [old, { ...other, info_name: old.info_name }]).related_old_info).toEqual([]);
+    expect(buildMatchFile([item], [{ info_name: "شحن القاهرة", section_id: "shipping" }], [old, { ...other, info_name: old.info_name }]).related_old_info).toEqual([old]);
+  });
+  it("accepts bare identity and target ids in native decisions", () => {
+    const items = [{ ...old, info_id: "info_ship_cairo" }];
+    const [decision] = parseDecisions({ matching_results: [{ new_information: { information_id: "ship_cairo" }, decision: { action: "update", target_information_id: "info_ship_cairo" }, execution_data: { update_data: { value: "75" } } }] }, 1, items);
+    expect(decision).toMatchObject({ index: 0, kind: "update", target_id: "info_ship_cairo", changes: { info_value: "75" } });
+    expect(validateDecision(decision!, items[0], [old])).toBeNull();
+  });
   it("items without a decision go to review", () => {
     const d = parseDecisions({ decisions: [{ index: 0, decision: "create" }] }, 2);
     expect(d.map((x) => x.kind)).toEqual(["create", "review"]);
@@ -55,5 +76,17 @@ describe("card pipeline", () => {
     const item = normalizeItem({ section_name: "الشحن", info_name: "شحن القاهرة", info_value: "50" });
     expect(validateDecision({ index: 0, type: "", kind: "update", target_id: "u2", changes: { info_value: "50" }, reason: "", match: "" }, item, [old])).not.toBeNull();
     expect(validateDecision({ index: 0, type: "", kind: "update", target_id: "u1", changes: { info_value: "50" }, reason: "", match: "" }, item, [old])).toBeNull();
+  });
+});
+
+import { singleItem as _single } from "./pipeline";
+describe("one guidance card = one information", () => {
+  it("folds extra items into the first item's notes", () => {
+    const base = normalizeItem({ info_name: "شحن القطاعي", info_value: "75 ج" });
+    const extra = normalizeItem({ info_name: "شحن الجملة", info_value: "نظام مختلف" });
+    const out = _single([base, extra]);
+    expect(out).toHaveLength(1);
+    expect(out[0]!.info_name).toBe("شحن القطاعي");
+    expect(out[0]!.notes).toContain("شحن الجملة");
   });
 });

@@ -79,6 +79,7 @@ function LastUpdate() {
 function AppLayout() {
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [archOpen, setArchOpen] = useState(false);
   const { data, isLoading, error, refetch } = useQuery(accountQuery);
   const setWorkspace = useSetActiveWorkspace();
   const navigate = useNavigate();
@@ -110,8 +111,11 @@ function AppLayout() {
   const t = SYSTEMS[scope.system].terms;
   const sourceNav = [
     { to: "/app/catalog", label: t.items },
-    { to: "/app/guidance", label: "بطاقات التوجيه" },
-    { to: "/app/merge-info", label: "صفحة دمج المعلومات" },
+    { to: "/app/merge-info", label: "بطاقات وبيانات التوجيه" },
+    { to: "/app/operations", label: t.orders },
+    { to: "/app/customers", label: "العملاء" },
+  ];
+  const archNav = [
     { to: "/app/card-process", label: "معمارية معالجة بطاقات التوجيه" },
     { to: "/app/reply-process", label: "معمارية الرد على العملاء" },
   ];
@@ -124,7 +128,6 @@ function AppLayout() {
   const nav = [
     { to: "/app", label: "الرئيسية", exact: true },
     { to: "/app/conversations", label: "المحادثات" },
-    { to: "/app/customers", label: "العملاء" },
     { to: "/app/system-chat", label: "المساعد الذكي" },
   ];
 
@@ -150,7 +153,6 @@ function AppLayout() {
           <SidebarContent className="px-2">
             <SidebarMenu className="gap-1.5">
               {nav.map((n) => <NavLink key={n.to} {...n} />)}
-              <NavLink to="/app/operations" label={t.orders} />
               <SidebarMenuItem>
                 <Collapsible open={sourcesOpen} onOpenChange={setSourcesOpen}>
                   <CollapsibleTrigger asChild>
@@ -162,6 +164,21 @@ function AppLayout() {
                   <CollapsibleContent>
                     <SidebarMenuSub className="mx-2 my-1 translate-x-0 border-r border-l-0 px-2">
                       {sourceNav.map((n) => <SourceNavLink key={n.to} {...n} />)}
+                    </SidebarMenuSub>
+                  </CollapsibleContent>
+                </Collapsible>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <Collapsible open={archOpen} onOpenChange={setArchOpen}>
+                  <CollapsibleTrigger asChild>
+                    <SidebarMenuButton className="h-12 px-4 text-base" aria-label="المعماريات">
+                      <span>المعماريات</span>
+                      <ChevronDown aria-hidden="true" className={`mr-auto size-4 shrink-0 transition-transform ${archOpen ? "rotate-180" : ""}`} />
+                    </SidebarMenuButton>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <SidebarMenuSub className="mx-2 my-1 translate-x-0 border-r border-l-0 px-2">
+                      {archNav.map((n) => <SourceNavLink key={n.to} {...n} />)}
                     </SidebarMenuSub>
                   </CollapsibleContent>
                 </Collapsible>
