@@ -14,3 +14,10 @@ export function infoAttachments(entries: { attachments?: unknown }[], workspaceI
 export function attachmentNotes(v: unknown): string[] {
   return parseAttachments(v).map((a) => `${a.kind === "audio" ? "تسجيل صوتي" : "صورة"} مرفقة سترسل للعميل${a.understood?.trim() ? `: ${a.understood.trim()}` : ""}`);
 }
+
+/** Keep every existing attachment and add new ones, deduplicated by storage path (old first). */
+export function mergeAttachments(existing: unknown, added: unknown): Attachment[] {
+  const out = new Map<string, Attachment>();
+  for (const a of [...parseAttachments(existing), ...parseAttachments(added)]) if (!out.has(a.path)) out.set(a.path, a);
+  return [...out.values()];
+}

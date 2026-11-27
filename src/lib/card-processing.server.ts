@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
 import { INFO_FIELDS, indexOf, parseClassified, buildMatchFile, parseDecisions, type InfoItem } from "@/core/cards/pipeline";
+import { mergeAttachments } from "@/core/engine/media";
 import { executeDecision, type ExecutionResult, type ExecutionStore } from "@/core/cards/execution";
 
 type DB = SupabaseClient<Database>;
@@ -70,7 +71,9 @@ export async function runCardProcessing(db: DB, run: Run, prompts: Map<number, s
         if (r.error) throw new Error(r.error.message); return r.data.id;
       },
       async update(old, changes) {
-        let q = db.from("merge_info_entries").update(changes).eq("id", old.id).eq("workspace_id", run.workspace_id).eq("system", run.system);
+        // Updating an entry keeps its old pictures/voice notes and adds the card's media (no duplicates).
+        const attachments = json(mergeAttachments((old as { attachments?: unknown }).attachments, cardMedia));
+        let q = db.from("merge_info_entries").update({ ...changes, attachments }).eq("id", old.id).eq("workspace_id", run.workspace_id).eq("system", run.system);
         if (old.updated_at) q = q.eq("updated_at", old.updated_at);
         const r = await q.select("id").maybeSingle();
         if (r.error) throw new Error(r.error.message);
