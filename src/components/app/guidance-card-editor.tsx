@@ -12,6 +12,8 @@ import { MultiSelect } from "@/components/app/multi-select";
 import { FullScreenForm, FormSection, useFormSections } from "@/components/app/form-shell";
 import { Type, MessageSquareText, Globe } from "lucide-react";
 import { TitleCombobox } from "@/components/app/title-combobox";
+import { GuidanceMediaEditor } from "@/components/app/guidance-media-editor";
+import { parseAttachments } from "@/core/media";
 
 export const emptyCard: CardDraft = { title: "", description: "", item_ids: [], dont_text: "", status: "active", resolve_text: null };
 
@@ -26,16 +28,18 @@ export function CardEditor({ draft, cards, onClose, onSaved, context }: {
   const [runId, setRunId] = useState<string | null>(null);
   const runs = useQuery({ ...cardRunsQuery(s), refetchInterval: save.isPending ? 1000 : false });
   const run = save.data ?? runs.data?.find((r) => r.id === runId);
-  const busy = save.isPending;
+  const [uploading, setUploading] = useState(false);
+  const media = parseAttachments(v.do_media);
+  const busy = save.isPending || uploading;
 
   function submit() {
     if (busy) return;
-    if (!v.description.trim()) { toast.error("محتوى البطاقة إلزامي"); return; }
+    if (!v.description.trim() && !media.length) { toast.error("اكتب محتوى البطاقة أو أضف صورة/صوت"); return; }
     const id = crypto.randomUUID();
     setRunId(id);
     const current = cards.find((c) => c.id === v.id);
     const expectedVersion = run?.card_version ?? current?.version;
-    save.mutate({ text: v.description, title: v.title, runId: id, ...(v.id ? { cardId: v.id } : {}), ...(expectedVersion ? { expectedVersion } : {}) }, {
+    save.mutate({ text: v.description, media: media.map(({ kind, path, mime }) => ({ kind, path, mime })), title: v.title, runId: id, ...(v.id ? { cardId: v.id } : {}), ...(expectedVersion ? { expectedVersion } : {}) }, {
       onSuccess: async (r) => {
         setV((old) => ({ ...old, id: r.card_id }));
         if (r.status === "done") toast.success("انتهت معالجة البطاقة؛ التقرير ظاهر بالأسفل");
@@ -59,8 +63,9 @@ export function CardEditor({ draft, cards, onClose, onSaved, context }: {
       <FormSection tone="title" icon={Type} title="اسم البطاقة" plain filled={!!v.title.trim()}>
         <TitleCombobox value={v.title} onChange={(t) => setV({ ...v, title: t })} options={cards.map((c) => c.title ?? "")} />
       </FormSection>
-      <FormSection tone="do" icon={MessageSquareText} title="محتوى البطاقة" plain required filled={!!v.description.trim()}>
+      <FormSection tone="do" icon={MessageSquareText} title="محتوى البطاقة" plain required filled={!!v.description.trim() || media.length > 0}>
         <Textarea aria-label="محتوى البطاقة" disabled={busy} rows={8} value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} placeholder="اكتب محتوى البطاقة" />
+        <GuidanceMediaEditor scope={s} label="محتوى البطاقة" value={media} onChange={(a) => setV((o) => ({ ...o, do_media: a }))} onBusy={setUploading} />
       </FormSection>
       {busy && !run && <p role="status" className="text-sm text-muted-foreground">جارٍ استلام البطاقة…</p>}
       {runs.error && busy && <p role="alert" className="text-sm text-destructive">تعذر تحديث تقدم المعالجة: {runs.error.message}</p>}

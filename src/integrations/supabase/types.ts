@@ -2316,6 +2316,7 @@ export type Database = {
       }
       merge_info_entries: {
         Row: {
+          attachments: Json
           created_at: string
           do_not_use_when: string
           do_not_use_with_whom: string
@@ -2339,6 +2340,7 @@ export type Database = {
           workspace_id: string
         }
         Insert: {
+          attachments?: Json
           created_at?: string
           do_not_use_when?: string
           do_not_use_with_whom?: string
@@ -2362,6 +2364,7 @@ export type Database = {
           workspace_id: string
         }
         Update: {
+          attachments?: Json
           created_at?: string
           do_not_use_when?: string
           do_not_use_with_whom?: string

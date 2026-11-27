@@ -18,6 +18,7 @@ export interface MergeInfoEntry {
   status: string;
   source_method: string;
   updated_at: string;
+  attachments?: unknown;
 }
 
 /** Index of active entries from the Information Merge Page without actual values. */

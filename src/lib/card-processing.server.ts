@@ -56,6 +56,9 @@ export async function runCardProcessing(db: DB, run: Run, prompts: Map<number, s
       if (!item.info_id || index.some((e) => e.info_id === item.info_id)) item.info_id = `info_${crypto.randomUUID().slice(0, 8)}`;
       item.classification_status = "classified";
     }
+    // The card's own pictures/voice notes travel with the info it creates, so the reply engine can send them.
+    const cardRow = await db.from("guidance_cards").select("do_media").eq("id", run.card_id).eq("workspace_id", run.workspace_id).maybeSingle();
+    const cardMedia = json(cardRow.data?.do_media ?? []);
     await save({ decisions: json(decisions), stage: 6, execution: [] });
     const store: ExecutionStore = {
       async read(id) {
@@ -63,7 +66,7 @@ export async function runCardProcessing(db: DB, run: Run, prompts: Map<number, s
         if (r.error) throw new Error(r.error.message); return r.data;
       },
       async create(item) {
-        const r = await db.from("merge_info_entries").insert({ ...scope, ...fields(item) }).select("id").single();
+        const r = await db.from("merge_info_entries").insert({ ...scope, ...fields(item), attachments: cardMedia }).select("id").single();
         if (r.error) throw new Error(r.error.message); return r.data.id;
       },
       async update(old, changes) {

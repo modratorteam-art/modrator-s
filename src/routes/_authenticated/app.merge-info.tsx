@@ -8,6 +8,8 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { GuidanceMediaEditor, GuidanceMediaList } from "@/components/app/guidance-media-editor";
+import { parseAttachments } from "@/core/media";
 import { LoadingState, ErrorState, EmptyState, PageHeader } from "@/components/app/states";
 
 export const Route = createFileRoute("/_authenticated/app/merge-info")({
@@ -48,6 +50,7 @@ function MergeInfoPage() {
   const del = useDeleteMergeInfo(s);
   const [draft, setDraft] = useState<MergeInfoDraft | null>(null);
   const [showIndex, setShowIndex] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const canEdit = s.role === "owner" || s.role === "admin";
 
   const sections = new Map<string, { name: string; subs: Map<string, MergeInfoRow[]> }>();
@@ -60,7 +63,8 @@ function MergeInfoPage() {
 
   function submit() {
     if (!draft) return;
-    const miss = FIELDS.find((f) => f.required && !String(draft[f.key] ?? "").trim());
+    const hasMedia = parseAttachments(draft.attachments).length > 0;
+    const miss = FIELDS.find((f) => f.required && !(f.key === "info_value" && hasMedia) && !String(draft[f.key] ?? "").trim());
     if (miss) { toast.error(`اكتب: ${miss.label}`); return; }
     save.mutate(draft, { onSuccess: () => { toast.success("اتحفظت"); setDraft(null); }, onError: (e) => toast.error(e.message) });
   }
@@ -78,12 +82,16 @@ function MergeInfoPage() {
                 : <Input value={String(draft[f.key] ?? "")} onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })} />}
             </label>
           ))}
+          <div className="space-y-1 text-sm">
+            <span className="font-medium">صور وتسجيلات صوتية (تتبعت للعميل مع المعلومة)</span>
+            <GuidanceMediaEditor scope={s} label="المعلومة" value={parseAttachments(draft.attachments)} onChange={(a) => setDraft((d) => d && ({ ...d, attachments: a as never }))} onBusy={setUploading} />
+          </div>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={draft.status === "active"} onChange={(e) => setDraft({ ...draft, status: e.target.checked ? "active" : "inactive" })} />
             مفعّلة (المحرك يقرأها)
           </label>
           <div className="flex gap-2">
-            <Button onClick={submit} disabled={save.isPending}>حفظ</Button>
+            <Button onClick={submit} disabled={save.isPending || uploading}>حفظ</Button>
             <Button variant="outline" onClick={() => setDraft(null)}>إلغاء</Button>
           </div>
         </Card>
@@ -122,6 +130,7 @@ function MergeInfoPage() {
                   <div key={r.id} className="rounded-md border p-2 text-sm">
                     <p className="font-medium">{r.info_name} {r.status !== "active" && <span className="text-xs text-muted-foreground">(متوقفة)</span>}</p>
                     <p className="whitespace-pre-wrap text-muted-foreground">{r.info_value}</p>
+                    {parseAttachments(r.attachments).length > 0 && <div className="mt-2"><GuidanceMediaList value={parseAttachments(r.attachments)} /></div>}
                     {canEdit && (
                       <div className="mt-2 flex gap-2">
                         <Button size="sm" variant="secondary" onClick={() => { const { workspace_id: _w, system: _s, created_at: _c, updated_at: _u, ...d } = r; setDraft(d); }}>تعديل</Button>

@@ -1,0 +1,1 @@
+ALTER TABLE public.merge_info_entries ADD COLUMN IF NOT EXISTS attachments jsonb NOT NULL DEFAULT '[]'::jsonb;

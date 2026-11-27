@@ -76,7 +76,7 @@ export async function processEvent(db: DB, userId: string | null, a: ProcessArgs
         ...scope, conversation_id: conv.id, message_id: a.messageId ?? null, event_id: ins.data.id,
         node_id: escalated ? handoffNoticeNode("reply_engine") : "reply_engine",
         origin: "engine", mode, body: r.finalReply, sources: j([]),
-        hold_reason: escalated ? reason.slice(0, 400) : null, status: draftStatus(mode), attachments: j([]),
+        hold_reason: escalated ? reason.slice(0, 400) : null, status: draftStatus(mode), attachments: j(r.attachments),
       }).select("id").single();
       if (dr.error) throw new Error(dr.error.message);
       drafts.push(dr.data.id);

@@ -18,7 +18,7 @@ export function useProcessCard(s: Scope) {
   const fn = useServerFn(processGuidanceCard);
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { text: string; title?: string; runId?: string; cardId?: string; expectedVersion?: number }) => fn({ data: { ...v, workspaceId: s.workspaceId, system: s.system } }),
+    mutationFn: (v: { text: string; media?: { kind: "image" | "audio"; path: string; mime: string }[]; title?: string; runId?: string; cardId?: string; expectedVersion?: number }) => fn({ data: { ...v, workspaceId: s.workspaceId, system: s.system } }),
     onSettled: () => Promise.all(["guidance", "guidance-card", "card-runs", "merge-info", "merge-issues"].map((key) => qc.invalidateQueries({ queryKey: [key, ...scopeKey(s)] }))),
   });
 }

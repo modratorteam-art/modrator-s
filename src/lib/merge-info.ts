@@ -10,7 +10,7 @@ export type MergeInfoDraft = Omit<MergeInfoRow, "id" | "workspace_id" | "system"
 export const emptyMergeInfo = (): MergeInfoDraft => ({
   section_name: "", section_id: "", subsection_name: "", subsection_id: "", info_name: "", info_id: "", info_value: "",
   use_when: "", do_not_use_when: "", usage_conditions: "", use_with_whom: "", do_not_use_with_whom: "", priority: "",
-  status: "active", source_method: "ثابتة", notes: "",
+  status: "active", source_method: "ثابتة", notes: "", attachments: [],
 });
 
 export const mergeInfoQuery = (s: Scope) =>

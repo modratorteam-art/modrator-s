@@ -9,6 +9,8 @@ import type { Stage5Result } from "@/core/engine/stage5";
 import { parseStage6, stage6Input, stage6Instructions } from "@/core/engine/stage6";
 import { buildConversationState, type ConversationState } from "@/core/engine/stage7";
 import { executeStage5 } from "./stage5-actions.server";
+import { attachmentNotes, infoAttachments } from "@/core/engine/media";
+import type { Attachment } from "@/core/media";
 
 type DB = SupabaseClient<Database>;
 type Conv = Database["public"]["Tables"]["conversations"]["Row"];
@@ -22,12 +24,13 @@ export interface ReplyStagesOutput {
   conversationState: ConversationState;
   itemId: string | null;
   autoReplyEnabled: boolean;
+  attachments: Attachment[];
 }
 
 export async function runReplyStages(db: DB, conv: Conv, a: { text: string; messageId: string | null; key: string }): Promise<ReplyStagesOutput> {
   const scope = { workspace_id: conv.workspace_id, system: conv.system };
   const [mergeEntries, msgs, last, items, settings, prompts] = await Promise.all([
-    db.from("merge_info_entries").select("section_name, section_id, subsection_name, subsection_id, info_name, info_id, info_value, use_when, do_not_use_when, usage_conditions, use_with_whom, do_not_use_with_whom, priority, status, source_method, updated_at").eq("workspace_id", scope.workspace_id).eq("system", scope.system).eq("status", "active"),
+    db.from("merge_info_entries").select("section_name, section_id, subsection_name, subsection_id, info_name, info_id, info_value, use_when, do_not_use_when, usage_conditions, use_with_whom, do_not_use_with_whom, priority, status, source_method, updated_at, attachments").eq("workspace_id", scope.workspace_id).eq("system", scope.system).eq("status", "active"),
     db.from("messages").select("id, direction, body").eq("conversation_id", conv.id).order("created_at", { ascending: false }).limit(6),
     db.from("engine_events").select("payload").eq("conversation_id", conv.id).not("payload->conversation_state", "is", null).order("created_at", { ascending: false }).limit(1),
     db.from("catalog_items").select("id, name").eq("workspace_id", scope.workspace_id).eq("system", scope.system).eq("status", "active"),
@@ -84,9 +87,10 @@ export async function runReplyStages(db: DB, conv: Conv, a: { text: string; mess
   const strip = (r: Record<string, unknown> | null | undefined) => r ? Object.fromEntries(Object.entries(r).filter(([k]) => !["workspace_id", "system", "created_by"].includes(k))) : null;
 
   // Stage 3 — merge into one file for Stage 4.
+  const usedInfo = requestedInfo(entries, stage1.requestedIds);
   const customerOps = (records?.data ?? []).map((o) => strip(o as Record<string, unknown>));
   const unified = mergeFile({
-    stage1, products, info: requestedInfo(entries, stage1.requestedIds),
+    stage1, products, info: usedInfo.map(({ attachments, ...e }) => ({ ...e, ...(attachmentNotes(attachments).length ? { notes_on_attachments: attachmentNotes(attachments) } : {}) })) as typeof usedInfo,
     customerRecords: {
       العميل: strip(customer?.data as Record<string, unknown> | null),
       ...(isEcommerce ? { الطلبات: customerOps } : { الحجوزات: customerOps }),
@@ -123,5 +127,5 @@ export async function runReplyStages(db: DB, conv: Conv, a: { text: string; mess
     if (up.error) console.error("conversation item sync failed", up.error.message);
   }
 
-  return { unified, stage4, stage5, finalReply, conversationState, itemId: primaryItemId, autoReplyEnabled: settings.data?.auto_reply_enabled === true };
+  return { unified, stage4, stage5, finalReply, conversationState, itemId: primaryItemId, autoReplyEnabled: settings.data?.auto_reply_enabled === true, attachments: finalReply ? infoAttachments(usedInfo, scope.workspace_id, scope.system) : [] };
 }
