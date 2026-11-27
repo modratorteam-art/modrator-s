@@ -118,6 +118,7 @@ function AppLayout() {
   const settingsNav = [
     { to: "/app/wallet", label: "المحفظة" },
     { to: "/app/health", label: "سلامة الربط والإرسال" },
+    { to: "/app/api", label: "الاتصال بالـ API" },
     { to: "/app/settings", label: "الإعدادات" },
   ];
   const nav = [

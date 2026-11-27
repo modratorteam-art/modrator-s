@@ -161,6 +161,7 @@ export async function executeStage5(db: DB, conv: Conv, stage4: Stage4Result, un
       return buildActionResult({ stage4, status: "فشل", executedAction: "إنشاء طلب جديد", resultText: "فشل حفظ بنود الطلب وتم التراجع", resultingData: {}, confirmed: false, confirmationNote: "تم التراجع عن الطلب", failureReason: li.error.message, nextStep: "إعادة محاولة", ranAction: true });
     }
     await supabaseAdmin.from("conversations").update({ order_id: orderId, customer_id: customerId, order_draft: j({}) }).eq("id", conv.id);
+    if (!conv.is_test) await (await import("./api-connect.server")).notifyExternal(supabaseAdmin, conv.workspace_id, "order.created", { ...oIns.data, recipient_name: draft.recipient_name, phone: draft.phone, shipping_address: draft.shipping_address, shipping_city: draft.governorate, items: [{ name: item.name, quantity: draft.quantity, unit_price: unit }] });
     return buildActionResult({ stage4, status: "نجح", executedAction: "إنشاء طلب جديد", resultText: "تم إنشاء الطلب وحفظ بنوده والتحقق منه بنجاح", resultingData: { order: oIns.data, item: item.name, quantity: draft.quantity, unit_price: unit }, confirmed: true, confirmationNote: "تم التحقق من حفظ الطلب وبنوده في قاعدة البيانات", nextStep: "تسليم", ranAction: true });
   }
 

@@ -24,6 +24,7 @@ import { Route as AuthenticatedAdminPaymentsRouteImport } from './routes/_authen
 import { Route as AuthenticatedAdminPricingRouteImport } from './routes/_authenticated/admin.pricing'
 import { Route as AuthenticatedAdminSupportCodesRouteImport } from './routes/_authenticated/admin.support-codes'
 import { Route as AuthenticatedAppIndexRouteImport } from './routes/_authenticated/app.index'
+import { Route as AuthenticatedAppApiRouteImport } from './routes/_authenticated/app.api'
 import { Route as AuthenticatedAppCardProcessRouteImport } from './routes/_authenticated/app.card-process'
 import { Route as AuthenticatedAppGuidanceRouteImport } from './routes/_authenticated/app.guidance'
 import { Route as AuthenticatedAppHealthRouteImport } from './routes/_authenticated/app.health'
@@ -48,6 +49,7 @@ import { Route as ApiPublicMetaDeletionStatusRouteImport } from './routes/api/pu
 import { Route as ApiPublicPricingSyncRouteImport } from './routes/api/public/pricing/sync'
 import { Route as ApiPublicWhatsappWebhookRouteImport } from './routes/api/public/whatsapp/webhook'
 import { Route as ApiPublicMetaOauthCallbackRouteImport } from './routes/api/public/meta/oauth/callback'
+import { Route as ApiPublicV1WorkspaceIdSplatRouteImport } from './routes/api/public/v1/$workspaceId/$'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -128,6 +130,11 @@ const AuthenticatedAdminSupportCodesRoute =
 const AuthenticatedAppIndexRoute = AuthenticatedAppIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AuthenticatedAppRoute,
+} as any)
+const AuthenticatedAppApiRoute = AuthenticatedAppApiRouteImport.update({
+  id: '/api',
+  path: '/api',
   getParentRoute: () => AuthenticatedAppRoute,
 } as any)
 const AuthenticatedAppCardProcessRoute =
@@ -271,6 +278,12 @@ const ApiPublicMetaOauthCallbackRoute =
     path: '/api/public/meta/oauth/callback',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicV1WorkspaceIdSplatRoute =
+  ApiPublicV1WorkspaceIdSplatRouteImport.update({
+    id: '/api/public/v1/$workspaceId/$',
+    path: '/api/public/v1/$workspaceId/$',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -285,6 +298,7 @@ export interface FileRoutesByFullPath {
   '/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
+  '/app/api': typeof AuthenticatedAppApiRoute
   '/app/card-process': typeof AuthenticatedAppCardProcessRoute
   '/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/app/health': typeof AuthenticatedAppHealthRoute
@@ -311,6 +325,7 @@ export interface FileRoutesByFullPath {
   '/app/conversations/': typeof AuthenticatedAppConversationsIndexRoute
   '/app/customers/': typeof AuthenticatedAppCustomersIndexRoute
   '/api/public/meta/oauth/callback': typeof ApiPublicMetaOauthCallbackRoute
+  '/api/public/v1/$workspaceId/$': typeof ApiPublicV1WorkspaceIdSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -323,6 +338,7 @@ export interface FileRoutesByTo {
   '/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
+  '/app/api': typeof AuthenticatedAppApiRoute
   '/app/card-process': typeof AuthenticatedAppCardProcessRoute
   '/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/app/health': typeof AuthenticatedAppHealthRoute
@@ -349,6 +365,7 @@ export interface FileRoutesByTo {
   '/app/conversations': typeof AuthenticatedAppConversationsIndexRoute
   '/app/customers': typeof AuthenticatedAppCustomersIndexRoute
   '/api/public/meta/oauth/callback': typeof ApiPublicMetaOauthCallbackRoute
+  '/api/public/v1/$workspaceId/$': typeof ApiPublicV1WorkspaceIdSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -365,6 +382,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/_authenticated/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/_authenticated/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
+  '/_authenticated/app/api': typeof AuthenticatedAppApiRoute
   '/_authenticated/app/card-process': typeof AuthenticatedAppCardProcessRoute
   '/_authenticated/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/_authenticated/app/health': typeof AuthenticatedAppHealthRoute
@@ -391,6 +409,7 @@ export interface FileRoutesById {
   '/_authenticated/app/conversations/': typeof AuthenticatedAppConversationsIndexRoute
   '/_authenticated/app/customers/': typeof AuthenticatedAppCustomersIndexRoute
   '/api/public/meta/oauth/callback': typeof ApiPublicMetaOauthCallbackRoute
+  '/api/public/v1/$workspaceId/$': typeof ApiPublicV1WorkspaceIdSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -407,6 +426,7 @@ export interface FileRouteTypes {
     | '/admin/payments'
     | '/admin/pricing'
     | '/admin/support-codes'
+    | '/app/api'
     | '/app/card-process'
     | '/app/guidance'
     | '/app/health'
@@ -433,6 +453,7 @@ export interface FileRouteTypes {
     | '/app/conversations/'
     | '/app/customers/'
     | '/api/public/meta/oauth/callback'
+    | '/api/public/v1/$workspaceId/$'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -445,6 +466,7 @@ export interface FileRouteTypes {
     | '/admin/payments'
     | '/admin/pricing'
     | '/admin/support-codes'
+    | '/app/api'
     | '/app/card-process'
     | '/app/guidance'
     | '/app/health'
@@ -471,6 +493,7 @@ export interface FileRouteTypes {
     | '/app/conversations'
     | '/app/customers'
     | '/api/public/meta/oauth/callback'
+    | '/api/public/v1/$workspaceId/$'
   id:
     | '__root__'
     | '/'
@@ -486,6 +509,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/payments'
     | '/_authenticated/admin/pricing'
     | '/_authenticated/admin/support-codes'
+    | '/_authenticated/app/api'
     | '/_authenticated/app/card-process'
     | '/_authenticated/app/guidance'
     | '/_authenticated/app/health'
@@ -512,6 +536,7 @@ export interface FileRouteTypes {
     | '/_authenticated/app/conversations/'
     | '/_authenticated/app/customers/'
     | '/api/public/meta/oauth/callback'
+    | '/api/public/v1/$workspaceId/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -526,6 +551,7 @@ export interface RootRouteChildren {
   ApiPublicPricingSyncRoute: typeof ApiPublicPricingSyncRoute
   ApiPublicWhatsappWebhookRoute: typeof ApiPublicWhatsappWebhookRoute
   ApiPublicMetaOauthCallbackRoute: typeof ApiPublicMetaOauthCallbackRoute
+  ApiPublicV1WorkspaceIdSplatRoute: typeof ApiPublicV1WorkspaceIdSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -633,6 +659,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/app/'
       preLoaderRoute: typeof AuthenticatedAppIndexRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/api': {
+      id: '/_authenticated/app/api'
+      path: '/api'
+      fullPath: '/app/api'
+      preLoaderRoute: typeof AuthenticatedAppApiRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
     '/_authenticated/app/card-process': {
@@ -803,6 +836,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicMetaOauthCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/v1/$workspaceId/$': {
+      id: '/api/public/v1/$workspaceId/$'
+      path: '/api/public/v1/$workspaceId/$'
+      fullPath: '/api/public/v1/$workspaceId/$'
+      preLoaderRoute: typeof ApiPublicV1WorkspaceIdSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -834,6 +874,7 @@ const AuthenticatedAdminRouteWithChildren =
   AuthenticatedAdminRoute._addFileChildren(AuthenticatedAdminRouteChildren)
 
 interface AuthenticatedAppRouteChildren {
+  AuthenticatedAppApiRoute: typeof AuthenticatedAppApiRoute
   AuthenticatedAppCardProcessRoute: typeof AuthenticatedAppCardProcessRoute
   AuthenticatedAppGuidanceRoute: typeof AuthenticatedAppGuidanceRoute
   AuthenticatedAppHealthRoute: typeof AuthenticatedAppHealthRoute
@@ -854,6 +895,7 @@ interface AuthenticatedAppRouteChildren {
 }
 
 const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
+  AuthenticatedAppApiRoute: AuthenticatedAppApiRoute,
   AuthenticatedAppCardProcessRoute: AuthenticatedAppCardProcessRoute,
   AuthenticatedAppGuidanceRoute: AuthenticatedAppGuidanceRoute,
   AuthenticatedAppHealthRoute: AuthenticatedAppHealthRoute,
@@ -902,6 +944,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicPricingSyncRoute: ApiPublicPricingSyncRoute,
   ApiPublicWhatsappWebhookRoute: ApiPublicWhatsappWebhookRoute,
   ApiPublicMetaOauthCallbackRoute: ApiPublicMetaOauthCallbackRoute,
+  ApiPublicV1WorkspaceIdSplatRoute: ApiPublicV1WorkspaceIdSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

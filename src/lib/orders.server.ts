@@ -192,6 +192,7 @@ async function createOrder(db: DB, conv: Conv, item: Item, d: OrderDraft, pick: 
   const cu = await a.from("conversations").update({ order_id: id, customer_id: customerId, order_draft: j({}) }).eq("id", conv.id);
   if (cu.error) console.error("conversation order link failed", cu.error.message);
   conv.order_id = id; conv.customer_id = customerId;
+  if (!conv.is_test) await (await import("./api-connect.server")).notifyExternal(a, conv.workspace_id, "order.created", { id, reference, status: "pending", total: t.total, currency: item.currency || "EGP", recipient_name: d.recipient_name, phone: d.phone, shipping_address: d.shipping_address, shipping_city: d.governorate, items: [{ name: item.name, option: p.option ?? null, quantity: qty, unit_price: p.unit }] });
   void db;
   return { kind: "reply", orderId: id, done: true, reference, reason: "تم تسجيل الطلب في قاعدة البيانات",
     body: confirmationText({ reference, itemName: item.name, option: p.option, unitPrice: p.unit, quantity: qty, recipient: d.recipient_name!, phone: d.phone!, altPhone: d.alt_phone ?? null, address: d.shipping_address!, governorate: d.governorate!, notes: d.notes ?? null, ...t }) };
