@@ -3,6 +3,7 @@ import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { scopeKey, type Scope } from "./scope";
+import { subsectionId } from "@/core/cards/identifiers";
 
 export type MergeInfoRow = Database["public"]["Tables"]["merge_info_entries"]["Row"];
 export type MergeInfoDraft = Omit<MergeInfoRow, "id" | "workspace_id" | "system" | "created_at" | "updated_at"> & { id?: string };
@@ -28,8 +29,10 @@ export function useSaveMergeInfo(s: Scope) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, ...d }: MergeInfoDraft) => {
+      const entries = await qc.ensureQueryData(mergeInfoQuery(s));
+      d.subsection_id = subsectionId(d, entries.filter((entry) => entry.id !== id));
       const r = id
-        ? await supabase.from("merge_info_entries").update(d).eq("id", id).eq("workspace_id", s.workspaceId)
+        ? await supabase.from("merge_info_entries").update(d).eq("id", id).eq("workspace_id", s.workspaceId).eq("system", s.system)
         : await supabase.from("merge_info_entries").insert({ ...d, workspace_id: s.workspaceId, system: s.system });
       if (r.error) throw new Error(r.error.code === "23505" ? "المعرّف ده مستخدم قبل كده لمعلومة تانية" : r.error.message);
     },

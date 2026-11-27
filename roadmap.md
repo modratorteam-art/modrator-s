@@ -1,4 +1,10 @@
 # Roadmap
+## Current request: repair subsection identifiers
+- [x] Generate and reuse subsection identifiers within each section in card processing and the editor
+- [x] Backfill missing identifiers and enforce named subsections at save time; live database reports zero missing ids
+- [x] Run 30 focused tests (all passed) and inspect the preview build (OK)
+- [ ] Signed-in editor verification — blocked: user-managed authentication cannot mint a session; browser redirects to /auth
+
 ## Current request: remove standalone card-processing instructions page
 - [x] Remove the standalone page, sidebar link and its dedicated data module
 - [x] Keep prompt storage and editing exclusively connected to the architecture page; update missing-prompt guidance

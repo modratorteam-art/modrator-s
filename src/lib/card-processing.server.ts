@@ -3,6 +3,7 @@ import type { Database, Json } from "@/integrations/supabase/types";
 import { INFO_FIELDS, indexOf, parseClassified, buildMatchFile, parseDecisions, type InfoItem } from "@/core/cards/pipeline";
 import { mergeAttachments } from "@/core/engine/media";
 import { executeDecision, type ExecutionResult, type ExecutionStore } from "@/core/cards/execution";
+import { subsectionId } from "@/core/cards/identifiers";
 
 type DB = SupabaseClient<Database>;
 type Run = Database["public"]["Tables"]["card_processing_runs"]["Row"];
@@ -53,9 +54,10 @@ export async function runCardProcessing(db: DB, run: Run, prompts: Map<number, s
       if (!item.section_name) item.section_name = "معلومات عامة";
       const sec = index.find((e) => e.section_name === item.section_name);
       if (!item.section_id || !index.some((e) => e.section_id === item.section_id && e.section_name === item.section_name)) item.section_id = sec?.section_id || `sec_${crypto.randomUUID().slice(0, 8)}`;
-      if (item.subsection_id && !index.some((e) => e.section_id === item.section_id && e.subsection_id === item.subsection_id)) item.subsection_id = item.subsection_name ? `sub_${crypto.randomUUID().slice(0, 8)}` : "";
+      item.subsection_id = subsectionId(item, index);
       if (!item.info_id || index.some((e) => e.info_id === item.info_id)) item.info_id = `info_${crypto.randomUUID().slice(0, 8)}`;
       item.classification_status = "classified";
+      index.push({ section_id: item.section_id, section_name: item.section_name, subsection_id: item.subsection_id, subsection_name: item.subsection_name, info_id: item.info_id, info_name: item.info_name });
     }
     // The card's own pictures/voice notes travel with the info it creates, so the reply engine can send them.
     const cardRow = await db.from("guidance_cards").select("do_media").eq("id", run.card_id).eq("workspace_id", run.workspace_id).maybeSingle();

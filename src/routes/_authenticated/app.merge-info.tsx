@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { GuidanceMediaEditor, GuidanceMediaList } from "@/components/app/guidance-media-editor";
 import { parseAttachments } from "@/core/media";
 import { LoadingState, ErrorState, EmptyState, PageHeader } from "@/components/app/states";
+import { subsectionId } from "@/core/cards/identifiers";
 
 export const Route = createFileRoute("/_authenticated/app/merge-info")({
   head: () => ({
@@ -53,6 +54,15 @@ function MergeInfoPage() {
   const [uploading, setUploading] = useState(false);
   const canEdit = s.role === "owner" || s.role === "admin";
 
+  function changeField(key: keyof MergeInfoDraft, value: string) {
+    if (!draft) return;
+    const next = { ...draft, [key]: value };
+    if (key === "subsection_name" || key === "section_id") {
+      next.subsection_id = subsectionId({ ...next, subsection_id: "" }, (data ?? []).filter((entry) => entry.id !== draft.id));
+    }
+    setDraft(next);
+  }
+
   const sections = new Map<string, { name: string; subs: Map<string, MergeInfoRow[]> }>();
   for (const r of data ?? []) {
     const sec = sections.get(r.section_id) ?? { name: r.section_name, subs: new Map() };
@@ -79,7 +89,7 @@ function MergeInfoPage() {
               <span className="font-medium">{f.label}{f.required && " *"}</span>
               {f.long
                 ? <Textarea value={String(draft[f.key] ?? "")} onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })} />
-                : <Input value={String(draft[f.key] ?? "")} onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })} />}
+                : <Input value={String(draft[f.key] ?? "")} onChange={(e) => changeField(f.key, e.target.value)} />}
             </label>
           ))}
           <div className="space-y-1 text-sm">
@@ -133,7 +143,7 @@ function MergeInfoPage() {
                     {parseAttachments(r.attachments).length > 0 && <div className="mt-2"><GuidanceMediaList value={parseAttachments(r.attachments)} /></div>}
                     {canEdit && (
                       <div className="mt-2 flex gap-2">
-                        <Button size="sm" variant="secondary" onClick={() => { const { workspace_id: _w, system: _s, created_at: _c, updated_at: _u, ...d } = r; setDraft(d); }}>تعديل</Button>
+                        <Button size="sm" variant="secondary" onClick={() => { const { workspace_id: _w, system: _s, created_at: _c, updated_at: _u, ...d } = r; setDraft({ ...d, subsection_id: subsectionId(d, data ?? []) }); }}>تعديل</Button>
                         <Button size="sm" variant="destructive" disabled={del.isPending} onClick={() => { if (confirm("حذف المعلومة؟")) del.mutate(r.id, { onError: (e) => toast.error(e.message) }); }}>حذف</Button>
                       </div>
                     )}

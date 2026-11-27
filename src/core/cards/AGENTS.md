@@ -2,3 +2,4 @@
 - Run stages 1–7 in order; stages 2, 3, 5 and 7 use scoped persisted prompts verbatim, without fallback prompts, so owner instructions remain authoritative.
 - Keep decision validation and read-back verification in the tested execution module, and persist actual per-decision results before asking AI for the summary, so a proposed action is never presented as executed.
 - New info lacking approved ids is created directly (known section reused by name, else system-generated ids) instead of becoming a review request, because owners must see processed info on the merge page.
+- Subsection identifiers are resolved by the shared identifiers helper and enforced by an invoker-rights database trigger within workspace/system/section; reuse named siblings and register new batch entries immediately to prevent missing or competing identifiers.
