@@ -1,4 +1,10 @@
 # Roadmap
+## Current request: independent eleven-stage automatic reply engine
+- [ ] Add independent architecture definitions, eleven-stage orchestration and component traces
+- [ ] Add scoped run/step/prompt storage and connect Guidance Cards 2 + Reply Conditions
+- [ ] Add visual architecture inspector, prompt editing and persisted live results without replacing existing engines
+- [ ] Test pipeline ordering, parallel groups, scoped retrieval and truthful execution; verify authenticated live flow
+
 ## Current request: edit all execution report data and media
 - [x] Add per-field save/cancel editing for every execution report field, preserving unrelated data
 - [x] Add image/audio upload, recording and attachment removal with explicit save/cancel
