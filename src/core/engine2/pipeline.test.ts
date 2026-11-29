@@ -100,12 +100,99 @@ describe('independent eleven-stage architecture', () => {
     await expect(runPipeline(f.deps, input)).rejects.toThrow();
     expect(f.ai.mock.calls.map(x => x[0])).not.toContain('approve');
   });
+  it.each(['failure', 'malformed'])('continues through stages 9–11 with no approved cards after approval %s', async mode => {
+    const f = fixture();
+    const ai = f.deps.ai;
+    f.deps.ai = async (component, value, format) => {
+      if (component === 'approve') {
+        if (mode === 'failure') throw new Error('approval failed');
+        return { evaluations: [{ id: 'product-id', conditions: 'broken' }] };
+      }
+      return ai(component, value, format);
+    };
+    const result = await runPipeline(f.deps, input);
+    expect(result.approval).toEqual({ evaluations: [], approved: [] });
+    expect(f.starts.filter(x => x.component === 'stage').map(x => x.stage)).toEqual([1,2,3,4,5,6,7,8,9,10,11]);
+    expect(f.ai.mock.calls.find(c => c[0] === 'decide')?.[1]).toMatchObject({ approved: [] });
+    expect(f.execute).toHaveBeenCalledWith(decision, result.finalTable);
+    expect(f.writer).toHaveBeenCalledWith(expect.objectContaining({ approved: [] }));
+    expect(result.finalReply).toBe('الرد النهائي');
+  });
+  it('does not bypass the outer stage guard when approval is stopped', async () => {
+    const f = fixture();
+    const trace = f.deps.trace;
+    f.deps.trace = async (stage, component, value, work) => {
+      if (stage === 8 && component === 'stage') throw new Error('engine stopped');
+      return trace(stage, component, value, work);
+    };
+    await expect(runPipeline(f.deps, input)).rejects.toThrow('engine stopped');
+    expect(f.writer).not.toHaveBeenCalled();
+  });
+  it('still checks the next stage guard after recovering an approval exception', async () => {
+    const f = fixture();
+    const trace = f.deps.trace;
+    f.deps.trace = async (stage, component, value, work) => {
+      if (stage === 8 && component === 'approve') throw new Error('approval unavailable');
+      if (stage === 9 && component === 'stage') throw new Error('engine revision changed');
+      return trace(stage, component, value, work);
+    };
+    await expect(runPipeline(f.deps, input)).rejects.toThrow('engine revision changed');
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(f.writer).not.toHaveBeenCalled();
+  });
 });
 describe('information nomination and approval', () => {
   it('rejects invented information ids', () => expect(() => validateCandidates({ candidates: [{ id: 'other', reason: 'x' }] }, [{ id: 'card' }])).toThrow());
   it('deduplicates nominated ids', () => expect(validateCandidates({ candidates: [{ id: 'card', reason: 'a' }, { id: 'card', reason: 'b' }] }, [{ id: 'card' }])).toHaveLength(1));
   it('approves only after all linked conditions match', () => expect(validateApproval({ evaluations: [{ id: 'card', reason: '', conditions: [{ id: 'condition', status: 'matched', reason: '' }] }] }, [info]).approved).toEqual([info]));
   it.each(['unknown', 'not_matched'])('does not approve a %s condition', status => expect(validateApproval({ evaluations: [{ id: 'card', reason: '', conditions: [{ id: 'condition', status, reason: '' }] }] }, [info]).approved).toEqual([]));
-  it('rejects missing condition evaluations', () => expect(() => validateApproval({ evaluations: [{ id: 'card', reason: '', conditions: [] }] }, [info])).toThrow());
-  it('rejects invented condition evaluations', () => expect(() => validateApproval({ evaluations: [{ id: 'card', reason: '', conditions: [{ id: 'fake', status: 'matched', reason: '' }] }] }, [info])).toThrow());
+  it('safely excludes missing condition evaluations', () => expect(validateApproval({ evaluations: [{ id: 'card', reason: '', conditions: [] }] }, [info]).approved).toEqual([]));
+  it('safely excludes invented condition evaluations', () => expect(validateApproval({ evaluations: [{ id: 'card', reason: '', conditions: [{ id: 'fake', status: 'matched', reason: '' }] }] }, [info]).approved).toEqual([]));
+  it.each([null, {}, { evaluations: 'broken' }, { evaluations: [null] }, { evaluations: [{ id: 'card', reason: '', conditions: [{ id: 'condition', status: 'invalid', reason: '' }] }] }])('returns no approvals for malformed data: %j', raw => {
+    expect(() => validateApproval(raw, [info])).not.toThrow();
+    expect(validateApproval(raw, [info])).toEqual({ evaluations: [], approved: [] });
+  });
+  const evaluation = (id: string, ids = ['condition']) => ({ id, reason: 'دليل', conditions: ids.map(id => ({ id, status: 'matched', reason: 'من السجلات' })) });
+  const other: Information = { ...info, id: 'other-card', conditions: [{ id: 'other-condition', category: 'order', label: 'شرط آخر' }] };
+  it('repairs an external evaluation id using the exact condition ids among multiple cards', () => {
+    const result = validateApproval({ evaluations: [evaluation('product-id')] }, [other, info]);
+    expect(result.evaluations).toEqual([evaluation('card')]);
+    expect(result.approved).toEqual([info]);
+  });
+  it('repairs the only card id but still rejects a mismatched condition', () => {
+    expect(validateApproval({ evaluations: [evaluation('customer-id')] }, [info]).evaluations).toEqual([evaluation('card')]);
+    expect(validateApproval({ evaluations: [evaluation('customer-id', ['fake'])] }, [info]).approved).toEqual([]);
+  });
+  it('preserves direct matches before considering recoverable ids', () => {
+    const result = validateApproval({ evaluations: [evaluation('external'), evaluation('card')] }, [info, other]);
+    expect(result.evaluations).toEqual([evaluation('card')]);
+    expect(result.approved).toEqual([info]);
+  });
+  it('does not reassign a direct match with the wrong conditions to another card', () => {
+    expect(validateApproval({ evaluations: [evaluation('other-card')] }, [info, other]).approved).toEqual([]);
+  });
+  it('rejects ambiguous condition matches rather than guessing a card', () => {
+    expect(validateApproval({ evaluations: [evaluation('external')] }, [info, { ...info, id: 'same-conditions' }]).approved).toEqual([]);
+  });
+  it('excludes duplicate card evaluations while retaining an independently valid card', () => {
+    expect(validateApproval({ evaluations: [evaluation('card'), evaluation('card'), evaluation('other-card', ['other-condition'])] }, [info, other]).approved).toEqual([other]);
+  });
+  it('retains valid cards when another evaluation is malformed', () => {
+    expect(validateApproval({ evaluations: [evaluation('card'), { id: 'other-card', conditions: null }] }, [info, other]).approved).toEqual([info]);
+  });
+  it('requires every distinct linked condition to be matched', () => {
+    const multi = { ...info, conditions: [...info.conditions, ...other.conditions] };
+    expect(validateApproval({ evaluations: [evaluation('card')] }, [multi]).approved).toEqual([]);
+    expect(validateApproval({ evaluations: [evaluation('card', ['condition', 'condition'])] }, [multi]).approved).toEqual([]);
+    for (const status of ['unknown', 'not_matched']) {
+      const ev = evaluation('card', ['condition', 'other-condition']);
+      const last = ev.conditions[1];
+      if (last) last.status = status;
+      expect(validateApproval({ evaluations: [ev] }, [multi]).approved).toEqual([]);
+    }
+    expect(validateApproval({ evaluations: [evaluation('card', ['other-condition', 'condition'])] }, [multi]).approved).toEqual([multi]);
+  });
+  it('does not approve a card without conditions', () => {
+    expect(validateApproval({ evaluations: [evaluation('card', [])] }, [{ ...info, conditions: [] }]).approved).toEqual([]);
+  });
 });

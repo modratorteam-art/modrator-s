@@ -1,4 +1,10 @@
 # Roadmap
+## Current request: Engine2 Stage 8 approval recovery
+- [x] Repair card-id matching and reject incomplete, ambiguous or non-matched conditions safely
+- [x] Isolate approval failures, preserve later stages and harden default/saved approval prompts
+- [x] Run requested pipeline tests and focused regressions; verify build status
+- [ ] Live signed-in customer reply verification — blocked: user-managed Supabase cannot mint a session; full pipeline recovery verified with mocked AI/read/execution dependencies
+
 ## Current request: adopt the eleven-stage engine exclusively (uploaded execution brief)
 - [ ] Explain who forms the latest customer-conversation update and at which stage
 - [ ] Phase 1: remove specified retired tables/functions and constrain engine selection to engine2/off

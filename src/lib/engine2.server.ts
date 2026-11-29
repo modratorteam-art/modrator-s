@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '@/integrations/supabase/types';
-import { AI_COMPONENTS, ENGINE2_STAGES, ENGINE2_VERSION } from '@/core/engine2/architecture';
-import { runPipeline, type ActionDecision, type Execution, type ObjectData, type Information } from '@/core/engine2/pipeline';
+import { AI_COMPONENTS, APPROVAL_ID_RULE, ENGINE2_STAGES, ENGINE2_VERSION } from '@/core/engine2/architecture';
+import { runPipeline, type ActionDecision, type Execution, type ObjectData } from '@/core/engine2/pipeline';
 import { pickItems } from '@/core/engine2/indexing';
 import { billedAiCall } from './billing.server';
 import { understandMessage, draftFinalReply } from '@/core/ai/lovable.server';
@@ -74,7 +74,6 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
       return ownerMediaText(prompt?.prompt ?? AI_COMPONENTS.find(x => x.key === key)?.prompt ?? '', parseAttachments(prompt?.attachments));
     };
     let selectedItems: { id: string; name: string }[] = [];
-    let approved: Information[] = [];
     let decisionNumber = 0;
     const read = async (key: string, aiTable: ObjectData): Promise<ObjectData> => {
       if (key === 'product_records') {
@@ -153,13 +152,9 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
         const stage = ENGINE2_STAGES.find(s => s.components.some(c => c.key === component))?.n;
         if (!stage) throw new Error('مكوّن AI غير معروف');
         const mediaRule = 'الصوت والصورة والنص مصادر لفهم المحتوى بحسب مصدرها؛ فهم وسائط العميل ادعاء وليس حقيقة مسجلة. لا تخمّن محتوى مرفق غير مفهوم. المعيار criterion مع attachments هو مقياس تحقق الضابط: اربط status بدليل محدد من الحالة، وإلا unknown. اقرأ action_text وaction_attachments للبطاقات المعتمدة عند اتخاذ القرار، ولا تدّع التنفيذ قبل نجاحه.';
-        const prompt = `${instruction(component)}\n${saved.some(x => x.component === component) ? EXTRACTION_RULES[component] ?? '' : ''}\n${mediaRule}\nOUTPUT FORMAT: JSON فقط مطابق لهذه البنية، كل الحقول مطلوبة:\n${JSON.stringify(format)}`;
+        const prompt = `${instruction(component)}\n${saved.some(x => x.component === component) ? EXTRACTION_RULES[component] ?? '' : ''}\n${component === 'approve' ? APPROVAL_ID_RULE : ''}\n${mediaRule}\nOUTPUT FORMAT: JSON فقط مطابق لهذه البنية، كل الحقول مطلوبة:\n${JSON.stringify(format)}`;
         const output = await trace(stage, `ai_${component}`, { prompt, input, format, prompt_source: saved.some(x => x.component === component) ? 'saved' : 'default' }, () => billedAiCall(scope, { operation: `engine2_${component}`, key: `engine2:${run.id}:${component}`, reference: run.id }, () => understandMessage(prompt, JSON.stringify(input)), r => r.usage));
-        if (component === 'approve') {
-          // Filled by the pure validator immediately afterward; do not trust an AI approval boolean.
-          const { validateApproval } = await import('@/core/engine2/pipeline');
-          approved = validateApproval(output.raw, (obj(input)['information'] as Information[])).approved;
-        }
+        // Approval validation and exception isolation belong to Stage 8 in runPipeline.
         return output.raw;
       },
       fetch: async ids => {

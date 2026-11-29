@@ -34,14 +34,41 @@ export function validateCandidates(raw: unknown, index: { id: string }[]): Candi
   return [...new Map(parsed.candidates.map(c => [c.id, c])).values()];
 }
 export function validateApproval(raw: unknown, infos: Information[]) {
-  const parsed = z.object({ evaluations: z.array(z.object({ id: z.string(), reason: z.string(), conditions: z.array(z.object({ id: z.string(), status: z.enum(['matched', 'not_matched', 'unknown']), reason: z.string() })) })) }).parse(raw);
-  if (parsed.evaluations.length !== infos.length || new Set(parsed.evaluations.map(x => x.id)).size !== infos.length) throw new Error('تقييم البطاقات ناقص أو مكرر');
-  const approved = infos.filter(info => {
-    const ev = parsed.evaluations.find(x => x.id === info.id);
-    if (!ev || !info.conditions.length || ev.conditions.length !== info.conditions.length || new Set(ev.conditions.map(x => x.id)).size !== info.conditions.length || ev.conditions.some(x => !info.conditions.some(c => c.id === x.id))) throw new Error('تقييم شروط البطاقة ناقص أو غير صالح');
-    return ev.conditions.every(x => x.status === 'matched');
+  const schema = z.object({ id: z.string(), reason: z.string(), conditions: z.array(z.object({ id: z.string(), status: z.enum(['matched', 'not_matched', 'unknown']), reason: z.string() })) });
+  type Evaluation = z.infer<typeof schema>;
+  const envelope = z.object({ evaluations: z.array(z.unknown()) }).safeParse(raw);
+  if (!envelope.success) return { evaluations: [] as Evaluation[], approved: [] as Information[] };
+  const parsed = envelope.data.evaluations.flatMap(value => {
+    const result = schema.safeParse(value);
+    return result.success ? [result.data] : [];
   });
-  return { evaluations: parsed.evaluations, approved };
+  const matchesConditions = (ev: Evaluation, info: Information) => {
+    const ids = new Set(ev.conditions.map(c => c.id));
+    return info.conditions.length > 0 && ev.conditions.length === info.conditions.length
+      && ids.size === info.conditions.length && new Set(info.conditions.map(c => c.id)).size === info.conditions.length
+      && info.conditions.every(c => ids.has(c.id));
+  };
+  const linked = new Map<string, Evaluation[]>();
+  const link = (ev: Evaluation, info: Information) => linked.set(info.id, [...(linked.get(info.id) ?? []), { ...ev, id: info.id }]);
+  // Reserve direct matches first so a repaired id cannot steal another card's evaluation.
+  for (const ev of parsed) {
+    const direct = infos.find(info => ev.id === info.id);
+    if (direct) link(ev, direct);
+  }
+  for (const ev of parsed) {
+    if (infos.some(info => ev.id === info.id)) continue;
+    const single = infos.length === 1 && envelope.data.evaluations.length === 1 ? infos[0] : undefined;
+    const candidates = single ? [single] : infos.filter(info => !linked.has(info.id) && matchesConditions(ev, info));
+    const match = candidates.length === 1 ? candidates[0] : undefined;
+    if (match) link(ev, match);
+  }
+  const evaluations = infos.flatMap(info => {
+    const matches = linked.get(info.id) ?? [];
+    const ev = matches.length === 1 ? matches[0] : undefined;
+    return ev && matchesConditions(ev, info) ? [ev] : [];
+  });
+  const approved = infos.filter(info => evaluations.some(ev => ev.id === info.id && ev.conditions.every(c => c.status === 'matched')));
+  return { evaluations, approved };
 }
 export async function runPipeline(deps: PipelineDeps, input: { message: string; context: string; style: unknown; attachments?: Attachment[]; context_attachments?: Attachment[]; classification_conditions?: ClassificationCondition[] }) {
   const source = { message: input.message, context: input.context, attachments: input.attachments ?? [], context_attachments: input.context_attachments ?? [] };
@@ -67,7 +94,14 @@ export async function runPipeline(deps: PipelineDeps, input: { message: string; 
     if (rows.length !== candidates.length || rows.some(x => !candidates.some(c => c.id === x.id))) throw new Error('بطاقة مرشحة لم تعد متاحة');
     return rows;
   });
-  const approval = await deps.trace(8, 'stage', { finalTable, information }, () => deps.trace(8, 'approve', { finalTable, information }, async () => validateApproval(await deps.ai('approve', { finalTable, information }, { evaluations: [{ id: '', reason: '', conditions: [{ id: '', status: 'matched | not_matched | unknown', reason: '' }] }] }), information)));
+  const approval = await deps.trace(8, 'stage', { finalTable, information }, async () => {
+    try {
+      return await deps.trace(8, 'approve', { finalTable, information }, async () => validateApproval(await deps.ai('approve', { finalTable, information }, { evaluations: [{ id: '', reason: '', conditions: [{ id: '', status: 'matched | not_matched | unknown', reason: '' }] }] }), information));
+    } catch {
+      // Only approval is optional; later stage guards still enforce engine revision and permissions.
+      return validateApproval(null, information);
+    }
+  });
   const decision = await deps.trace(9, 'stage', { finalTable, approved: approval.approved }, () => deps.trace(9, 'decide', { finalTable, approved: approval.approved }, async () => decisionSchema.parse(await deps.ai('decide', { finalTable, approved: approval.approved }, { summary: '', decisions: [{ decision: DECISIONS[0], purpose: '', action: '', inputs: {}, conditions: [], missing_data: [], expected_result: '' }] }))));
   const execution = await deps.trace(10, 'stage', { decision, finalTable }, async () => {
     const results: Execution[] = [];
