@@ -19,6 +19,8 @@ import { prepareEngine2Media } from './engine2-media.server';
 import { EXTRACTION_RULES } from '@/core/engine2/classification';
 import { ACTIVE_ORDER_STATUSES, CLOSED_ORDER_STATUSES } from '@/core/orders/lifecycle';
 import { NOMINATION_RULE } from '@/core/engine2/nomination';
+import { EXECUTION_FACTS_RULE } from '@/core/engine2/execution';
+import { ACTION_NAMES } from '@/core/engine2/decision-normalization';
 
 type DB = SupabaseClient<Database>;
 type Run = Database['public']['Tables']['engine2_runs']['Row'];
@@ -67,6 +69,11 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
     if (isSuperseded(own.data?.created_at ?? null, run.message_id, latest.data?.[0] ?? null)) throw new SupersededRunError();
   };
   try {
+    // Custody: the run's message must be a stored message of this very conversation and scope, else nothing runs on it.
+    if (run.message_id && run.conversation_id) {
+      const bound = must(await admin.from('messages').select('id').eq('id', run.message_id).eq('conversation_id', run.conversation_id).eq('workspace_id', run.workspace_id).eq('system', run.system).maybeSingle());
+      if (!bound) throw new Error('رسالة هذا التشغيل لا تنتمي لمحادثته؛ لم يبدأ التنفيذ');
+    }
     const inputMedia = parseAttachments(run.attachments);
     const contextMedia = parseAttachments(run.context_attachments);
     verifyEngine2Media([...inputMedia, ...contextMedia], run.workspace_id, run.system, false);
@@ -137,7 +144,7 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
         if (!allowActions || !conv) return 'المعاينة لا تنفذ إجراءات؛ اختر محادثة واسمح بالتنفيذ صراحة';
         if (!action) return 'لم يحدد إجراء قابل للتنفيذ';
         if (d.missing_data.length) return `بيانات ناقصة: ${d.missing_data.join('، ')}`;
-        if (!['update_customer','create_order','update_order','cancel_order','create_booking','update_booking','cancel_booking','escalate'].includes(action)) return 'الإجراء غير مدعوم';
+        if (!ACTION_NAMES.some(a => a === action)) return 'الإجراء غير مدعوم';
         return '';
       });
       if (!needsAction) return trace(10, `verify_result_${suffix}`, { decision: d, validation }, async () => ({ ...base, execution_status: 'نجح', execution_result: 'تم التحقق من القرار وتمرير المعلومات دون تنفيذ إجراء', confirmed: true }));
@@ -200,7 +207,7 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
       },
       retryable: e => !(e instanceof EngineChangedError) && !isSupersededRun(e),
       write: async (input, attempt = 1) => {
-        const prompt = `${instruction('write')}\nصور المنتج: product_reply_attachments هي صور المنتج النشط ومتغيراته (product وvariant يحددان صاحب كل صورة). اختر منها فقط عندما يطلب العميل صور المنتج أو متغير محدد، والصور الخاصة بالمتغير المطلوب فقط إن حدده. لا تكتب أبداً روابط أو مسارات أو وسوم صور أو Markdown داخل text؛ الصور تُرسل كمرفقات فعلية عبر attachment_paths فقط.\nكوّن الرد بالنص وبالصور أو التسجيلات المناسبة من reply_attachments للبطاقات المعتمدة أو من product_reply_attachments. لا ترسل مرفقات السؤال أو الإجراء أو المعيار ولا صور العميل. استخدم understood لفهم الوسائط دون تغيير الملفات. لا تعد بإرسال مرفق غير مختار. أخرج JSON فقط: {"text":"الرد، ويمكن تركه فارغًا لرد بالمرفقات فقط","attachment_paths":["المسارات المختارة حرفيًا من reply_attachments أو product_reply_attachments"]}.`;
+        const prompt = `${instruction('write')}\nصور المنتج: product_reply_attachments هي صور المنتج النشط ومتغيراته (product وvariant يحددان صاحب كل صورة). اختر منها فقط عندما يطلب العميل صور المنتج أو متغير محدد، والصور الخاصة بالمتغير المطلوب فقط إن حدده. لا تكتب أبداً روابط أو مسارات أو وسوم صور أو Markdown داخل text؛ الصور تُرسل كمرفقات فعلية عبر attachment_paths فقط.\nكوّن الرد بالنص وبالصور أو التسجيلات المناسبة من reply_attachments للبطاقات المعتمدة أو من product_reply_attachments. لا ترسل مرفقات السؤال أو الإجراء أو المعيار ولا صور العميل. استخدم understood لفهم الوسائط دون تغيير الملفات. لا تعد بإرسال مرفق غير مختار. \n${EXECUTION_FACTS_RULE}\nأخرج JSON فقط: {"text":"الرد، ويمكن تركه فارغًا لرد بالمرفقات فقط","attachment_paths":["المسارات المختارة حرفيًا من reply_attachments أو product_reply_attachments"]}.`;
         input = { ...(input as object), product_reply_attachments: eligibleImages };
         return (await trace(11, attemptKey('ai_write', attempt), { prompt, input, prompt_source: saved.some(x => x.component === 'write') ? 'saved' : 'default' }, async () => { await checkpoint(); return billedAiCall(scope, { operation: 'engine2_write', key: `engine2:${run.id}:${attemptKey('write', attempt)}`, reference: run.id }, () => abortable(options.signal, () => draftFinalReply(prompt, JSON.stringify(input), options.signal)), r => r.usage); })).text;
       },

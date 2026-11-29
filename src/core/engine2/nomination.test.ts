@@ -26,7 +26,7 @@ describe('current customer request and independent product scope', () => {
       source: { message, context: 'طلب صور قديم انتهى', attachments: [] },
       ai_table: { information, topic, actions, product_order: { المنتج: 'شنطة باسوورد' } },
       code_table: { product_records: { price: 220, image: 'photo.jpg' } },
-    })).toEqual({ message, context: 'طلب صور قديم انتهى', attachments: [], information, topic, actions });
+    })).toEqual({ message, attachments: [], information, topic, actions });
   });
   it('handles a failed information extractor without substituting product data as a request', () => {
     expect(customerRequest({ source: { message: 'جملة' }, ai_table: {}, code_table: { price: 220 } }).information).toEqual({});

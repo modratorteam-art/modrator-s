@@ -24,6 +24,7 @@ function fixture() {
     orders: [{id:'own-order',...scope,status:'pending',created_at:'2026-11-28',customer_id:'customer',is_test:false,is_active:true}, {id:'other-order',...scope,status:'pending',created_at:'2026-11-28',customer_id:'other-customer',is_test:false,is_active:true}],
     catalog_items: [{id:'item',...scope,status:'active',name:'الحقيبة',price:220}, {id:'foreign-item',workspace_id:'other',system:'ecommerce',status:'active',name:'خارج المساحة'}],
     item_variants: [], item_knowledge: [],
+    messages: [{id:'message',...scope,conversation_id:'conv',direction:'inbound',body:'كم السعر؟',attachments:[],created_at:'2026-11-28T18:00:00Z'}, {id:'foreign-message',...scope,conversation_id:'other-conv',direction:'inbound',body:'x',attachments:[],created_at:'2026-11-28T18:00:00Z'}],
     engine2_prompts: [{...scope,component:'nominate',prompt:'OWNER-SAVED-INSTRUCTION'}, {workspace_id:'other',system:'ecommerce',component:'nominate',prompt:'FOREIGN-INSTRUCTION'}],
     guidance_cards_v2: [{id:'card',...scope,customer_trigger:'سؤال السعر',reply_text:'الرد المعتمد',condition_ids:['condition']}, {id:'foreign-card',workspace_id:'other',system:'ecommerce',customer_trigger:'خارج المساحة',reply_text:'FOREIGN-REPLY',condition_ids:['foreign-condition']}],
     reply_conditions: [{id:'condition',...scope,category:'product',label:'العميل يسأل عن الحقيبة'}, {id:'foreign-condition',workspace_id:'other',system:'ecommerce',category:'product',label:'خارج المساحة'}],
@@ -167,6 +168,30 @@ describe('independent engine server persisted flow', () => {
     await expect(executeEngine2(f.db, f.db, run, true)).rejects.toThrow('المحرك أغلق');
     expect(mocks.understand).not.toHaveBeenCalled();
     expect(mocks.action).not.toHaveBeenCalled();
+  });
+  it('refuses to run on a message that belongs to another conversation', async () => {
+    const f = fixture(); mocks.admin.db = f.db;
+    const result = await executeEngine2(f.db, f.db, { ...run, message_id: 'foreign-message' }, true);
+    expect(result).toMatchObject({ status: 'failed', error: expect.stringContaining('لا تنتمي') });
+    expect(mocks.understand).not.toHaveBeenCalled();
+    expect(mocks.action).not.toHaveBeenCalled();
+  });
+  it('answers every consecutive customer message together: none is dropped when older processing is cancelled', async () => {
+    const f = fixture(); mocks.admin.db = f.db;
+    const voice = { kind: 'audio', path: 'workspace/conv/v.mp3', mime: 'audio/mpeg', understood: 'العنوان شارع النيل 10' };
+    f.tables['messages'] = [
+      { id: 'old-in', ...scope, conversation_id: 'conv', direction: 'inbound', body: 'سؤال قديم', attachments: [], created_at: '2026-11-28T17:00:00Z' },
+      { id: 'old-out', ...scope, conversation_id: 'conv', direction: 'outbound', body: 'رد قديم', attachments: [], created_at: '2026-11-28T17:01:00Z' },
+      { id: 'b1', ...scope, conversation_id: 'conv', direction: 'inbound', body: 'عايز اتنين', attachments: [], created_at: '2026-11-28T18:00:00Z' },
+      { id: 'b2', ...scope, conversation_id: 'conv', direction: 'inbound', body: 'اسمي أحمد', attachments: [voice], created_at: '2026-11-28T18:00:01Z' },
+      { id: 'message', ...scope, conversation_id: 'conv', direction: 'inbound', body: 'والرقم 01012345678', attachments: [], created_at: '2026-11-28T18:00:02Z' },
+    ];
+    await processEvent(f.db, null, { conversationId: 'conv', eventType: 'customer_message', text: 'والرقم 01012345678', messageId: 'message', dedupeKey: 'burst' });
+    const saved = f.tables['engine2_runs']!.find(r => r['message_id'] === 'message')!;
+    for (const body of ['عايز اتنين', 'اسمي أحمد', 'والرقم 01012345678']) expect(String(saved['message'])).toContain(body);
+    expect(JSON.stringify(saved['attachments'])).toContain('العنوان شارع النيل 10');
+    expect(String(saved['context'])).toContain('سؤال قديم');
+    expect(String(saved['context'])).not.toContain('عايز اتنين');
   });
   it('routes a real inbound only through the approved engine and persists its reply draft', async () => {
     const f = fixture(); mocks.admin.db = f.db;

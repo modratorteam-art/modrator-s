@@ -4,12 +4,12 @@ import { DECISIONS, EXTRACTORS } from './architecture';
 import type { Attachment } from '@/core/media';
 import { MAX_REPLY_ATTEMPTS, ReplyAttemptsExhausted, attemptKey, classifyFailure, retryNotice, type FailureNote } from './recovery';
 import { normalizeClassification, type ClassificationCondition } from './classification';
-import { UNKNOWN, UnreadableOutput, normalizeFields, statusOf, type ExtractionStatus, type NormalizationReport } from './normalization';
+import { UNKNOWN, UnreadableOutput, canonical, normalizeFields, statusOf, type ExtractionStatus, type NormalizationReport } from './normalization';
 import { customerRequest, informationIndexSchema, type InformationIndex } from './nomination';
 import { enforceOrderDecision, orderFacts } from './order-readiness';
 import { normalizeDecisionOutput } from './decision-normalization';
 import { compactSource } from './context';
-import { verifyExecution } from './execution';
+import { executionFacts, verifyExecution } from './execution';
 export type ObjectData = Record<string, unknown>;
 export interface Candidate { id: string; reason: string }
 export interface Information { id: string; customer_trigger: string; reply_text: string; action_text?: string; trigger_attachments?: Attachment[]; reply_attachments?: Attachment[]; action_attachments?: Attachment[]; product?: { id: string; name: string } | null; conditions: { id: string; category: string; label: string; criterion?: string; attachments?: Attachment[] }[] }
@@ -64,14 +64,33 @@ async function runExtractor(deps: PipelineDeps, c: Extractor, source: object, al
 function failedExtraction(c: Extractor, e: unknown): Extraction {
   return { key: c.key, values: Object.fromEntries(c.outputs.map(k => [k, UNKNOWN])), status: 'failed', attempts: 0, report: { ...emptyReport(), missing: [...c.outputs] }, reason: e instanceof Error ? e.message : String(e) };
 }
-export function validateCandidates(raw: unknown, index: { id: string }[]): Candidate[] {
-  const parsed = z.object({ candidates: z.array(z.object({ id: z.string(), reason: z.string().min(1) })) }).parse(raw);
-  const known = new Set(index.map(x => x.id));
-  // Only guidance-card ids from the index count; product ids or invented ids are dropped, and [] is a valid answer.
-  return [...new Map(parsed.candidates.filter(c => known.has(c.id)).map(c => [c.id, c])).values()];
+/** Identifiers are exact values: only surrounding spaces/quotes and letter case (UUIDs) are formatting. */
+const idForm = (v: unknown) => typeof v === 'string' || typeof v === 'number' ? String(v).trim().replace(/^["'`«]+|["'`»]+$/g, '').trim().toLowerCase() : '';
+export function validateCandidates(raw: unknown, index: { id: string; name?: string }[]): Candidate[] {
+  const list = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? (raw as Record<string, unknown>)['candidates'] : undefined;
+  // No readable list at all is a real failure (cards cannot be known); one malformed entry is not.
+  if (!Array.isArray(list)) throw new UnreadableOutput('مخرجات الترشيح لا تحتوي قائمة candidates');
+  const byId = new Map(index.map(x => [idForm(x.id), x.id]));
+  const byName = new Map<string, string[]>();
+  for (const x of index) if (x.name) byName.set(canonical(x.name), [...(byName.get(canonical(x.name)) ?? []), x.id]);
+  const out = new Map<string, Candidate>();
+  for (const entry of list) {
+    const o = typeof entry === 'string' ? { id: entry } : entry && typeof entry === 'object' && !Array.isArray(entry) ? entry as Record<string, unknown> : null;
+    if (!o) continue;
+    // Exact id first; else the card's own trigger name written whole (spacing/hamza differences only) and owned by one card.
+    const named = typeof o['id'] === 'string' ? byName.get(canonical(o['id'])) : undefined;
+    const id = byId.get(idForm(o['id'])) ?? (named?.length === 1 ? named[0] : undefined);
+    // Product ids, invented ids and partial matches are dropped; [] is a valid answer.
+    if (!id || out.has(id)) continue;
+    const reason = typeof o['reason'] === 'string' && o['reason'].trim() ? o['reason'].trim() : 'لم يذكر AI سبب الترشيح';
+    out.set(id, { id, reason });
+  }
+  return [...out.values()];
 }
 export function validateApproval(raw: unknown, infos: Information[]) {
-  const schema = z.object({ id: z.string(), reason: z.string(), conditions: z.array(z.object({ id: z.string(), status: z.enum(['matched', 'not_matched', 'unknown']), reason: z.string() })) });
+  const status = z.preprocess(v => typeof v === 'string' ? v.trim().toLowerCase().replace(/[\s-]+/g, '_') : v, z.enum(['matched', 'not_matched', 'unknown']));
+  const text = z.preprocess(v => v == null ? '' : v, z.string());
+  const schema = z.object({ id: z.string(), reason: text, conditions: z.array(z.object({ id: z.string(), status, reason: text })) });
   type Evaluation = z.infer<typeof schema>;
   const envelope = z.object({ evaluations: z.array(z.unknown()) }).safeParse(raw);
   // A card without conditions has nothing to check: nomination alone approves it.
@@ -83,7 +102,7 @@ export function validateApproval(raw: unknown, infos: Information[]) {
     return result.success ? [result.data] : [];
   });
   const matchesConditions = (ev: Evaluation, info: Information) => {
-    const ids = new Set(ev.conditions.map(c => c.id));
+    const ids = new Set(ev.conditions.map(c => c.id.trim()));
     return info.conditions.length > 0 && ev.conditions.length === info.conditions.length
       && ids.size === info.conditions.length && new Set(info.conditions.map(c => c.id)).size === info.conditions.length
       && info.conditions.every(c => ids.has(c.id));
@@ -92,7 +111,7 @@ export function validateApproval(raw: unknown, infos: Information[]) {
   const link = (ev: Evaluation, info: Information) => linked.set(info.id, [...(linked.get(info.id) ?? []), { ...ev, id: info.id }]);
   // Identifiers are exact: condition matches never authorize repairing a foreign card id.
   for (const ev of parsed) {
-    const direct = infos.find(info => ev.id === info.id);
+    const direct = infos.find(info => idForm(ev.id) === idForm(info.id));
     if (direct) link(ev, direct);
   }
   const evaluations = infos.flatMap(info => {
@@ -105,9 +124,11 @@ export function validateApproval(raw: unknown, infos: Information[]) {
 }
 export async function runPipeline(deps: PipelineDeps, input: { system?: string; message: string; context: string; style: unknown; attachments?: Attachment[]; context_attachments?: Attachment[]; classification_conditions?: ClassificationCondition[] }) {
   const source = { message: input.message, context: input.context, attachments: input.attachments ?? [], context_attachments: input.context_attachments ?? [] };
+  // AI transport: meanings only (no file paths, no duplicated envelopes); the authoritative source stays untouched.
+  const fullSource = compactSource(source);
   const extracted = await deps.trace(1, 'stage', source, async () => {
     // Each extractor is isolated: one failure marks only its own fields unavailable; the others keep their results.
-    const settled = await Promise.allSettled(EXTRACTORS.map(c => deps.trace(1, c.key, source, () => runExtractor(deps, c, source, input.classification_conditions ?? []))));
+    const settled = await Promise.allSettled(EXTRACTORS.map(c => deps.trace(1, c.key, { source: 'stage input' }, () => runExtractor(deps, c, fullSource, input.classification_conditions ?? []))));
     const results = settled.map((x, i) => x.status === 'fulfilled' ? x.value : failedExtraction(EXTRACTORS[i]!, x.reason));
     const fatal = settled.find((x): x is PromiseRejectedResult => x.status === 'rejected' && !!deps.retryable && !deps.retryable(x.reason));
     if (fatal) throw fatal.reason;
@@ -123,11 +144,25 @@ export async function runPipeline(deps: PipelineDeps, input: { system?: string; 
   const merged = { ai_table: aiTable, code_table: codeTable, source, ...(issues.some(x => x.status === 'failed' || x.status === 'partial') ? { extraction_issues: issues.filter(x => x.status === 'failed' || x.status === 'partial') } : {}) };
   const finalTable = await deps.trace(5, 'stage', merged, () => deps.trace(5, 'merge_final', merged, async () => merged));
   // Preserve the authoritative table; only AI transport removes duplicated envelopes and file paths.
-  const aiFinalTable = { ...finalTable, source: compactSource(source) };
+  // The sendable picture list is handed to stage 11 only; products keep their own «الصور» for every stage.
+  const codeForAi = Object.fromEntries(Object.entries(codeTable).map(([k, v]) => {
+    if (k !== 'product_records' || !v || typeof v !== 'object' || Array.isArray(v)) return [k, v];
+    const { eligible_product_attachments: _sendable, ...rest } = v as ObjectData;
+    return [k, rest];
+  }));
+  const aiFinalTable = { ...finalTable, code_table: codeForAi, source: fullSource };
+  // Stages 6 and 9 route and decide: older store-sent pictures become a marker, customer media stay complete.
+  const routingTable = { ...aiFinalTable, source: compactSource(source, 'routing') };
   const candidates = await deps.trace(6, 'stage', { finalTable }, async () => {
     const index = await deps.trace(6, 'information_index', {}, async () => informationIndexSchema.parse(await deps.index()));
-    const nominationInput = { finalTable: aiFinalTable, customer_request: customerRequest(aiFinalTable), index };
-    return deps.trace(6, 'nominate', nominationInput, async () => validateCandidates(await deps.ai('nominate', nominationInput, { candidates: [{ id: '', reason: '' }] }), index));
+    const nominationInput = { finalTable: routingTable, customer_request: customerRequest(routingTable), index };
+    return deps.trace(6, 'nominate', nominationInput, async () => {
+      // An unreadable answer gets exactly one more attempt; malformed single entries are isolated in validateCandidates.
+      for (let attempt = 1; ; attempt++) {
+        try { return validateCandidates(await deps.ai('nominate', nominationInput, { candidates: [{ id: '', reason: '' }] }, ...(attempt > 1 ? [attempt] : [])), index); }
+        catch (e) { if (attempt >= 2 || !unreadable(e)) throw e; }
+      }
+    });
   });
   const information = await deps.trace(7, 'stage', { candidates }, async () => {
     const rows = await deps.trace(7, 'fetch_candidates', { candidates }, () => deps.fetch(candidates.map(x => x.id)));
@@ -158,13 +193,14 @@ export async function runPipeline(deps: PipelineDeps, input: { system?: string; 
       const { decision, execution } = priorExecution ?? await (async () => {
         const needsClarification = candidates.length > 0 && approval.approved.length === 0;
         const selection = { candidates, evaluations: approval.evaluations, needs_clarification: needsClarification, unevaluated_card_ids: information.filter(c => c.conditions.length && !approval.evaluations.some(e => e.id === c.id)).map(c => c.id) };
-        const decisionInput = { finalTable: aiFinalTable, approved: approval.approved, selection, ...extra };
+        const decisionInput = { finalTable: routingTable, approved: approval.approved, selection, ...extra };
         const decision = await deps.trace(9, k('stage'), decisionInput, () => deps.trace(9, k('decide'), decisionInput, async () => {
           const raw = await deps.ai('decide', decisionInput, { summary: '', decisions: [{ decision: DECISIONS[0], purpose: '', action: '', inputs: {}, conditions: [], missing_data: [], expected_result: '' }] }, ...(attempt > 1 ? [attempt] : []));
           const normalized = await deps.trace(9, k('normalize_decision'), raw, async () => normalizeDecisionOutput(raw));
           const parsed = enforceOrderDecision(decisionSchema.parse(normalized.value), orderFacts(finalTable), input.system ?? '');
           // All nominations rejected: no answer/action may be inferred from a rejected card.
-          if (!needsClarification) return parsed;
+          const decisionIssues = normalized.issues.filter(x => x.kind !== 'corrected');
+          if (!needsClarification) return { ...parsed, ...(decisionIssues.length ? { issues: decisionIssues } : {}) };
           return { summary: 'لم تنطبق ضوابط المعلومات المرشحة؛ يلزم توضيح طلب العميل', decisions: [{ decision: 'طلب توضيح' as const, purpose: 'تحديد المطلوب أو بيانات انطباق الضوابط قبل الإجابة', action: '', inputs: {}, conditions: [], missing_data: ['توضيح طلب العميل أو البيانات اللازمة لانطباق ضوابط المعلومة'], expected_result: 'سؤال توضيحي للعميل دون استخدام المعلومات المرفوضة أو تنفيذ إجراء' }] };
         }));
         stage = 10;
@@ -189,9 +225,10 @@ export async function runPipeline(deps: PipelineDeps, input: { system?: string; 
       })();
       stage = 11;
       // Stage 11 gets attachment meanings only; sendable paths are limited to approved reply_attachments and catalog pictures.
-      const safeSource = compactSource(source);
+      const safeSource = fullSource;
       const safeApproved = approval.approved.map(({ trigger_attachments, action_attachments, conditions, ...info }) => ({ ...info, trigger_attachments: describeAttachments(trigger_attachments), action_attachments: describeAttachments(action_attachments), conditions: conditions.map(c => ({ ...c, attachments: describeAttachments(c.attachments) })) }));
-      const writeInput = { ...safeSource, finalTable: { ...finalTable, source: safeSource }, approved: safeApproved, decision, execution, style: input.style, ...extra };
+      // The conversation is passed once (top level); execution_facts is the code-built receipt of what really happened.
+      const writeInput = { ...safeSource, finalTable: { ai_table: aiTable, code_table: codeForAi, ...('extraction_issues' in finalTable ? { extraction_issues: finalTable.extraction_issues } : {}) }, approved: safeApproved, decision, execution, execution_facts: executionFacts(execution), style: input.style, ...extra };
       const finalReply = await deps.trace(11, k('stage'), writeInput, async () => {
         const text = await deps.trace(11, k('write'), writeInput, () => deps.write(writeInput, ...(attempt > 1 ? [attempt] : [])));
         if (!text.trim()) throw new Error('لم تصل صياغة الرد النهائي');

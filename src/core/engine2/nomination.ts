@@ -22,7 +22,7 @@ export function customerRequest(finalTable: Record<string, unknown>) {
   const source = object(finalTable['source']);
   return {
     message: source['message'],
-    context: source['context'],
+    // The conversation history is read once from finalTable.source.context; it is not copied here.
     attachments: source['attachments'],
     information: object(ai['information']),
     topic: object(ai['topic']),

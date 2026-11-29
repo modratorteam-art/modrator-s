@@ -8,7 +8,7 @@ const succeeded: Execution = { executed_decision: decision.decision, execution_s
 function fixture(decisions = [decision]) {
   const starts: { stage: number; component: string }[] = [];
   let extractionActive = 0, extractionPeak = 0, readActive = 0, readPeak = 0;
-  const writer = vi.fn(async () => 'الرد النهائي');
+  const writer = vi.fn(async (_input: unknown, _attempt?: number) => 'الرد النهائي');
   const execute = vi.fn(async () => succeeded);
   const ai = vi.fn(async (component: string, _input: unknown, _format: unknown) => {
     const extractor = EXTRACTORS.find(c => c.key === component);
@@ -328,10 +328,72 @@ describe('governed decision and execution boundaries', () => {
     expect(f.ai.mock.calls.filter(c => c[0] === 'decide')).toHaveLength(1);
     expect(f.execute).toHaveBeenCalledTimes(1);
   });
-  it('does not discard an unknown dependent decision and execute the valid one', async () => {
-    const f = fixture([decision, { ...decision, decision: 'قرار مجهول' as ActionDecision['decision'] }]);
+  it('does not discard an unknown decision that accompanies an action, and executes nothing', async () => {
+    const f = fixture([{ ...decision, decision: 'بدء إجراء', action: 'create_order' }, { ...decision, decision: 'قرار مجهول' as ActionDecision['decision'] }]);
     await expect(runPipeline(f.deps, input)).rejects.toThrow();
     expect(f.execute).not.toHaveBeenCalled();
+  });
+  it('isolates an unknown decision in a reply-only plan without a paid retry, and reports it', async () => {
+    const f = fixture([decision, { ...decision, decision: 'قرار مجهول' as ActionDecision['decision'] }]);
+    const r = await runPipeline(f.deps, input);
+    expect(f.ai.mock.calls.filter(c => c[0] === 'decide')).toHaveLength(1);
+    expect(r.decision.decisions.map(d => d.decision)).toEqual(['الرد بالمعلومات']);
+    expect((r.decision as { issues?: { kind: string }[] }).issues).toEqual([expect.objectContaining({ index: 1, kind: 'isolated' })]);
+    expect(f.execute).toHaveBeenCalledTimes(1);
+  });
+  it('accepts a decision whose wording-only fields are absent', async () => {
+    const f = fixture([{ decision: 'رد بالمعلومات' } as unknown as ActionDecision]);
+    const r = await runPipeline(f.deps, input);
+    expect(r.decision.decisions[0]).toMatchObject({ decision: 'الرد بالمعلومات', action: '', missing_data: [], inputs: {} });
+    expect(f.ai.mock.calls.filter(c => c[0] === 'decide')).toHaveLength(1);
+  });
+  it('a stopped order (missing mandatory detail) reaches the writer as not completed, never as a created order', async () => {
+    const f = fixture([{ ...decision, decision: 'بدء إجراء', action: 'create_order', missing_data: ['رقم الهاتف'] }]);
+    f.execute.mockResolvedValue({ ...succeeded, executed_action: 'لا يوجد', execution_status: 'متوقف', confirmed: false, failure_reason: 'بيانات ناقصة: رقم الهاتف', next_step: 'استكمال' });
+    await runPipeline(f.deps, input);
+    const sent = f.writer.mock.calls[0]?.[0] as { execution_facts: { order_created: boolean; confirmed_order: unknown; confirmed_actions: unknown[]; not_completed: { failure_reason: string }[] } };
+    expect(sent.execution_facts).toMatchObject({ order_created: false, confirmed_order: null, confirmed_actions: [] });
+    expect(sent.execution_facts.not_completed[0]?.failure_reason).toContain('رقم الهاتف');
+  });
+  it('confirms an order to the writer only from the saved order record', async () => {
+    const order = { id: 'o1', reference: 'ORD-1', subtotal: 200, shipping_amount: 50, total: 250 };
+    const f = fixture([{ ...decision, decision: 'بدء إجراء', action: 'create_order' }]);
+    f.execute.mockResolvedValue({ ...succeeded, executed_action: 'create_order', resulting_data: { order } });
+    await runPipeline(f.deps, input);
+    const sent = f.writer.mock.calls[0]?.[0] as { execution_facts: unknown };
+    expect(sent.execution_facts).toMatchObject({ order_created: true, confirmed_order: { reference: 'ORD-1', total: 250 }, not_completed: [], not_started: [] });
+  });
+  it('lists decisions that never ran after a failed action as not started', async () => {
+    const f = fixture([{ ...decision, decision: 'بدء إجراء', action: 'create_order' }, { ...decision, decision: 'تأكيد معلومة أو اتفاق' }]);
+    f.execute.mockRejectedValue(new Error('db down'));
+    await runPipeline(f.deps, input);
+    const sent = f.writer.mock.calls[0]?.[0] as { execution_facts: { order_created: boolean; not_started: unknown[]; not_completed: unknown[] } };
+    expect(sent.execution_facts).toMatchObject({ order_created: false, not_started: [{ decision: 'تأكيد معلومة أو اتفاق', action: '' }] });
+    expect(sent.execution_facts.not_completed).toHaveLength(1);
+  });
+  it('sends the conversation once and without file paths to every AI stage', async () => {
+    const photo = { kind: 'image' as const, path: 'ws/conv/p.jpg', mime: 'image/jpeg', understood: 'صورة شنطة حمراء' };
+    const context = JSON.stringify([{ id: 'm1', direction: 'inbound', body: 'عايز دي', attachments: [photo] }, { id: 'm2', direction: 'outbound', body: 'تمام', attachments: [] }]);
+    const f = fixture();
+    await runPipeline(f.deps, { ...input, context, context_attachments: [photo] });
+    for (const call of f.ai.mock.calls) {
+      const text = JSON.stringify(call[1]);
+      expect(text).not.toContain(photo.path);
+      expect(text.match(/صورة شنطة حمراء/g)).toHaveLength(1);
+      expect(text.match(/عايز دي/g)).toHaveLength(1);
+    }
+    const written = JSON.stringify(f.writer.mock.calls[0]?.[0]);
+    expect(written.match(/عايز دي/g)).toHaveLength(1);
+    expect(written).not.toContain(photo.path);
+  });
+  it('retries an unreadable nomination once instead of failing the whole reply', async () => {
+    const f = fixture();
+    const base = f.ai.getMockImplementation()!;
+    let calls = 0;
+    f.ai.mockImplementation(async (component, i, fmt) => component === 'nominate' && ++calls === 1 ? { answer: 'card' } : base(component, i, fmt));
+    const r = await runPipeline(f.deps, input);
+    expect(calls).toBe(2);
+    expect(r.approval.approved.map(c => c.id)).toEqual(['card']);
   });
   it('a claimed success without a persisted order is a failed execution receipt', async () => {
     const f = fixture([{ ...decision, action: 'create_order' }]);
@@ -357,3 +419,17 @@ describe('governed decision and execution boundaries', () => {
     expect(f.execute).not.toHaveBeenCalled();
   });
 });
+describe('tolerant form, exact identity in nomination and approval', () => {
+  const index = [{ id: 'A1b2-CARD', name: 'أنا أريد سعرًا' }, { id: 'card-2', name: 'الشحن' }, { id: 'card-3', name: 'الشحن' }];
+  it('accepts an id with surrounding spaces, quotes or different letter case', () => expect(validateCandidates({ candidates: [{ id: ' "a1b2-card" ', reason: 'x' }] }, index)).toEqual([{ id: 'A1b2-CARD', reason: 'x' }]));
+  it('accepts the whole trigger name with hamza/spacing differences when one card owns it', () => expect(validateCandidates({ candidates: [{ id: 'انا  اريد سعرا', reason: 'x' }] }, index).map(c => c.id)).toEqual(['A1b2-CARD']));
+  it('drops a trigger name shared by two cards and any partial id or name', () => expect(validateCandidates({ candidates: [{ id: 'الشحن', reason: 'x' }, { id: 'A1b2', reason: 'x' }, { id: 'سعر', reason: 'x' }] }, index)).toEqual([]));
+  it('keeps the valid candidate when another entry is malformed or lacks a reason', () => expect(validateCandidates({ candidates: [null, { reason: 'no id' }, 42, { id: 'card-2' }] }, index)).toEqual([{ id: 'card-2', reason: expect.any(String) }]));
+  it('treats a missing candidates list as unreadable, not as an empty nomination', () => expect(() => validateCandidates({ result: 'none' }, index)).toThrow());
+  it('reads condition status regardless of case and spacing, and still rejects unknown statuses', () => {
+    const ok = validateApproval({ evaluations: [{ id: ' CARD ', conditions: [{ id: 'condition', status: ' Matched ' }] }] }, [info]);
+    expect(ok.approved.map(c => c.id)).toEqual(['card']);
+    expect(validateApproval({ evaluations: [{ id: 'card', reason: '', conditions: [{ id: 'condition', status: 'probably', reason: '' }] }] }, [info]).approved).toEqual([]);
+  });
+});
+

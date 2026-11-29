@@ -101,6 +101,10 @@ function seed(channel: "messenger" | "whatsapp") {
     reply_drafts: [
       {
         id: "d1",
+        workspace_id: "wA",
+        system: "services",
+        node_id: "engine2:run1",
+        sources: { engine: "engine2", run_id: "run1", revision: "rev1" },
         origin: "engine",
         status: "approved",
         body: "أهلًا بك",
@@ -116,6 +120,10 @@ function seed(channel: "messenger" | "whatsapp") {
       { conversation_id: "c1", direction: "inbound", created_at: new Date().toISOString() },
     ],
     channel_connections: [{ workspace_id: "wA", system: "services", channel, last_error: null }],
+    // The delivery gate only sends drafts written by the currently selected engine revision.
+    system_settings: [
+      { workspace_id: "wA", system: "services", active_reply_engine: "engine2", reply_engine_revision: "rev1" },
+    ],
   };
 }
 const respond = (status: number, body: string) =>
