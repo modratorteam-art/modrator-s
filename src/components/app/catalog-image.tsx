@@ -150,3 +150,30 @@ export function CatalogGallery({ images, alt }: { images: string[]; alt: string 
     </div>
   );
 }
+
+/** One picture for a variant: upload, preview, replace or remove. Reports the new relative path (or null). */
+export function VariantImageField({ workspaceId, value, onChange, disabled }: { workspaceId: string; value: string | null | undefined; onChange: (path: string | null) => void; disabled?: boolean }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function pick(file: File | undefined) {
+    if (ref.current) ref.current.value = "";
+    if (!file) return;
+    setBusy(true); setError("");
+    try { onChange(await uploadCatalogImage(workspaceId, file)); }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {value ? <CatalogImage value={value} alt="صورة المتغير" className="h-16 w-16" /> : null}
+      <input ref={ref} type="file" accept={ACCEPT} className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
+      <Button type="button" size="sm" variant="outline" disabled={disabled || busy} onClick={() => ref.current?.click()}>
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
+        {value ? "استبدال الصورة" : "إضافة صورة"}
+      </Button>
+      {value && <Button type="button" size="sm" variant="ghost" disabled={disabled || busy} onClick={() => onChange(null)}><X className="h-4 w-4" />حذف الصورة</Button>}
+      {error && <p className="w-full text-xs text-destructive">{error}</p>}
+    </div>
+  );
+}

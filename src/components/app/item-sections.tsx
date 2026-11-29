@@ -8,6 +8,8 @@ import {
   useSaveKnowledge, useSaveVariant, type CatalogItem, type ItemKnowledge, type ItemVariant, type KnowledgeKind,
 } from "@/lib/catalog";
 import { REVIEW_STATUS, fmtDate, fmtMoney } from "@/lib/format";
+import { removeCatalogImage } from "@/lib/catalog-images";
+import { VariantImageField } from "./catalog-image";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -77,7 +79,7 @@ export function VariantsSection({ item, variants }: { item: CatalogItem; variant
   const s = useScope();
   const saveV = useSaveVariant(s, item.id);
   const delV = useDeleteVariant(s, item.id);
-  const [nv, setNv] = useState({ name: "", price: "", notes: "" });
+  const [nv, setNv] = useState<{ name: string; price: string; notes: string; image_url: string | null }>({ name: "", price: "", notes: "", image_url: null });
   const fq = useQuery(dataFieldsQuery(s));
   const vq = useQuery(fieldValuesQuery(s, item.id, variants.map((x) => x.id)));
   const dfs = fq.data ?? [];
@@ -88,18 +90,19 @@ export function VariantsSection({ item, variants }: { item: CatalogItem; variant
       <div className="space-y-2">
         <p className="text-sm font-medium">{s.system === "ecommerce" ? "المتغيرات (مقاس، لون…)" : "الباقات / الخيارات"}</p>
         {variants.length === 0 && <p className="text-sm text-muted-foreground">لا توجد متغيرات.</p>}
-        {variants.map((x) => <VariantCard key={x.id} x={x} currency={item.currency} onSave={(p, done) => saveV.mutate({ id: x.id, name: x.name, price: x.price, notes: x.notes, attributes: asRecord(x.attributes), ...p }, { onSuccess: () => { toast.success("تم الحفظ"); done?.(); }, onError: err })}
+        {variants.map((x) => <VariantCard key={x.id} x={x} currency={item.currency} workspaceId={s.workspaceId} onSave={(p, done) => saveV.mutate({ id: x.id, name: x.name, price: x.price, notes: x.notes, attributes: asRecord(x.attributes), ...p }, { onSuccess: () => { toast.success("تم الحفظ"); if (p.image_url !== undefined && x.image_url && x.image_url !== p.image_url) void removeCatalogImage(s.workspaceId, x.image_url); done?.(); }, onError: err })}
           onDelete={() => delV.mutate(x.id, { onSuccess: () => toast.success("تم الحذف"), onError: err })} busy={saveV.isPending} fields={dfs} values={vq.data?.variant ?? []} />)}
         <form className="grid grid-cols-[1fr_6rem_auto] gap-2" onSubmit={(e) => {
           e.preventDefault();
           const price = nv.price.trim() === "" ? null : Number(nv.price);
           if (price != null && Number.isNaN(price)) { toast.error("السعر غير صالح"); return; }
-          saveV.mutate({ name: nv.name.trim(), price, notes: nv.notes || null },
-            { onSuccess: () => { toast.success("تمت الإضافة"); setNv({ name: "", price: "", notes: "" }); }, onError: err });
+          saveV.mutate({ name: nv.name.trim(), price, notes: nv.notes || null, image_url: nv.image_url },
+            { onSuccess: () => { toast.success("تمت الإضافة"); setNv({ name: "", price: "", notes: "", image_url: null }); }, onError: err });
         }}>
           <Input placeholder="الاسم" value={nv.name} onChange={(e) => setNv({ ...nv, name: e.target.value })} />
           <Input placeholder="السعر" dir="ltr" value={nv.price} onChange={(e) => setNv({ ...nv, price: e.target.value })} />
           <Button size="sm" type="submit" disabled={!nv.name.trim() || saveV.isPending}>إضافة</Button>
+          <div className="col-span-3"><VariantImageField workspaceId={s.workspaceId} value={nv.image_url} onChange={(path) => { if (nv.image_url && nv.image_url !== path) void removeCatalogImage(s.workspaceId, nv.image_url); setNv({ ...nv, image_url: path }); }} /></div>
         </form>
         <ScopedFieldsManager scope="variant" />
       </div>
@@ -107,9 +110,9 @@ export function VariantsSection({ item, variants }: { item: CatalogItem; variant
   );
 }
 
-type VariantPatch = { name?: string; price?: number | null; notes?: string | null; attributes?: Record<string, string> };
+type VariantPatch = { name?: string; price?: number | null; notes?: string | null; attributes?: Record<string, string>; image_url?: string | null };
 
-function VariantCard({ x, currency, onSave, onDelete, busy, fields, values }: { x: ItemVariant; currency: string; onSave: (p: VariantPatch, done?: () => void) => void; onDelete: () => void; busy: boolean; fields: DataField[]; values: FieldValue[] }) {
+function VariantCard({ x, currency, workspaceId, onSave, onDelete, busy, fields, values }: { x: ItemVariant; currency: string; workspaceId: string; onSave: (p: VariantPatch, done?: () => void) => void; onDelete: () => void; busy: boolean; fields: DataField[]; values: FieldValue[] }) {
   const attrs = asRecord(x.attributes);
   const [na, setNa] = useState({ k: "", v: "" });
   const [editV, setEditV] = useState<{ name: string; price: string; notes: string } | null>(null);
@@ -143,6 +146,7 @@ function VariantCard({ x, currency, onSave, onDelete, busy, fields, values }: { 
         </div>
       )}
       {!editV && x.notes && <p className="text-muted-foreground">{x.notes}</p>}
+      <VariantImageField workspaceId={workspaceId} value={x.image_url} disabled={busy} onChange={(path) => onSave({ image_url: path })} />
       <div className="space-y-1 border-s-2 ps-3">
         <p className="text-xs font-medium text-muted-foreground">خانات المتغير</p>
         <FieldValuesEditor scope="variant" ownerId={x.id} fields={fields} values={values} />

@@ -227,7 +227,8 @@ describe('independent eleven-stage architecture', () => {
   });
 });
 describe('information nomination and approval', () => {
-  it('rejects invented information ids', () => expect(() => validateCandidates({ candidates: [{ id: 'other', reason: 'x' }] }, [{ id: 'card' }])).toThrow());
+  it('drops product or invented ids instead of treating them as cards', () => expect(validateCandidates({ candidates: [{ id: 'product-1', reason: 'x' }, { id: 'card', reason: 'y' }] }, [{ id: 'card' }]).map(c => c.id)).toEqual(['card']));
+  it('accepts an empty nomination', () => expect(validateCandidates({ candidates: [] }, [{ id: 'card' }])).toEqual([]));
   it('deduplicates nominated ids', () => expect(validateCandidates({ candidates: [{ id: 'card', reason: 'a' }, { id: 'card', reason: 'b' }] }, [{ id: 'card' }])).toHaveLength(1));
   it('approves only after all linked conditions match', () => expect(validateApproval({ evaluations: [{ id: 'card', reason: '', conditions: [{ id: 'condition', status: 'matched', reason: '' }] }] }, [info]).approved).toEqual([info]));
   it.each(['unknown', 'not_matched'])('does not approve a %s condition', status => expect(validateApproval({ evaluations: [{ id: 'card', reason: '', conditions: [{ id: 'condition', status, reason: '' }] }] }, [info]).approved).toEqual([]));

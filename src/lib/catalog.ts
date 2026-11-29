@@ -97,13 +97,13 @@ export function useDeleteItem(s: Scope) {
 export function useSaveVariant(s: Scope, itemId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: { id?: string; name: string; price: number | null; notes: string | null; attributes?: Record<string, string> }) => {
+    mutationFn: async (v: { id?: string; name: string; price: number | null; notes: string | null; attributes?: Record<string, string>; image_url?: string | null }) => {
       const attributes = v.attributes ?? {};
-      if (v.id) must(await supabase.from("item_variants").update({ name: v.name, price: v.price, notes: v.notes, attributes }).eq("id", v.id));
+      if (v.id) must(await supabase.from("item_variants").update({ name: v.name, price: v.price, notes: v.notes, attributes, ...(v.image_url !== undefined ? { image_url: v.image_url } : {}) }).eq("id", v.id));
       else
         must(
           await supabase.from("item_variants").insert({
-            name: v.name, price: v.price, notes: v.notes, attributes, item_id: itemId, workspace_id: s.workspaceId, system: s.system,
+            name: v.name, price: v.price, notes: v.notes, attributes, image_url: v.image_url ?? null, item_id: itemId, workspace_id: s.workspaceId, system: s.system,
           }),
         );
     },

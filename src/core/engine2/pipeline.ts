@@ -62,8 +62,8 @@ function failedExtraction(c: Extractor, e: unknown): Extraction {
 export function validateCandidates(raw: unknown, index: { id: string }[]): Candidate[] {
   const parsed = z.object({ candidates: z.array(z.object({ id: z.string(), reason: z.string().min(1) })) }).parse(raw);
   const known = new Set(index.map(x => x.id));
-  if (parsed.candidates.some(c => !known.has(c.id))) throw new Error('ترشيح معرف غير موجود في الفهرس');
-  return [...new Map(parsed.candidates.map(c => [c.id, c])).values()];
+  // Only guidance-card ids from the index count; product ids or invented ids are dropped, and [] is a valid answer.
+  return [...new Map(parsed.candidates.filter(c => known.has(c.id)).map(c => [c.id, c])).values()];
 }
 export function validateApproval(raw: unknown, infos: Information[]) {
   const schema = z.object({ id: z.string(), reason: z.string(), conditions: z.array(z.object({ id: z.string(), status: z.enum(['matched', 'not_matched', 'unknown']), reason: z.string() })) });

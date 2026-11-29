@@ -14,7 +14,7 @@ import { assertEngineCurrent } from './reply-engine-selection.server';
 import { EngineChangedError } from '@/core/engine2/selection';
 import { attemptKey, ReplyAttemptsExhausted } from '@/core/engine2/recovery';
 import { parseAttachments, mediaText } from '@/core/media';
-import { ownerMediaText, verifyEngine2Media, parseEngine2Reply } from '@/core/engine2/media';
+import { ownerMediaText, verifyEngine2Media, parseEngine2Reply, productImages, type ProductImage } from '@/core/engine2/media';
 import { prepareEngine2Media } from './engine2-media.server';
 import { EXTRACTION_RULES } from '@/core/engine2/classification';
 import { ACTIVE_ORDER_STATUSES, CLOSED_ORDER_STATUSES } from '@/core/orders/lifecycle';
@@ -90,6 +90,7 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
     };
     let selectedItems: { id: string; name: string }[] = [];
     let decisionNumber = 0;
+    let eligibleImages: ProductImage[] = [];
     const read = async (key: string, aiTable: ObjectData): Promise<ObjectData> => {
       if (key === 'product_records') {
         const all = await pages((from, to) => db.from('catalog_items').select('id,name').eq('workspace_id', run.workspace_id).eq('system', run.system).eq('status', 'active').order('id').range(from, to));
@@ -97,12 +98,14 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
         selectedItems = pickItems(all, typeof product === 'string' ? product : '', conv?.item_id ?? null);
         const ids = selectedItems.map(x => x.id);
         const [products, variants, knowledge, order] = await Promise.all([
-          ids.length ? db.from('catalog_items').select('id,name,summary,description,price,currency,attributes').in('id', ids).eq('workspace_id', run.workspace_id).eq('system', run.system).eq('status', 'active') : null,
-          ids.length ? pages((from, to) => db.from('item_variants').select('item_id,name,option_type,price,stock,notes,attributes').in('item_id', ids).eq('workspace_id', run.workspace_id).eq('system', run.system).eq('status', 'active').order('id').range(from, to)) : [],
+          ids.length ? db.from('catalog_items').select('id,name,summary,description,price,currency,attributes,image_urls,image_url').in('id', ids).eq('workspace_id', run.workspace_id).eq('system', run.system).eq('status', 'active') : null,
+          ids.length ? pages((from, to) => db.from('item_variants').select('id,item_id,name,option_type,price,stock,notes,attributes,image_url').in('item_id', ids).eq('workspace_id', run.workspace_id).eq('system', run.system).eq('status', 'active').order('id').range(from, to)) : [],
           ids.length ? pages((from, to) => db.from('item_knowledge').select('item_id,kind,title,body').in('item_id', ids).eq('workspace_id', run.workspace_id).eq('system', run.system).order('id').range(from, to)) : [],
           conv?.customer_id && conv.order_id ? db.from('orders').select('*,order_items(*)').eq('id', conv.order_id).eq('customer_id', conv.customer_id).eq('workspace_id', run.workspace_id).eq('system', run.system).eq('is_active', true).maybeSingle() : null,
         ]);
-        return { products: (products ? must(products) ?? [] : []).map(p => ({ ...p, المتغيرات: variants.filter(v => v.item_id === p.id), معلومات_المنتج: knowledge.filter(k => k.item_id === p.id) })), order: order ? must(order) : null };
+        const productRows = products ? must(products) ?? [] : [];
+        eligibleImages = productImages(run.workspace_id, productRows, variants);
+        return { products: productRows.map(p => ({ ...p, المتغيرات: variants.filter(v => v.item_id === p.id), معلومات_المنتج: knowledge.filter(k => k.item_id === p.id), الصور: eligibleImages.filter(i => i.product_id === p.id) })), eligible_product_attachments: eligibleImages, order: order ? must(order) : null };
       }
       if (key === 'customer_records') {
         const conversation = conv ? { id: conv.id, status: conv.status, auto_reply_paused: conv.auto_reply_paused, order_draft: conv.order_draft } : null;
@@ -181,7 +184,7 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
         return cards.map(x => ({ id: x.id, customer_trigger: x.customer_trigger, reply_text: x.reply_text, action_text: x.action_text ?? '', trigger_attachments: parseAttachments(x.trigger_attachments), reply_attachments: parseAttachments(x.reply_attachments), action_attachments: parseAttachments(x.action_attachments), product: x.catalog_items ? { id: x.catalog_items.id, name: x.catalog_items.name } : null, conditions: x.condition_ids.flatMap(id => conditions.filter(c => c.id === id).map(c => ({ ...c, attachments: parseAttachments(c.attachments) }))) }));
       }, execute,
       compose: async (text, approved) => {
-        const reply = parseEngine2Reply(text, approved, run.workspace_id, run.system);
+        const reply = parseEngine2Reply(text, approved, run.workspace_id, run.system, eligibleImages);
         for (const attachment of reply.attachments) {
           const file = await admin.storage.from('chat-media').createSignedUrl(attachment.path, 60);
           if (file.error || !file.data?.signedUrl) throw new Error(`مرفق الرد غير موجود: ${attachment.path}`);
@@ -190,7 +193,8 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
       },
       retryable: e => !(e instanceof EngineChangedError) && !isSupersededRun(e),
       write: async (input, attempt = 1) => {
-        const prompt = `${instruction('write')}\nكوّن الرد بالنص وبالصور أو التسجيلات المناسبة من reply_attachments للبطاقات المعتمدة فقط. لا ترسل مرفقات السؤال أو الإجراء أو المعيار ولا صور العميل. استخدم understood لفهم الوسائط دون تغيير الملفات. لا تعد بإرسال مرفق غير مختار. أخرج JSON فقط: {"text":"الرد، ويمكن تركه فارغًا لرد بالمرفقات فقط","attachment_paths":["المسارات المختارة حرفيًا من reply_attachments"]}.`;
+        const prompt = `${instruction('write')}\nصور المنتج: product_reply_attachments هي صور المنتج النشط ومتغيراته (product وvariant يحددان صاحب كل صورة). اختر منها فقط عندما يطلب العميل صور المنتج أو متغير محدد، والصور الخاصة بالمتغير المطلوب فقط إن حدده. لا تكتب أبداً روابط أو مسارات أو وسوم صور أو Markdown داخل text؛ الصور تُرسل كمرفقات فعلية عبر attachment_paths فقط.\nكوّن الرد بالنص وبالصور أو التسجيلات المناسبة من reply_attachments للبطاقات المعتمدة أو من product_reply_attachments. لا ترسل مرفقات السؤال أو الإجراء أو المعيار ولا صور العميل. استخدم understood لفهم الوسائط دون تغيير الملفات. لا تعد بإرسال مرفق غير مختار. أخرج JSON فقط: {"text":"الرد، ويمكن تركه فارغًا لرد بالمرفقات فقط","attachment_paths":["المسارات المختارة حرفيًا من reply_attachments أو product_reply_attachments"]}.`;
+        input = { ...(input as object), product_reply_attachments: eligibleImages };
         return (await trace(11, attemptKey('ai_write', attempt), { prompt, input, prompt_source: saved.some(x => x.component === 'write') ? 'saved' : 'default' }, async () => { await checkpoint(); return billedAiCall(scope, { operation: 'engine2_write', key: `engine2:${run.id}:${attemptKey('write', attempt)}`, reference: run.id }, () => abortable(options.signal, () => draftFinalReply(prompt, JSON.stringify(input), options.signal)), r => r.usage); })).text;
       },
     }, { message: attachments.length ? mediaText(run.message, attachments) : run.message, context: ownerMediaText(run.context, contextAttachments), attachments, context_attachments: contextAttachments, style, classification_conditions: classificationConditions.map(c => ({ ...c, attachments: parseAttachments(c.attachments) })) });
