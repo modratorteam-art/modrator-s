@@ -14,7 +14,7 @@ import { assertEngineCurrent } from './reply-engine-selection.server';
 import { EngineChangedError } from '@/core/engine2/selection';
 import { attemptKey, ReplyAttemptsExhausted } from '@/core/engine2/recovery';
 import { parseAttachments, mediaText } from '@/core/media';
-import { ownerMediaText, verifyEngine2Media, parseEngine2Reply, productImages, type ProductImage } from '@/core/engine2/media';
+import { ownerMediaText, verifyEngine2Media, parseEngine2Reply, keepSendable, productImages, type ProductImage } from '@/core/engine2/media';
 import { prepareEngine2Media } from './engine2-media.server';
 import { EXTRACTION_RULES } from '@/core/engine2/classification';
 import { ACTIVE_ORDER_STATUSES, CLOSED_ORDER_STATUSES } from '@/core/orders/lifecycle';
@@ -185,11 +185,10 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
       }, execute,
       compose: async (text, approved) => {
         const reply = parseEngine2Reply(text, approved, run.workspace_id, run.system, eligibleImages);
-        for (const attachment of reply.attachments) {
-          const file = await admin.storage.from('chat-media').createSignedUrl(attachment.path, 60);
-          if (file.error || !file.data?.signedUrl) throw new Error(`مرفق الرد غير موجود: ${attachment.path}`);
-        }
-        return reply;
+        const attachments = await keepSendable(reply.attachments, async path => { const f = await admin.storage.from('chat-media').createSignedUrl(path, 60); return !f.error && !!f.data?.signedUrl; });
+        // Broken files are dropped one by one; the reply fails only when nothing valid remains.
+        if (!reply.text && !attachments.length) throw new Error('مرفقات الرد غير موجودة ولا يوجد نص بديل');
+        return { text: reply.text, attachments };
       },
       retryable: e => !(e instanceof EngineChangedError) && !isSupersededRun(e),
       write: async (input, attempt = 1) => {
@@ -202,7 +201,7 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
     if (!reply) throw new Error('الرد النهائي فارغ');
     await trace(11, 'persist_reply', { text: reply.text, attachments: reply.attachments }, async () => {
       const savedReply = must(await admin.from('engine2_runs').update({ status: 'done', final_reply: reply.text, final_attachments: json(reply.attachments) }).eq('id', run.id).select('id,status,final_reply,final_attachments').single());
-      if (!savedReply || savedReply.final_reply !== reply.text || JSON.stringify(savedReply.final_attachments) !== JSON.stringify(reply.attachments)) throw new Error('تعذر تأكيد حفظ الرد ومرفقاته');
+      if (!savedReply || savedReply.final_reply !== reply.text || JSON.stringify(parseAttachments(savedReply.final_attachments).map(a => a.path)) !== JSON.stringify(reply.attachments.map(a => a.path))) throw new Error('تعذر تأكيد حفظ الرد ومرفقاته');
       return savedReply;
     });
     return { runId: run.id, status: 'done' as const, finalReply: reply.text, attachments: reply.attachments, execution: result.execution };

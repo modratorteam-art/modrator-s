@@ -35,20 +35,49 @@ export function requireUnderstoodMedia(atts: Attachment[]) {
   if (atts.some(a => !a.understood?.trim())) throw new Error('تعذر فهم أحد المرفقات؛ أعد المحاولة أو اكتب محتواه نصًا');
   return atts;
 }
-/** Only assets explicitly selected from approved reply fields may leave the engine. */
-export function parseEngine2Reply(raw: string, approved: { reply_attachments?: Attachment[] }[], workspaceId: string, system: string, productImages: Attachment[] = []) {
+/** Stage 11 sees what earlier attachments meant, never their raw paths, so it cannot pick stale or ineligible files. */
+export function describeAttachments(atts: Attachment[] | undefined) {
+  return (atts ?? []).map(a => ({ kind: a.kind, mime: a.mime, understood: a.understood?.trim() || 'غير مفهوم' }));
+}
+const baseName = (path: string) => path.split(/[\\/]/).pop()?.split('?')[0]?.toLowerCase() ?? '';
+/** Only assets explicitly selected from approved reply fields may leave the engine; wrong picks are repaired from the eligible catalog pictures, foreign paths are dropped. */
+export function parseEngine2Reply(raw: string, approved: { reply_attachments?: Attachment[] }[], workspaceId: string, system: string, productImages: (Attachment & { variant_id?: string })[] = []) {
   let value: unknown;
   try { value = extractJson(raw); } catch {
     if (/^\s*[\[{]/.test(raw)) throw new Error('صياغة الرد النهائي غير صالحة');
-    return { text: raw.trim(), attachments: [] as Attachment[] };
+    return { text: raw.trim(), attachments: [] as Attachment[], dropped: [] as string[] };
   }
   const reply = z.object({ text: z.string(), attachment_paths: z.array(z.string()) }).parse(value);
-  const available = new Map(approved.flatMap(c => parseAttachments(c.reply_attachments)).filter(a => validGuidanceMedia(a, workspaceId, system)).concat(productImages.filter(a => a.kind === 'image' && isOwnCatalogPath(workspaceId, a.path))).map(a => [a.path, a]));
-  const attachments = [...new Set(reply.attachment_paths)].map(path => {
-    const a = available.get(path);
-    if (!a) throw new Error('الرد اختار مرفقًا غير معتمد للإرسال');
-    return a;
-  });
+  const catalog = productImages.filter(a => a.kind === 'image' && isOwnCatalogPath(workspaceId, a.path));
+  const list = approved.flatMap(c => parseAttachments(c.reply_attachments)).filter(a => validGuidanceMedia(a, workspaceId, system)).concat(catalog);
+  const available = new Map(list.map(a => [a.path, a]));
+  const out = new Map<string, Attachment>();
+  const dropped: string[] = [];
+  let needsFallback = false;
+  for (const path of new Set(reply.attachment_paths)) {
+    const exact = available.get(path);
+    if (exact) { out.set(exact.path, exact); continue; }
+    const external = /^[a-z]+:\/\//i.test(path) || path.includes('..');
+    const foreign = !external && path.includes('/') && !path.startsWith(`${workspaceId}/`);
+    if (external || foreign) { dropped.push(path); continue; }
+    const byName = list.filter(a => baseName(a.path) === baseName(path));
+    if (byName.length === 1) { out.set(byName[0]!.path, byName[0]!); continue; }
+    dropped.push(path);
+    needsFallback = true;
+  }
+  // A stale/unmatched own pick with nothing valid chosen falls back to the product's main pictures (else every eligible picture).
+  if (needsFallback && !out.size) {
+    const main = catalog.filter(a => !a.variant_id);
+    for (const a of main.length ? main : catalog) out.set(a.path, a);
+  }
+  // Only sendable fields leave the engine (catalog owner tags stay internal).
+  const attachments: Attachment[] = [...out.values()].map(a => ({ kind: a.kind, path: a.path, mime: a.mime, ...(a.understood ? { understood: a.understood } : {}) }));
   if (!reply.text.trim() && !attachments.length) throw new Error('الرد النهائي فارغ');
-  return { text: reply.text.trim(), attachments };
+  return { text: reply.text.trim(), attachments, dropped };
+}
+
+/** Checks each picked file independently; broken files are dropped while healthy ones still send. */
+export async function keepSendable<T extends Attachment>(atts: T[], exists: (path: string) => Promise<boolean>) {
+  const ok = await Promise.all(atts.map(a => exists(a.path).catch(() => false)));
+  return atts.filter((_, i) => ok[i]);
 }

@@ -183,14 +183,12 @@ describe('independent engine server persisted flow', () => {
     expect(result.drafts).toEqual([]);
     expect(mocks.understand).not.toHaveBeenCalled();
   });
-  it('holds unapproved attachments under unanswered with a reason and no sendable draft', async () => {
+  it('drops an unapproved attachment pick and still sends the text reply', async () => {
     const f = fixture(); mocks.admin.db = f.db;
     mocks.write.mockResolvedValue({text: JSON.stringify({text:'صورة',attachment_paths:['invented.jpg']}),usage:{}});
     const result = await processEvent(f.db,null,{conversationId:'conv',eventType:'customer_message',text:'صورة',messageId:'message',dedupeKey:'image'});
-    expect(result.workflow?.status).toBe('unanswered');
-    expect(result.drafts).toEqual([]);
-    expect(f.tables['reply_drafts']?.[0]).toMatchObject({mode:'held',status:'draft',attachments:[],message_id:'message',hold_reason:expect.stringContaining('غير موجود')});
-    expect(f.tables['reply_drafts']?.[0]?.['body']).toBeTruthy();
+    expect(result.workflow?.status).toBe('completed');
+    expect(f.tables['reply_drafts']?.[0]).toMatchObject({attachments:[],body:'صورة'});
   });
   it('checks the selected approved file exists and holds it if removed', async () => {
     const f = fixture(); mocks.admin.db = f.db;
@@ -198,12 +196,11 @@ describe('independent engine server persisted flow', () => {
     const path = 'workspace/guidance/ecommerce/photo.jpg';
     card['reply_attachments'] = [{kind:'image',path,mime:'image/jpeg'}];
     f.signed.mockResolvedValue({data:null,error:{message:'not found'}});
-    mocks.write.mockResolvedValue({text:JSON.stringify({text:'صورة',attachment_paths:[path]}),usage:{}});
+    mocks.write.mockResolvedValue({text:JSON.stringify({text:'',attachment_paths:[path]}),usage:{}});
     const result = await processEvent(f.db,null,{conversationId:'conv',eventType:'customer_message',text:'صورة',messageId:'message',dedupeKey:'removed'});
-    expect(result.workflow?.status).toBe('unanswered');
+    expect(result.workflow?.status).toBe('handover');
     expect(f.signed).toHaveBeenCalledWith(path,60);
     expect(result.drafts).toEqual([]);
-    expect(f.tables['reply_drafts']?.[0]).toMatchObject({mode:'held',attachments:[]});
   });
   it('keeps a valid approved image on the final draft after checking storage', async () => {
     const f = fixture(); mocks.admin.db = f.db;

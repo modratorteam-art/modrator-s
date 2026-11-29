@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { describeAttachments } from './media';
 import { DECISIONS, EXTRACTORS } from './architecture';
 import type { Attachment } from '@/core/media';
 import { MAX_REPLY_ATTEMPTS, ReplyAttemptsExhausted, attemptKey, classifyFailure, retryNotice, type FailureNote } from './recovery';
@@ -178,7 +179,10 @@ export async function runPipeline(deps: PipelineDeps, input: { message: string; 
         return { decision, execution };
       })();
       stage = 11;
-      const writeInput = { ...source, finalTable, approved: approval.approved, decision, execution, style: input.style, ...extra };
+      // Stage 11 gets attachment meanings only; sendable paths are limited to approved reply_attachments and catalog pictures.
+      const safeSource = { ...source, attachments: describeAttachments(source.attachments), context_attachments: describeAttachments(source.context_attachments) };
+      const safeApproved = approval.approved.map(({ trigger_attachments, action_attachments, conditions, ...info }) => ({ ...info, trigger_attachments: describeAttachments(trigger_attachments), action_attachments: describeAttachments(action_attachments), conditions: conditions.map(c => ({ ...c, attachments: describeAttachments(c.attachments) })) }));
+      const writeInput = { ...safeSource, finalTable: { ...finalTable, source: safeSource }, approved: safeApproved, decision, execution, style: input.style, ...extra };
       const finalReply = await deps.trace(11, k('stage'), writeInput, async () => {
         const text = await deps.trace(11, k('write'), writeInput, () => deps.write(writeInput, ...(attempt > 1 ? [attempt] : [])));
         if (!text.trim()) throw new Error('لم تصل صياغة الرد النهائي');

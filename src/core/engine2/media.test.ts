@@ -3,7 +3,7 @@ import { parseEngine2Reply } from './media';
 
 describe('approved reply attachments', () => {
   it('never accepts an unapproved image path', () => {
-    expect(() => parseEngine2Reply(JSON.stringify({ text: 'صورة', attachment_paths: ['missing.jpg'] }), [], 'ws', 'ecommerce')).toThrow('مرفقًا غير معتمد');
+    expect(parseEngine2Reply(JSON.stringify({ text: 'صورة', attachment_paths: ['missing.jpg'] }), [], 'ws', 'ecommerce').attachments).toEqual([]);
   });
 });
 import { productImages } from './media';
@@ -21,6 +21,37 @@ describe('product pictures for replies', () => {
     expect(r.attachments.map(a => a.path)).toEqual(['ws/catalog/b.webp']);
   });
   it('rejects a picture from another workspace', () => {
-    expect(() => parseEngine2Reply(JSON.stringify({ text: 'x', attachment_paths: ['other/catalog/z.png'] }), [], 'ws', 'ecommerce', [{ kind: 'image', path: 'other/catalog/z.png', mime: 'image/png' }])).toThrow('مرفقًا غير معتمد');
+    expect(parseEngine2Reply(JSON.stringify({ text: 'x', attachment_paths: ['other/catalog/z.png'] }), [], 'ws', 'ecommerce', [{ kind: 'image', path: 'other/catalog/z.png', mime: 'image/png' }]).attachments).toEqual([]);
+  });
+});
+
+import { keepSendable, describeAttachments } from './media';
+describe('product picture recovery', () => {
+  const imgs = [
+    { kind: 'image' as const, path: 'ws/catalog/main.webp', mime: 'image/webp', product_id: 'p', product: 'P' },
+    { kind: 'image' as const, path: 'ws/catalog/black.webp', mime: 'image/webp', product_id: 'p', product: 'P', variant_id: 'v', variant: 'أسود' },
+  ];
+  const pick = (paths: string[], text = '') => parseEngine2Reply(JSON.stringify({ text, attachment_paths: paths }), [], 'ws', 'ecommerce', imgs);
+  it('replaces a stale path with the approved main catalog picture', () => {
+    expect(pick(['ws/catalog/old-deleted.webp']).attachments.map(a => a.path)).toEqual(['ws/catalog/main.webp']);
+  });
+  it('rejects external and other-workspace paths without substituting', () => {
+    expect(() => pick(['https://evil.example/x.png', 'other/catalog/main.webp'])).toThrow('الرد النهائي فارغ');
+    expect(pick(['other/catalog/main.webp'], 'تفضل').attachments).toEqual([]);
+  });
+  it('recognises a picture by its file name only', () => {
+    expect(pick(['black.webp']).attachments.map(a => a.path)).toEqual(['ws/catalog/black.webp']);
+  });
+  it('drops broken files while healthy ones still send', async () => {
+    const ok = await keepSendable(imgs, async p => p.endsWith('main.webp'));
+    expect(ok.map(a => a.path)).toEqual(['ws/catalog/main.webp']);
+  });
+  it('does not stall the reply when a valid alternative exists', () => {
+    const r = pick(['ws/catalog/black.webp', 'ws/catalog/gone.webp']);
+    expect(r.attachments.map(a => a.path)).toEqual(['ws/catalog/black.webp']);
+    expect(r.dropped).toEqual(['ws/catalog/gone.webp']);
+  });
+  it('hides raw paths of earlier attachments from the writer', () => {
+    expect(describeAttachments([{ kind: 'image', path: 'ws/x.png', mime: 'image/png', understood: 'حذاء' }])).toEqual([{ kind: 'image', mime: 'image/png', understood: 'حذاء' }]);
   });
 });

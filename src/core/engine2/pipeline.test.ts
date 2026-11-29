@@ -60,7 +60,7 @@ describe('independent eleven-stage architecture', () => {
     const result = await runPipeline(f.deps, input);
     expect(f.starts.filter(x => x.component === 'stage').map(x => x.stage)).toEqual([1,2,3,4,5,6,7,8,9,10,11]);
     expect(result.finalReply).toBe('الرد النهائي');
-    expect(f.writer).toHaveBeenCalledWith(expect.objectContaining({ approved: [info], execution: expect.objectContaining({ results: [succeeded] }) }));
+    expect(f.writer).toHaveBeenCalledWith(expect.objectContaining({ approved: [expect.objectContaining({ id: info.id, reply_text: info.reply_text })], execution: expect.objectContaining({ results: [succeeded] }) }));
   });
   it('runs exactly seven independent AI extractors concurrently', async () => {
     const f = fixture(); await runPipeline(f.deps, input);
