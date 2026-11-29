@@ -4,6 +4,7 @@ import type { Attachment } from '@/core/media';
 import { MAX_REPLY_ATTEMPTS, ReplyAttemptsExhausted, attemptKey, classifyFailure, retryNotice, type FailureNote } from './recovery';
 import { normalizeClassification, type ClassificationCondition } from './classification';
 import { UNKNOWN, UnreadableOutput, normalizeFields, statusOf, type ExtractionStatus, type NormalizationReport } from './normalization';
+import { customerRequest, informationIndexSchema, type InformationIndex } from './nomination';
 export type ObjectData = Record<string, unknown>;
 export interface Candidate { id: string; reason: string }
 export interface Information { id: string; customer_trigger: string; reply_text: string; action_text?: string; trigger_attachments?: Attachment[]; reply_attachments?: Attachment[]; action_attachments?: Attachment[]; product?: { id: string; name: string } | null; conditions: { id: string; category: string; label: string; criterion?: string; attachments?: Attachment[] }[] }
@@ -18,7 +19,7 @@ export interface PipelineDeps {
   trace<T>(stage: number, component: string, inputs: unknown, work: () => Promise<T>): Promise<T>;
   ai(component: string, input: unknown, format: unknown, attempt?: number): Promise<ObjectData>;
   read(component: string, aiTable: ObjectData): Promise<ObjectData>;
-  index(): Promise<{ id: string; name: string }[]>;
+  index(): Promise<InformationIndex>;
   fetch(ids: string[]): Promise<Information[]>;
   execute(decision: ActionDecision, finalTable: ObjectData): Promise<Execution>;
   write(input: unknown, attempt?: number): Promise<string>;
@@ -124,8 +125,9 @@ export async function runPipeline(deps: PipelineDeps, input: { message: string; 
   const merged = { ai_table: aiTable, code_table: codeTable, source, ...(issues.some(x => x.status === 'failed' || x.status === 'partial') ? { extraction_issues: issues.filter(x => x.status === 'failed' || x.status === 'partial') } : {}) };
   const finalTable = await deps.trace(5, 'stage', merged, () => deps.trace(5, 'merge_final', merged, async () => merged));
   const candidates = await deps.trace(6, 'stage', { finalTable }, async () => {
-    const index = await deps.trace(6, 'information_index', {}, async () => z.array(z.object({ id: z.string(), name: z.string() })).parse(await deps.index()));
-    return deps.trace(6, 'nominate', { finalTable, index }, async () => validateCandidates(await deps.ai('nominate', { finalTable, index }, { candidates: [{ id: '', reason: '' }] }), index));
+    const index = await deps.trace(6, 'information_index', {}, async () => informationIndexSchema.parse(await deps.index()));
+    const nominationInput = { finalTable, customer_request: customerRequest(finalTable), index };
+    return deps.trace(6, 'nominate', nominationInput, async () => validateCandidates(await deps.ai('nominate', nominationInput, { candidates: [{ id: '', reason: '' }] }), index));
   });
   const information = await deps.trace(7, 'stage', { candidates }, async () => {
     const rows = await deps.trace(7, 'fetch_candidates', { candidates }, () => deps.fetch(candidates.map(x => x.id)));
@@ -153,7 +155,15 @@ export async function runPipeline(deps: PipelineDeps, input: { message: string; 
     try {
       // An action that already ran is never repeated; a retry then only rewrites the reply.
       const { decision, execution } = priorExecution ?? await (async () => {
-        const decision = await deps.trace(9, k('stage'), { finalTable, approved: approval.approved, ...extra }, () => deps.trace(9, k('decide'), { finalTable, approved: approval.approved, ...extra }, async () => decisionSchema.parse(await deps.ai('decide', { finalTable, approved: approval.approved, ...extra }, { summary: '', decisions: [{ decision: DECISIONS[0], purpose: '', action: '', inputs: {}, conditions: [], missing_data: [], expected_result: '' }] }, ...(attempt > 1 ? [attempt] : [])))));
+        const needsClarification = candidates.length > 0 && approval.approved.length === 0;
+        const selection = { candidates, evaluations: approval.evaluations, needs_clarification: needsClarification };
+        const decisionInput = { finalTable, approved: approval.approved, selection, ...extra };
+        const decision = await deps.trace(9, k('stage'), decisionInput, () => deps.trace(9, k('decide'), decisionInput, async () => {
+          const parsed = decisionSchema.parse(await deps.ai('decide', decisionInput, { summary: '', decisions: [{ decision: DECISIONS[0], purpose: '', action: '', inputs: {}, conditions: [], missing_data: [], expected_result: '' }] }, ...(attempt > 1 ? [attempt] : [])));
+          // All nominations rejected: no answer/action may be inferred from a rejected card.
+          if (!needsClarification) return parsed;
+          return { summary: 'لم تنطبق ضوابط المعلومات المرشحة؛ يلزم توضيح طلب العميل', decisions: [{ decision: 'طلب توضيح' as const, purpose: 'تحديد المطلوب أو بيانات انطباق الضوابط قبل الإجابة', action: '', inputs: {}, conditions: [], missing_data: ['توضيح طلب العميل أو البيانات اللازمة لانطباق ضوابط المعلومة'], expected_result: 'سؤال توضيحي للعميل دون استخدام المعلومات المرفوضة أو تنفيذ إجراء' }] };
+        }));
         stage = 10;
         const execution = await deps.trace(10, k('stage'), { decision, finalTable }, async () => {
           const results: Execution[] = [];

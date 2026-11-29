@@ -78,6 +78,20 @@ beforeEach(() => {
   mocks.write.mockResolvedValue({text:'الرد النهائي',usage:{inputTokens:1,outputTokens:1}});
 });
 describe('independent engine server persisted flow', () => {
+  it('persists the original trigger and separate product scope and sends current request fields to nomination', async () => {
+    const f = fixture();
+    const card = f.tables['guidance_cards_v2']?.[0];
+    if (!card) throw new Error('missing card');
+    card['catalog_items'] = { id: 'item', name: 'شنطة باسوورد' };
+    const result = await executeEngine2(f.db, f.db, { ...run, message: 'أنا أريد سعرًا' }, false);
+    expect(result.status).toBe('done');
+    const nomination = f.tables['engine2_steps']?.find(s => s['component'] === 'ai_nominate')?.['inputs'];
+    expect(nomination).toMatchObject({ input: {
+      customer_request: { message: 'أنا أريد سعرًا' },
+      index: [{ id: 'card', name: 'سؤال السعر', product: { id: 'item', name: 'شنطة باسوورد' } }],
+    } });
+    expect(f.tables['engine2_runs']?.[0]).toMatchObject({ status: 'done', final_reply: 'الرد النهائي' });
+  });
   it.each(['pending','review','confirmed','deferred','shipped'])('retrieves only latest active %s and latest closed, excluding other scopes and hidden records', async status => {
     const f = fixture();
     const own = { ...scope, customer_id:'customer', is_test:false, is_active:true };

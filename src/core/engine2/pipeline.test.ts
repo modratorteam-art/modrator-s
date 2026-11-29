@@ -80,6 +80,56 @@ describe('independent eleven-stage architecture', () => {
     expect(f.fetch).toHaveBeenCalledWith(['card']);
     expect(f.deps.read).toHaveBeenCalledTimes(2);
   });
+  it('passes current request extraction to nomination with product scope separate from the trigger', async () => {
+    const f = fixture();
+    f.deps.index = async () => [{ id: 'card', name: 'صور الشنطة', product: { id: 'bag', name: 'شنطة باسوورد' } }];
+    const r = await runPipeline(f.deps, { ...input, message: 'أنا أريد صورًا' });
+    expect(f.ai.mock.calls.find(c => c[0] === 'nominate')?.[1]).toMatchObject({
+      customer_request: { message: 'أنا أريد صورًا', information: r.finalTable.ai_table['information'], topic: r.finalTable.ai_table['topic'] },
+      index: [{ id: 'card', name: 'صور الشنطة', product: { id: 'bag', name: 'شنطة باسوورد' } }],
+    });
+  });
+  it.each(['unknown', 'not_matched'])('asks for clarification with no action when sorting rejects every candidate as %s', async status => {
+    const f = fixture([{ ...decision, decision: 'بدء إجراء', action: 'create_order' }]);
+    const ai = f.deps.ai;
+    f.deps.ai = async (component, value, format, attempt) => component === 'approve'
+      ? { evaluations: [{ id: 'card', reason: 'لم يتحقق الشرط', conditions: [{ id: 'condition', status, reason: 'غير منطبق' }] }] }
+      : ai(component, value, format, attempt);
+    const r = await runPipeline(f.deps, input);
+    expect(r.decision.decisions).toHaveLength(1);
+    expect(r.decision.decisions[0]).toMatchObject({ decision: 'طلب توضيح', action: '', inputs: {} });
+    expect(f.execute).toHaveBeenCalledWith(r.decision.decisions[0], r.finalTable);
+    expect(f.writer).toHaveBeenCalledWith(expect.objectContaining({ approved: [], decision: r.decision }));
+  });
+  it('keeps the normal decision for a card accepted by sorting', async () => {
+    const f = fixture();
+    const r = await runPipeline(f.deps, input);
+    expect(r.approval.approved).toEqual([info]);
+    expect(r.decision.decisions).toEqual([decision]);
+  });
+  it('does not force clarification when one candidate survives sorting', async () => {
+    const f = fixture();
+    const rejected: Information = { ...info, id: 'rejected', conditions: [{ id: 'other-condition', category: 'order', label: 'شرط غير مطابق' }] };
+    f.deps.index = async () => [{ id: 'card', name: 'شحن' }, { id: 'rejected', name: 'شحن آخر' }];
+    f.fetch.mockResolvedValue([info, rejected]);
+    const ai = f.deps.ai;
+    f.deps.ai = async (component, value, format, attempt) => component === 'nominate'
+      ? { candidates: [{ id: 'card', reason: 'شحن' }, { id: 'rejected', reason: 'شحن' }] }
+      : ai(component, value, format, attempt);
+    const r = await runPipeline(f.deps, input);
+    expect(r.approval.approved).toEqual([info]);
+    expect(r.decision.decisions).toEqual([decision]);
+  });
+  it('does not change a record-based existing-order inquiry when no guidance was nominated', async () => {
+    const f = fixture();
+    const ai = f.deps.ai;
+    f.deps.ai = async (component, value, format, attempt) => component === 'nominate' ? { candidates: [] } : ai(component, value, format, attempt);
+    f.fetch.mockResolvedValue([]);
+    f.deps.read = async component => component === 'customer_records' ? { latest_active_order: { id: 'order', status: 'shipped' } } : {};
+    const r = await runPipeline(f.deps, { ...input, message: 'الطلب اللي عملته وصل لفين؟' });
+    expect(r.decision.decisions).toEqual([decision]);
+    expect(f.writer).toHaveBeenCalledWith(expect.objectContaining({ finalTable: expect.objectContaining({ code_table: { product_records: {}, customer_records: { latest_active_order: { id: 'order', status: 'shipped' } } } }) }));
+  });
   it('stops later decisions after the first unsuccessful execution', async () => {
     const f = fixture([decision, decision, decision]);
     const stopped = { ...succeeded, execution_status: 'متوقف', confirmed: false, failure_reason: 'بيانات ناقصة' };
@@ -148,7 +198,7 @@ describe('independent eleven-stage architecture', () => {
     expect(result.approval).toEqual({ evaluations: [], approved: [] });
     expect(f.starts.filter(x => x.component === 'stage').map(x => x.stage)).toEqual([1,2,3,4,5,6,7,8,9,10,11]);
     expect(f.ai.mock.calls.find(c => c[0] === 'decide')?.[1]).toMatchObject({ approved: [] });
-    expect(f.execute).toHaveBeenCalledWith(decision, result.finalTable);
+    expect(f.execute).toHaveBeenCalledWith(expect.objectContaining({ decision: 'طلب توضيح', action: '' }), result.finalTable);
     expect(f.writer).toHaveBeenCalledWith(expect.objectContaining({ approved: [] }));
     expect(result.finalReply).toBe('الرد النهائي');
   });

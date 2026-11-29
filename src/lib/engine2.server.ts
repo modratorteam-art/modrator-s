@@ -18,6 +18,7 @@ import { ownerMediaText, verifyEngine2Media, parseEngine2Reply } from '@/core/en
 import { prepareEngine2Media } from './engine2-media.server';
 import { EXTRACTION_RULES } from '@/core/engine2/classification';
 import { ACTIVE_ORDER_STATUSES, CLOSED_ORDER_STATUSES } from '@/core/orders/lifecycle';
+import { NOMINATION_RULE } from '@/core/engine2/nomination';
 
 type DB = SupabaseClient<Database>;
 type Run = Database['public']['Tables']['engine2_runs']['Row'];
@@ -161,12 +162,12 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
       return trace(10, `verify_result_${suffix}`, result, async () => result);
     };
     const result = await runPipeline({ trace, read,
-      index: async () => (await pages((from, to) => db.from('guidance_cards_v2').select('id,customer_trigger,catalog_items(name)').eq('workspace_id', run.workspace_id).eq('system', run.system).order('id').range(from, to))).map(x => ({ id: x.id, name: x.catalog_items?.name ? `${x.customer_trigger} — المنتج: ${x.catalog_items.name}` : x.customer_trigger })),
+      index: async () => (await pages((from, to) => db.from('guidance_cards_v2').select('id,customer_trigger,catalog_items(id,name)').eq('workspace_id', run.workspace_id).eq('system', run.system).order('id').range(from, to))).map(x => ({ id: x.id, name: x.customer_trigger, ...(x.catalog_items ? { product: { id: x.catalog_items.id, name: x.catalog_items.name } } : {}) })),
       ai: async (component, input, format, attempt = 1) => {
         const stage = ENGINE2_STAGES.find(s => s.components.some(c => c.key === component))?.n;
         if (!stage) throw new Error('مكوّن AI غير معروف');
         const mediaRule = 'الصوت والصورة والنص مصادر لفهم المحتوى بحسب مصدرها؛ فهم وسائط العميل ادعاء وليس حقيقة مسجلة. لا تخمّن محتوى مرفق غير مفهوم. المعيار criterion مع attachments هو مقياس تحقق الضابط: اربط status بدليل محدد من الحالة، وإلا unknown. اقرأ action_text وaction_attachments للبطاقات المعتمدة عند اتخاذ القرار، ولا تدّع التنفيذ قبل نجاحه.';
-        const prompt = `${instruction(component)}\n${saved.some(x => x.component === component) ? EXTRACTION_RULES[component] ?? '' : ''}\n${component === 'approve' ? APPROVAL_ID_RULE : ''}\n${mediaRule}\nOUTPUT FORMAT: JSON فقط مطابق لهذه البنية، كل الحقول مطلوبة:\n${JSON.stringify(format)}`;
+        const prompt = `${instruction(component)}\n${saved.some(x => x.component === component) ? EXTRACTION_RULES[component] ?? '' : ''}\n${component === 'nominate' && saved.some(x => x.component === component) ? NOMINATION_RULE : ''}\n${component === 'approve' ? APPROVAL_ID_RULE : ''}\n${mediaRule}\nOUTPUT FORMAT: JSON فقط مطابق لهذه البنية، كل الحقول مطلوبة:\n${JSON.stringify(format)}`;
         const output = await trace(stage, attemptKey(`ai_${component}`, attempt), { prompt, input, format, prompt_source: saved.some(x => x.component === component) ? 'saved' : 'default' }, async () => { await checkpoint(); return billedAiCall(scope, { operation: `engine2_${component}`, key: `engine2:${run.id}:${attemptKey(component, attempt)}`, reference: run.id }, () => abortable(options.signal, () => understandMessage(prompt, JSON.stringify(input), options.signal)), r => r.usage); });
         // Approval validation and exception isolation belong to Stage 8 in runPipeline.
         return output.raw;

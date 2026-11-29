@@ -1,4 +1,10 @@
 # Roadmap
+## Current request: current-question nomination and rejected-card clarification
+- [x] Separate product scope from trigger names and prioritize the current message plus Stage 1 request fields in default/saved nomination instructions
+- [x] Keep Stage 8 per-card conditions and conditionless approval unchanged; force a no-action clarification if every nomination is rejected
+- [x] 120 focused tests passed: current-request transport, separate product scope, rejection-to-clarification, mixed approvals and existing order-record path; preview build OK and public page renders without runtime errors
+- [ ] Live AI nomination and customer-send verification — blocked: user-managed Supabase cannot mint an authenticated test session; AI responses and persistence were mocked in integration tests, and no customer message was sent
+
 ## Current request: reply failures and conversation alerts
 - [x] Allow explicit pause reasons in the live database without changing access rules
 - [x] Check handover persistence, route missing information to held drafts, and verify selected files exist
