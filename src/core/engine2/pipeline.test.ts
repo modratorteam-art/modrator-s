@@ -90,10 +90,44 @@ describe('independent eleven-stage architecture', () => {
     expect(r.execution.skipped).toEqual([decision]);
     expect(f.writer).toHaveBeenCalledWith(expect.objectContaining({ execution: expect.objectContaining({ results: [succeeded, stopped] }) }));
   });
-  it('never reads records or writes a reply after an extractor fails', async () => {
-    const f = fixture(); f.ai.mockRejectedValueOnce(new Error('extractor failed'));
-    await expect(runPipeline(f.deps, input)).rejects.toThrow('extractor failed');
+  it('keeps the other extractors and still replies when one extractor fails', async () => {
+    const f = fixture(); const ai = f.deps.ai;
+    f.deps.ai = async (c, v, fmt, a) => { if (c === 'objections') throw new Error('extractor failed'); return ai(c, v, fmt, a); };
+    const r = await runPipeline(f.deps, input);
+    expect(r.finalTable.ai_table['topic']).toEqual(expect.objectContaining({ 'النية': 'مستخرج: النية' }));
+    expect(Object.values(r.finalTable.ai_table['objections'] as object).every(v => v === 'غير محدد')).toBe(true);
+    expect((r.finalTable as { extraction_issues?: { extractor: string; reason: string }[] }).extraction_issues).toEqual([expect.objectContaining({ extractor: 'objections', status: 'failed', reason: 'extractor failed' })]);
+    expect(f.writer).toHaveBeenCalled();
+  });
+  it('a real technical failure of every extractor is never turned into a fake success', async () => {
+    const f = fixture(); f.ai.mockRejectedValue(new Error('provider down'));
+    await expect(runPipeline(f.deps, input)).rejects.toThrow('provider down');
     expect(f.read).not.toHaveBeenCalled(); expect(f.writer).not.toHaveBeenCalled();
+  });
+  it('an engine stop during extraction stops immediately', async () => {
+    const f = fixture(); const ai = f.deps.ai;
+    f.deps.ai = async (c, v, fmt, a) => { if (c === 'topic') throw new Error('engine stopped'); return ai(c, v, fmt, a); };
+    f.deps.retryable = e => !(e instanceof Error && e.message === 'engine stopped');
+    await expect(runPipeline(f.deps, input)).rejects.toThrow('engine stopped');
+    expect(f.writer).not.toHaveBeenCalled();
+  });
+  it('retries an extractor once on invalid JSON, then succeeds', async () => {
+    const f = fixture(); const ai = f.deps.ai; let n = 0;
+    f.deps.ai = async (c, v, fmt, a) => { if (c === 'topic' && ++n === 1) throw new Error('رد غير صالح من مزود الذكاء الاصطناعي'); return ai(c, v, fmt, a); };
+    const r = await runPipeline(f.deps, input);
+    expect(n).toBe(2); expect((r.finalTable as { extraction_issues?: unknown }).extraction_issues).toBeUndefined();
+  });
+  it('after a failed retry the extractor is marked failed but the engine continues', async () => {
+    const f = fixture(); const ai = f.deps.ai; let n = 0;
+    f.deps.ai = async (c, v, fmt, a) => { if (c === 'topic') { n++; return 'not json' as never; } return ai(c, v, fmt, a); };
+    const r = await runPipeline(f.deps, input);
+    expect(n).toBe(2); expect(r.finalReply).toBe('الرد النهائي');
+  });
+  it('normalizes key spacing and separators before validation', async () => {
+    const f = fixture(); const ai = f.deps.ai;
+    f.deps.ai = async (c, v, fmt, a) => c === 'customer' ? { ' بيانات العميل ': 'أحمد', 'نوع العميل': 'تاجر , موزع', 'حالة العميل النفسية': null, 'قرار العميل': '' } : ai(c, v, fmt, a);
+    const r = await runPipeline(f.deps, { ...input, classification_conditions: [{ id: 'c', category: 'customer', label: 'تاجر' }] });
+    expect(r.finalTable.ai_table['customer']).toEqual({ 'بيانات العميل': 'أحمد', 'نوع العميل': 'تاجر', 'حالة العميل النفسية': 'غير محدد', 'قرار العميل': 'غير محدد' });
   });
   it('does not pass a missing nominated card into approval', async () => {
     const f = fixture(); f.fetch.mockResolvedValue([]);

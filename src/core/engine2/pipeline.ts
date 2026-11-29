@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { DECISIONS, EXTRACTORS } from './architecture';
 import type { Attachment } from '@/core/media';
 import { MAX_REPLY_ATTEMPTS, ReplyAttemptsExhausted, attemptKey, classifyFailure, retryNotice, type FailureNote } from './recovery';
-import { validateClassification, type ClassificationCondition } from './classification';
+import { normalizeClassification, type ClassificationCondition } from './classification';
+import { UNKNOWN, UnreadableOutput, normalizeFields, statusOf, type ExtractionStatus, type NormalizationReport } from './normalization';
 export type ObjectData = Record<string, unknown>;
 export interface Candidate { id: string; reason: string }
 export interface Information { id: string; customer_trigger: string; reply_text: string; action_text?: string; trigger_attachments?: Attachment[]; reply_attachments?: Attachment[]; action_attachments?: Attachment[]; product?: { id: string; name: string } | null; conditions: { id: string; category: string; label: string; criterion?: string; attachments?: Attachment[] }[] }
@@ -32,6 +33,30 @@ async function parallel<T>(jobs: Promise<T>[]): Promise<T[]> {
   const failed = settled.find(x => x.status === 'rejected');
   if (failed?.status === 'rejected') throw failed.reason;
   return settled.flatMap(x => x.status === 'fulfilled' ? [x.value] : []);
+}
+export interface Extraction { key: string; values: Record<string, string>; status: ExtractionStatus; attempts: number; raw?: unknown; report: NormalizationReport; reason?: string }
+type Extractor = { key: string; outputs: string[] };
+const emptyReport = (): NormalizationReport => ({ corrections: [], unknown_keys: [], missing: [], conflicts: [], rejected_values: [] });
+/** Unreadable output (bad JSON / wrong shape) gets exactly one extra AI attempt; other errors propagate. */
+const unreadable = (e: unknown) => e instanceof UnreadableOutput || (e instanceof Error && /رد غير صالح من مزود الذكاء الاصطناعي|JSON/i.test(e.message));
+async function runExtractor(deps: PipelineDeps, c: Extractor, source: object, all: ClassificationCondition[]): Promise<Extraction> {
+  const format = Object.fromEntries(c.outputs.map(k => [k, 'string']));
+  const conditions = all.filter(x => x.category === c.key);
+  const extractorInput = c.key === 'customer' || c.key === 'conversation' ? { ...source, classification_conditions: conditions } : source;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const raw = await deps.ai(c.key, extractorInput, format, ...(attempt > 1 ? [attempt] : []));
+      const { values, report } = normalizeFields(raw, c.outputs);
+      const cls = normalizeClassification(c.key, values, conditions);
+      report.rejected_values.push(...cls.rejected);
+      return { key: c.key, values: cls.values, status: statusOf(report, c.outputs.length), attempts: attempt, raw, report };
+    } catch (e) {
+      if (attempt >= 2 || !unreadable(e)) throw e;
+    }
+  }
+}
+function failedExtraction(c: Extractor, e: unknown): Extraction {
+  return { key: c.key, values: Object.fromEntries(c.outputs.map(k => [k, UNKNOWN])), status: 'failed', attempts: 0, report: { ...emptyReport(), missing: [...c.outputs] }, reason: e instanceof Error ? e.message : String(e) };
 }
 export function validateCandidates(raw: unknown, index: { id: string }[]): Candidate[] {
   const parsed = z.object({ candidates: z.array(z.object({ id: z.string(), reason: z.string().min(1) })) }).parse(raw);
@@ -81,19 +106,23 @@ export function validateApproval(raw: unknown, infos: Information[]) {
 }
 export async function runPipeline(deps: PipelineDeps, input: { message: string; context: string; style: unknown; attachments?: Attachment[]; context_attachments?: Attachment[]; classification_conditions?: ClassificationCondition[] }) {
   const source = { message: input.message, context: input.context, attachments: input.attachments ?? [], context_attachments: input.context_attachments ?? [] };
-  const extracted = await deps.trace(1, 'stage', source, () => parallel(EXTRACTORS.map(c => deps.trace(1, c.key, source, async () => {
-    const format = Object.fromEntries(c.outputs.map(k => [k, 'string']));
-    const conditions = (input.classification_conditions ?? []).filter(x => x.category === c.key);
-    const extractorInput = c.key === 'customer' || c.key === 'conversation' ? { ...source, classification_conditions: conditions } : source;
-    const raw = await deps.ai(c.key, extractorInput, format);
-    const values = z.object(Object.fromEntries(c.outputs.map(k => [k, z.string()]))).parse(raw);
-    return { key: c.key, values: validateClassification(c.key, values, conditions) };
-  }))));
+  const extracted = await deps.trace(1, 'stage', source, async () => {
+    // Each extractor is isolated: one failure marks only its own fields unavailable; the others keep their results.
+    const settled = await Promise.allSettled(EXTRACTORS.map(c => deps.trace(1, c.key, source, () => runExtractor(deps, c, source, input.classification_conditions ?? []))));
+    const results = settled.map((x, i) => x.status === 'fulfilled' ? x.value : failedExtraction(EXTRACTORS[i]!, x.reason));
+    const fatal = settled.find((x): x is PromiseRejectedResult => x.status === 'rejected' && !!deps.retryable && !deps.retryable(x.reason));
+    if (fatal) throw fatal.reason;
+    // Every extractor failing is a real technical failure, never a silent empty success.
+    if (settled.every(x => x.status === 'rejected')) throw (settled[0] as PromiseRejectedResult).reason;
+    return results;
+  });
+  const issues = extracted.filter(x => x.status !== 'ok').map(x => ({ extractor: x.key, status: x.status, reason: x.reason ?? null, missing: x.report.missing, conflicts: x.report.conflicts, rejected_values: x.report.rejected_values }));
   const aiTable = await deps.trace(2, 'stage', extracted, () => deps.trace(2, 'merge_ai', extracted, async () => Object.fromEntries(extracted.map(x => [x.key, x.values]))));
   const keys = ['product_records', 'customer_records'];
   const reads = await deps.trace(3, 'stage', aiTable, () => parallel(keys.map(key => deps.trace(3, key, aiTable, async () => ({ key, values: await deps.read(key, aiTable) })))));
   const codeTable = await deps.trace(4, 'stage', reads, () => deps.trace(4, 'merge_code', reads, async () => Object.fromEntries(reads.map(x => [x.key, x.values]))));
-  const finalTable = await deps.trace(5, 'stage', { ai_table: aiTable, code_table: codeTable, source }, () => deps.trace(5, 'merge_final', { ai_table: aiTable, code_table: codeTable, source }, async () => ({ ai_table: aiTable, code_table: codeTable, source })));
+  const merged = { ai_table: aiTable, code_table: codeTable, source, ...(issues.some(x => x.status === 'failed' || x.status === 'partial') ? { extraction_issues: issues.filter(x => x.status === 'failed' || x.status === 'partial') } : {}) };
+  const finalTable = await deps.trace(5, 'stage', merged, () => deps.trace(5, 'merge_final', merged, async () => merged));
   const candidates = await deps.trace(6, 'stage', { finalTable }, async () => {
     const index = await deps.trace(6, 'information_index', {}, async () => z.array(z.object({ id: z.string(), name: z.string() })).parse(await deps.index()));
     return deps.trace(6, 'nominate', { finalTable, index }, async () => validateCandidates(await deps.ai('nominate', { finalTable, index }, { candidates: [{ id: '', reason: '' }] }), index));

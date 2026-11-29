@@ -7,7 +7,7 @@ import {
   parseMessengerPayload, parseWhatsAppPayload,
   type ChannelAdapter, type ChannelKind, type InboundMessage, type SendOutcome, type StatusUpdate, type DeliveryState,
 } from "@/core/channels";
-import { mediaText, parseAttachments, type Attachment } from "@/core/media";
+import { inboundMime, mediaText, parseAttachments, type Attachment } from "@/core/media";
 import { isHandoffNotice } from "@/core/response";
 
 type DB = SupabaseClient<Database>;
@@ -175,7 +175,9 @@ export async function ingestInbound(db: DB, m: InboundMessage): Promise<{ result
         try {
           const r = await fetch(md.url, { signal: AbortSignal.timeout(TIMEOUT) });
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          const mime = (md.mime ?? r.headers.get("content-type") ?? (md.kind === "image" ? "image/jpeg" : "audio/mpeg")).split(";")[0]!;
+          const mime = inboundMime(md.kind, md.mime ?? r.headers.get("content-type"));
+          // Unsupported file: logged and skipped; the message text is still saved and processed.
+          if (!mime) throw new Error(`نوع مرفق غير مدعوم: ${md.mime ?? r.headers.get("content-type") ?? "غير معروف"}`);
           const buf = await r.arrayBuffer();
           const path = await storeMedia(db, scope.workspace_id, conv.id, buf, mime);
           bytes.set(path, buf);
