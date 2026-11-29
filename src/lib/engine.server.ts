@@ -75,9 +75,14 @@ export async function processEvent(db: DB, userId: string | null, a: ProcessArgs
       if (result.status !== 'done') {
         const last = result.failure?.notes[result.failure.notes.length - 1];
         if ((result.failure?.kind ?? classifyFailure(result.error).kind) === 'missing_info') {
-          // Missing information: list the question under "أسئلة ليس لها رد" instead of stopping the conversation.
+          // Missing information: list the question under "أسئلة ليس لها رد" and hand the conversation to a human.
           const reason = `${last?.reason ?? classifyFailure(result.error).reason}${result.failure ? ` (بعد ${result.failure.notes.length} محاولات)` : ''}`;
           must(await supabaseAdmin.from('reply_drafts').insert({ ...scope, conversation_id: conv.id, message_id: a.messageId ?? null, event_id: ins.data.id, node_id: `engine2:${run.id}`, origin: 'engine', mode: 'held', status: 'draft', body: `تعذر إكمال الرد: ${reason}`, attachments: [], hold_reason: reason, sources: j({ engine: 'engine2', run_id: run.id, revision, failure_kind: 'missing_info', attempts: result.failure?.notes ?? [] }) }).select('id').single());
+          // Stop auto replies and hand over until the owner supplies the missing information.
+          const pauseReason = `معلومة ناقصة: ${reason}`;
+          const moved = must(await supabaseAdmin.from('conversations').update({ auto_reply_paused: true, status: 'needs_human', pause_reason: pauseReason }).eq('id', conv.id).eq('workspace_id', scope.workspace_id).eq('system', scope.system).select('id,status,auto_reply_paused,pause_reason').single());
+          if (moved.status !== 'needs_human' || !moved.auto_reply_paused || moved.pause_reason !== pauseReason) throw new Error('تعذر تأكيد نقل المحادثة وحفظ سبب توقف الرد');
+          must(await supabaseAdmin.from('conversation_events').insert({ ...scope, conversation_id: conv.id, event: 'handover', details: j({ reason: pauseReason, failure_kind: 'missing_info', run_id: run.id }) }));
           must(await supabaseAdmin.from('engine_events').update({ status: 'failed', payload: j({ text: a.text, message_id: a.messageId ?? null, engine2: { run_id: run.id, status: 'unanswered', attempts: result.failure?.notes ?? [] } }) }).eq('id', ins.data.id));
           return { duplicate: false, eventId: ins.data.id, drafts: [] as string[], workflow: { status: 'unanswered', error: reason } };
         }

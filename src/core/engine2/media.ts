@@ -41,11 +41,25 @@ export function describeAttachments(atts: Attachment[] | undefined) {
 }
 const baseName = (path: string) => path.split(/[\\/]/).pop()?.split('?')[0]?.toLowerCase() ?? '';
 /** Only assets explicitly selected from approved reply fields may leave the engine; wrong picks are repaired from the eligible catalog pictures, foreign paths are dropped. */
+/** Max catalog pictures sent in one automatic reply (keeps delivery fast and light on Meta APIs). */
+export const MAX_AUTO_REPLY_IMAGES = 4;
+
+/** Removes Markdown images, own file paths and direct image links from reply text, keeping the rest intact. */
+export function sanitizeReplyText(text: string) {
+  return text
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/https?:\/\/\S+?\.(?:png|jpe?g|webp|gif|bmp|svg|heic)(?:\?\S*)?(?=[\s)\]]|$)/gi, '')
+    .replace(/(?:^|[\s(\[])[\w-]+\/catalog\/[^\s)\]]+/g, m => (/^[\s(\[]/.test(m) ? m[0]! : ''))
+    .replace(/\(\s*\)|\[\s*\]/g, '')
+    .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
 export function parseEngine2Reply(raw: string, approved: { reply_attachments?: Attachment[] }[], workspaceId: string, system: string, productImages: (Attachment & { variant_id?: string })[] = []) {
   let value: unknown;
   try { value = extractJson(raw); } catch {
     if (/^\s*[\[{]/.test(raw)) throw new Error('صياغة الرد النهائي غير صالحة');
-    return { text: raw.trim(), attachments: [] as Attachment[], dropped: [] as string[] };
+    return { text: sanitizeReplyText(raw), attachments: [] as Attachment[], dropped: [] as string[] };
   }
   const reply = z.object({ text: z.string(), attachment_paths: z.array(z.string()) }).parse(value);
   const catalog = productImages.filter(a => a.kind === 'image' && isOwnCatalogPath(workspaceId, a.path));
@@ -71,9 +85,13 @@ export function parseEngine2Reply(raw: string, approved: { reply_attachments?: A
     for (const a of main.length ? main : catalog) out.set(a.path, a);
   }
   // Only sendable fields leave the engine (catalog owner tags stay internal).
-  const attachments: Attachment[] = [...out.values()].map(a => ({ kind: a.kind, path: a.path, mime: a.mime, ...(a.understood ? { understood: a.understood } : {}) }));
-  if (!reply.text.trim() && !attachments.length) throw new Error('الرد النهائي فارغ');
-  return { text: reply.text.trim(), attachments, dropped };
+  // Cap pictures per reply, keeping the chosen order (most relevant first).
+  let images = 0;
+  const capped = [...out.values()].filter(a => a.kind !== 'image' || images++ < MAX_AUTO_REPLY_IMAGES);
+  const attachments: Attachment[] = capped.map(a => ({ kind: a.kind, path: a.path, mime: a.mime, ...(a.understood ? { understood: a.understood } : {}) }));
+  const text = sanitizeReplyText(reply.text);
+  if (!text && !attachments.length) throw new Error('الرد النهائي فارغ');
+  return { text, attachments, dropped };
 }
 
 /** Checks each picked file independently; broken files are dropped while healthy ones still send. */

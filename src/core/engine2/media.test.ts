@@ -55,3 +55,16 @@ describe('product picture recovery', () => {
     expect(describeAttachments([{ kind: 'image', path: 'ws/x.png', mime: 'image/png', understood: 'حذاء' }])).toEqual([{ kind: 'image', mime: 'image/png', understood: 'حذاء' }]);
   });
 });
+import { sanitizeReplyText, MAX_AUTO_REPLY_IMAGES } from './media';
+describe('reply text sanitizing and picture cap', () => {
+  it('removes markdown images, catalog paths and image links but keeps the message', () => {
+    const t = sanitizeReplyText('أهلاً بك ![صورة](ws/catalog/a.png)\nالسعر 200 جنيه ws/catalog/b.webp شوف https://x.com/p.jpg\nموقعنا https://shop.com/about');
+    expect(t).toBe('أهلاً بك\nالسعر 200 جنيه شوف\nموقعنا https://shop.com/about');
+  });
+  it('sends at most 4 pictures in their chosen order', () => {
+    const imgs = Array.from({ length: 6 }, (_, i) => ({ kind: 'image' as const, path: `ws/catalog/${i}.png`, mime: 'image/png' }));
+    const r = parseEngine2Reply(JSON.stringify({ text: 'الصور', attachment_paths: imgs.map(i => i.path).reverse() }), [], 'ws', 'ecommerce', imgs);
+    expect(MAX_AUTO_REPLY_IMAGES).toBe(4);
+    expect(r.attachments.map(a => a.path)).toEqual(['ws/catalog/5.png', 'ws/catalog/4.png', 'ws/catalog/3.png', 'ws/catalog/2.png']);
+  });
+});
