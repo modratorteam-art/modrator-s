@@ -149,7 +149,7 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
       return trace(10, `verify_result_${suffix}`, result, async () => result);
     };
     const result = await runPipeline({ trace, read,
-      index: async () => (await pages((from, to) => db.from('guidance_cards_v2').select('id,customer_trigger').eq('workspace_id', run.workspace_id).eq('system', run.system).order('id').range(from, to))).map(x => ({ id: x.id, name: x.customer_trigger })),
+      index: async () => (await pages((from, to) => db.from('guidance_cards_v2').select('id,customer_trigger,catalog_items(name)').eq('workspace_id', run.workspace_id).eq('system', run.system).order('id').range(from, to))).map(x => ({ id: x.id, name: x.catalog_items?.name ? `${x.customer_trigger} — المنتج: ${x.catalog_items.name}` : x.customer_trigger })),
       ai: async (component, input, format, attempt = 1) => {
         const stage = ENGINE2_STAGES.find(s => s.components.some(c => c.key === component))?.n;
         if (!stage) throw new Error('مكوّن AI غير معروف');
@@ -161,11 +161,11 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
       },
       fetch: async ids => {
         if (!ids.length) return [];
-        const cards = must(await db.from('guidance_cards_v2').select('id,customer_trigger,reply_text,action_text,trigger_attachments,reply_attachments,action_attachments,condition_ids').in('id', ids).eq('workspace_id', run.workspace_id).eq('system', run.system)) ?? [];
+        const cards = must(await db.from('guidance_cards_v2').select('id,customer_trigger,reply_text,action_text,trigger_attachments,reply_attachments,action_attachments,condition_ids,item_id,catalog_items(id,name)').in('id', ids).eq('workspace_id', run.workspace_id).eq('system', run.system)) ?? [];
         const conditionIds = [...new Set(cards.flatMap(x => x.condition_ids))];
         const conditions = conditionIds.length ? must(await db.from('reply_conditions').select('id,category,label,criterion,attachments').in('id', conditionIds).eq('workspace_id', run.workspace_id).eq('system', run.system)) ?? [] : [];
         if (conditions.length !== conditionIds.length) throw new Error('أحد ضوابط الرد المرتبطة بالبطاقات غير متاح');
-        return cards.map(x => ({ id: x.id, customer_trigger: x.customer_trigger, reply_text: x.reply_text, action_text: x.action_text ?? '', trigger_attachments: parseAttachments(x.trigger_attachments), reply_attachments: parseAttachments(x.reply_attachments), action_attachments: parseAttachments(x.action_attachments), conditions: x.condition_ids.flatMap(id => conditions.filter(c => c.id === id).map(c => ({ ...c, attachments: parseAttachments(c.attachments) }))) }));
+        return cards.map(x => ({ id: x.id, customer_trigger: x.customer_trigger, reply_text: x.reply_text, action_text: x.action_text ?? '', trigger_attachments: parseAttachments(x.trigger_attachments), reply_attachments: parseAttachments(x.reply_attachments), action_attachments: parseAttachments(x.action_attachments), product: x.catalog_items ? { id: x.catalog_items.id, name: x.catalog_items.name } : null, conditions: x.condition_ids.flatMap(id => conditions.filter(c => c.id === id).map(c => ({ ...c, attachments: parseAttachments(c.attachments) }))) }));
       }, execute,
       compose: async (text, approved) => {
         const reply = parseEngine2Reply(text, approved, run.workspace_id, run.system);

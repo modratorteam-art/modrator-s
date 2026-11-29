@@ -49,5 +49,3 @@
 - Webhooks only verify, store the event row and ACK; processing runs after the response via `afterResponse` (Cloudflare waitUntil, inline fallback) and maintenance (`recoverDue`) runs from the cron route + throttled after each inbound, so slow AI/Meta calls never trigger Meta retries. Auto replies are cancelled before sending if a newer inbound exists (`core/response/stale.ts`).
 <!-- AGENT-MEMORY:END -->
 - The sidebar "last update" line reads the GitHub repo's latest push (repo `pushed_at` vs latest commit, Lovable bots vs external) through the GitHub connector in `repo-update.functions.ts`, polled each minute; the repo is auto-detected (most recently pushed repo of the connected account whose `supabase/config.toml` has this project's backend id, re-detected every few minutes), because pushes can come from Lovable or any external tool and moving the code must need no settings.
-
-- Engine2 cards may have no conditions; those auto-approve at stage 8 (owner asked for optional conditions).

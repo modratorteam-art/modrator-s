@@ -226,3 +226,9 @@ describe('information nomination and approval', () => {
     expect(f.writer).toHaveBeenCalledTimes(2);
   });
 });
+
+it('stage 8 sends only cards that have their own conditions to AI and auto-approves the rest', () => {
+  const free: Information = { id: 'free', customer_trigger: 'س', reply_text: 'ر', conditions: [] };
+  const r = validateApproval({ evaluations: [{ id: 'card', reason: '', conditions: [{ id: 'condition', status: 'not_matched', reason: '' }] }] }, [free, info]);
+  expect(r.approved).toEqual([free]);
+});

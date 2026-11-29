@@ -1984,6 +1984,7 @@ export type Database = {
           created_at: string
           customer_trigger: string
           id: string
+          item_id: string | null
           reply_attachments: Json
           reply_text: string
           system: Database["public"]["Enums"]["business_system"]
@@ -1998,6 +1999,7 @@ export type Database = {
           created_at?: string
           customer_trigger: string
           id?: string
+          item_id?: string | null
           reply_attachments?: Json
           reply_text: string
           system: Database["public"]["Enums"]["business_system"]
@@ -2012,6 +2014,7 @@ export type Database = {
           created_at?: string
           customer_trigger?: string
           id?: string
+          item_id?: string | null
           reply_attachments?: Json
           reply_text?: string
           system?: Database["public"]["Enums"]["business_system"]
@@ -2020,6 +2023,13 @@ export type Database = {
           workspace_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "guidance_cards_v2_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "catalog_items"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "guidance_cards_v2_workspace_id_fkey"
             columns: ["workspace_id"]

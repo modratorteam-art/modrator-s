@@ -5,7 +5,7 @@ import { MAX_REPLY_ATTEMPTS, ReplyAttemptsExhausted, attemptKey, classifyFailure
 import { validateClassification, type ClassificationCondition } from './classification';
 export type ObjectData = Record<string, unknown>;
 export interface Candidate { id: string; reason: string }
-export interface Information { id: string; customer_trigger: string; reply_text: string; action_text?: string; trigger_attachments?: Attachment[]; reply_attachments?: Attachment[]; action_attachments?: Attachment[]; conditions: { id: string; category: string; label: string; criterion?: string; attachments?: Attachment[] }[] }
+export interface Information { id: string; customer_trigger: string; reply_text: string; action_text?: string; trigger_attachments?: Attachment[]; reply_attachments?: Attachment[]; action_attachments?: Attachment[]; product?: { id: string; name: string } | null; conditions: { id: string; category: string; label: string; criterion?: string; attachments?: Attachment[] }[] }
 export const decisionSchema = z.object({ summary: z.string(), decisions: z.array(z.object({
   decision: z.enum(DECISIONS), purpose: z.string(), action: z.string(), inputs: z.record(z.string(), z.unknown()),
   conditions: z.array(z.string()), missing_data: z.array(z.string()), expected_result: z.string(),
@@ -104,10 +104,11 @@ export async function runPipeline(deps: PipelineDeps, input: { message: string; 
     return rows;
   });
   const approval = await deps.trace(8, 'stage', { finalTable, information }, async () => {
-    // Skip the AI entirely when no candidate carries conditions.
-    if (information.every(info => info.conditions.length === 0)) return validateApproval(null, information);
+    // Cards without conditions are approved by code; only cards with their own conditions go to AI, each judged on its own list.
+    const conditioned = information.filter(info => info.conditions.length > 0);
+    if (!conditioned.length) return validateApproval(null, information);
     try {
-      return await deps.trace(8, 'approve', { finalTable, information }, async () => validateApproval(await deps.ai('approve', { finalTable, information }, { evaluations: [{ id: '', reason: '', conditions: [{ id: '', status: 'matched | not_matched | unknown', reason: '' }] }] }), information));
+      return await deps.trace(8, 'approve', { finalTable, information: conditioned }, async () => validateApproval(await deps.ai('approve', { finalTable, information: conditioned }, { evaluations: [{ id: '', reason: '', conditions: [{ id: '', status: 'matched | not_matched | unknown', reason: '' }] }] }), information));
     } catch {
       // Only approval is optional; later stage guards still enforce engine revision and permissions.
       return validateApproval(null, information);
