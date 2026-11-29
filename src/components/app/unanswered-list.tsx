@@ -38,7 +38,7 @@ export function UnansweredList({ onAddGuidance }: { onAddGuidance?: (question: s
               </Button>
               {canEdit && (onAddGuidance
                 ? <Button size="sm" onClick={() => onAddGuidance(body ?? "")}>إنشاء بطاقة توجيه</Button>
-                : <Button size="sm" asChild><Link to="/app/merge-info">إنشاء بطاقة توجيه</Link></Button>)}
+                : <Button size="sm" asChild><Link to="/app/guidance2">إنشاء بطاقة توجيه</Link></Button>)}
             </div>
           </Card>
         );

@@ -2,12 +2,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Scope } from "./scope";
 
-export type ActiveSource = "merge_info_entries" | "catalog_items" | "customers" | "orders" | "bookings";
+export type ActiveSource = "catalog_items" | "customers" | "orders" | "bookings";
 
 /** Patch that switches a record in/out of AI replies; each source keeps its own native field. */
 export function activePatch(source: ActiveSource, on: boolean): Record<string, unknown> {
   switch (source) {
-    case "merge_info_entries": return { status: on ? "active" : "inactive" };
     case "catalog_items": return { status: on ? "active" : "draft" };
     case "customers": return { status: on ? "active" : "archived" };
     default: return { is_active: on };

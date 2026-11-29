@@ -1,0 +1,1 @@
+DROP FUNCTION IF EXISTS public.ensure_merge_subsection_id() CASCADE;

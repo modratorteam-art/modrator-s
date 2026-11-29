@@ -1,4 +1,12 @@
 # Roadmap
+## Current request: adopt the eleven-stage engine exclusively (uploaded execution brief)
+- [ ] Explain who forms the latest customer-conversation update and at which stage
+- [ ] Phase 1: remove specified retired tables/functions and constrain engine selection to engine2/off
+- [ ] Phase 2: route incoming messages and comments exclusively through executeEngine2
+- [ ] Phase 3: remove retired core/services and reconnect shared record execution and assistant sources
+- [ ] Phase 4: remove retired routes/navigation and simplify the single engine toggle
+- [ ] Phase 5: run retained-engine regressions, inspect preview and update architecture rules
+
 ## Current request: separate reply architecture pages and remove standalone operation
 - [x] Keep architecture, guidance cards and reply conditions as separate pages without cross-page embedded navigation
 - [x] Remove standalone run creation, execution, manual delivery, history reads and history UI; retain automatic pipeline storage and execution

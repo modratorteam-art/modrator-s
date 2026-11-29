@@ -296,7 +296,7 @@ function MessageBubble({ m, onZoom, canEdit, catalogItems }: {
             <p className="flex items-center gap-1.5 text-sm font-semibold"><Sparkles className="size-4 text-tone-scope" />الحل المقترح: تعديل بطاقة موجودة</p>
             {d.card_edits.map((edit) => <div key={edit.card_id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2">
               <p className="min-w-0 flex-1 text-xs"><b>{edit.card_title}</b>{edit.reason ? ` — ${edit.reason}` : ""}</p>
-              {canEdit ? <Button asChild size="sm" variant="outline" className="h-auto whitespace-normal py-2"><Link to="/app/merge-info">فتح دمج المعلومات</Link></Button>
+              {canEdit ? <Button asChild size="sm" variant="outline" className="h-auto whitespace-normal py-2"><Link to="/app/guidance2">فتح بطاقات التوجيه</Link></Button>
                 : <span className="text-xs text-muted-foreground">التعديل متاح للمالك والمدير فقط.</span>}
             </div>)}
           </div>
@@ -311,7 +311,7 @@ function MessageBubble({ m, onZoom, canEdit, catalogItems }: {
               <p><b>تسري على:</b> {/^(all|عام|الكل|كل|جميع)/i.test(d.suggested_card.applies_to) ? "عام (راجعها عند الحفظ)" : d.suggested_card.applies_to}</p>
             </div>
             {canEdit
-              ? <Button asChild size="sm" className="h-auto whitespace-normal py-2"><Link to="/app/merge-info">إضافة التوجيه في دمج المعلومات</Link></Button>
+              ? <Button asChild size="sm" className="h-auto whitespace-normal py-2"><Link to="/app/guidance2">إضافة بطاقة التوجيه</Link></Button>
               : <p className="text-xs text-muted-foreground">إنشاء البطاقات متاح للمالك والمدير فقط.</p>}
           </div>
         )}

@@ -4,12 +4,11 @@ import type { Database } from '@/integrations/supabase/types';
 import { executeEngine2 } from './engine2.server';
 import { processEvent } from './engine.server';
 
-const mocks = vi.hoisted(() => ({ understand: vi.fn(), write: vi.fn(), action: vi.fn(), legacy: vi.fn(), admin: { db: null as unknown } }));
-vi.mock('./reply-engine.server', () => ({ runReplyStages: mocks.legacy }));
+const mocks = vi.hoisted(() => ({ understand: vi.fn(), write: vi.fn(), action: vi.fn(), admin: { db: null as unknown } }));
 vi.mock('@/integrations/supabase/client.server', () => ({ get supabaseAdmin() { return mocks.admin.db; } }));
 vi.mock('@/core/ai/lovable.server', () => ({ understandMessage: mocks.understand, draftFinalReply: mocks.write }));
 vi.mock('./billing.server', () => ({ billedAiCall: async (_scope: unknown, _op: unknown, call: () => Promise<unknown>) => call() }));
-vi.mock('./stage5-actions.server', () => ({ executeStage5: mocks.action }));
+vi.mock('./record-actions.server', () => ({ executeRecordAction: mocks.action }));
 vi.mock('./lease.server', () => ({ withConversationLease: async (_id: string, work: (lease: { confirm: () => Promise<boolean> }) => Promise<unknown>) => work({ confirm: async () => true }) }));
 type Row = Record<string, unknown>;
 const scope = { workspace_id: 'workspace', system: 'ecommerce' };
@@ -74,7 +73,6 @@ beforeEach(() => {
     return {raw,usage:{inputTokens:1,outputTokens:1}};
   });
   mocks.write.mockResolvedValue({text:'الرد النهائي',usage:{inputTokens:1,outputTokens:1}});
-  mocks.legacy.mockResolvedValue({ stage4:{decisions:[],reasons:''},stage5:{next_step:'تمرير',failure_reason:'لا يوجد'},conversationState:{},unified:{},finalReply:'رد المحرك الحالي',itemId:null,autoReplyEnabled:true,attachments:[] });
 });
 describe('independent engine server persisted flow', () => {
   it.each(['pending','review','confirmed','deferred','shipped'])('retrieves only latest active %s and latest closed, excluding other scopes and hidden records', async status => {
@@ -144,40 +142,29 @@ describe('independent engine server persisted flow', () => {
     const execution = f.tables['engine2_steps']?.find(x => x['stage'] === 10 && x['component'] === 'stage')?.['outputs'];
     expect(execution).toMatchObject({results:[{execution_status:'متوقف',confirmed:false,executed_action:'لا يوجد'}]});
   });
-  it('stops without AI calls when the other engine is selected', async () => {
+  it('stops without AI calls when automatic replies are stopped', async () => {
     const f = fixture();
     const setting = f.tables['system_settings']?.[0];
     if (!setting) throw new Error('missing fixture');
-    setting['active_reply_engine'] = 'legacy';
+    setting['active_reply_engine'] = 'off';
     const result = await executeEngine2(f.db, f.db, run, true);
     expect(result.status).toBe('failed');
     expect(mocks.understand).not.toHaveBeenCalled();
     expect(mocks.action).not.toHaveBeenCalled();
   });
-  it('routes a real inbound only through the selected new engine and persists its reply draft', async () => {
+  it('routes a real inbound only through the approved engine and persists its reply draft', async () => {
     const f = fixture(); mocks.admin.db = f.db;
     const result = await processEvent(f.db,null,{conversationId:'conv',eventType:'customer_message',text:'كم السعر؟',messageId:'message',dedupeKey:'inbound'});
     expect(result.drafts).toHaveLength(1);
-    expect(mocks.legacy).not.toHaveBeenCalled();
     expect(mocks.understand).toHaveBeenCalledTimes(10);
     expect(f.tables['reply_drafts']?.[0]).toMatchObject({body:'الرد النهائي',sources:{engine:'engine2',revision:'revision'},message_id:'message'});
   });
-  it('routes an inbound only through the current engine when it is selected', async () => {
-    const f = fixture(); mocks.admin.db = f.db;
-    const settings = f.tables['system_settings']?.[0]; if (!settings) throw new Error('missing fixture');
-    settings['active_reply_engine'] = 'legacy';
-    const result = await processEvent(f.db,null,{conversationId:'conv',eventType:'customer_message',text:'رسالة',dedupeKey:'legacy'});
-    expect(result.drafts).toHaveLength(1);
-    expect(mocks.legacy).toHaveBeenCalledTimes(1);
-    expect(mocks.understand).not.toHaveBeenCalled();
-  });
-  it('does not run either engine or create drafts when both are closed', async () => {
+  it('does not run or create drafts when stopped', async () => {
     const f = fixture(); mocks.admin.db = f.db;
     const settings = f.tables['system_settings']?.[0]; if (!settings) throw new Error('missing fixture');
     settings['active_reply_engine'] = 'off';
     const result = await processEvent(f.db,null,{conversationId:'conv',eventType:'customer_message',text:'رسالة',dedupeKey:'off'});
     expect(result.drafts).toEqual([]);
-    expect(mocks.legacy).not.toHaveBeenCalled();
     expect(mocks.understand).not.toHaveBeenCalled();
   });
 });

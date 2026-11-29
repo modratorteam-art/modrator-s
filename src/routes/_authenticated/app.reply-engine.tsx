@@ -39,8 +39,8 @@ function EnginePage() {
   const refresh = () => qc.invalidateQueries({ queryKey: ['engine2', scope.workspaceId, scope.system] });
   const prompts = useMutation({ mutationFn: (input: { component: string; prompt: string; attachments: Attachment[] }) => save({ data: { ...args, ...input } }), onSuccess: () => { void refresh(); toast.success('تم حفظ التعليمات'); }, onError: e => toast.error(e.message) });
   return <div dir="rtl" className="min-w-0 space-y-6">
-    <PageHeader title="معمارية الرد الآلي" subtitle={`المعمارية المستقلة · 11 مرحلة · إصدار ${data.version}`} action={<Button size="icon" variant="outline" title="تحديث المخطط" aria-label="تحديث المخطط" onClick={() => void refetch()} disabled={isFetching}><RefreshCw className={isFetching ? 'motion-safe:animate-spin' : ''} /></Button>} />
-    <ReplyEngineToggle engine="engine2" />
+    <PageHeader title="معمارية الرد الآلي" subtitle={`المعمارية المعتمدة · 11 مرحلة · إصدار ${data.version}`} action={<Button size="icon" variant="outline" title="تحديث المخطط" aria-label="تحديث المخطط" onClick={() => void refetch()} disabled={isFetching}><RefreshCw className={isFetching ? 'motion-safe:animate-spin' : ''} /></Button>} />
+    <ReplyEngineToggle />
     <Engine2Inspector data={data} scope={scope} editable={editable} saving={prompts.isPending} onSavePrompt={(component, prompt, attachments) => prompts.mutate({ component, prompt, attachments })} />
   </div>;
 }

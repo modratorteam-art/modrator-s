@@ -1,4 +1,4 @@
-// Shared private media uploads for merge-information inputs.
+// Shared private media uploads for guidance inputs.
 import type { Scope } from "./scope";
 import { uploadChatMedia } from "./media";
 

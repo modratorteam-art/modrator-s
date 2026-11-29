@@ -41,7 +41,7 @@ export function Engine2SourcesPage({ kind }: { kind: 'card' | 'condition' }) {
     return saveCondition({ data: { ...args, ...id, condition: { category: e.category, label: e.label, criterion: e.criterion, attachments: e.attachments } } });
   }, onSuccess: () => { refresh(); setEditor(null); toast.success('تم الحفظ'); }, onError: e => toast.error(e.message) });
   const deleting = useMutation({ mutationFn: (id: string) => remove({ data: { ...args, kind, id } }), onSuccess: refresh, onError: e => toast.error(e.message) });
-  const title = kind === 'card' ? 'بطاقات التوجيه 2' : 'ضوابط وشروط الرد';
+  const title = kind === 'card' ? 'بطاقات التوجيه' : 'ضوابط وشروط الرد';
   const cards = data.cards.filter(c => `${c.customer_trigger} ${c.reply_text} ${c.action_text}`.includes(search));
   const conditions = data.conditions.filter(c => `${c.label} ${c.criterion}`.includes(search));
   function submit() {

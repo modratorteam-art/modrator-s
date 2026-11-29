@@ -30,7 +30,7 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 export type FocusHints = { names: string[]; phones: string[]; snippets: string[] };
 export async function buildInquiryContext(db: DB, ws: string, sys: Sys, question: string, opts: { hints?: FocusHints | null; threadFocus?: string | null } = {}) {
   const [
-    workspace, settings, channels, items, variants, itemKnowledge, itemFieldValues, cards, knowledge, shipping,
+    workspace, settings, channels, items, variants, itemKnowledge, itemFieldValues, cards, conditions, knowledge, shipping,
     ordersRecent, ordersMonth, bookings, customersCount, convOpen, convHuman, convRecent,
     drafts, intents, engineFails, workflowRuns, deliveries, comments, audit,
     account, ledger, charges, deposits, decisionsLog, stuckConvs,
@@ -42,7 +42,8 @@ export async function buildInquiryContext(db: DB, ws: string, sys: Sys, question
     read(() => db.from("item_variants").select("*").eq("workspace_id", ws).eq("system", sys).order("sort_order").limit(500)),
     read(() => db.from("item_knowledge").select("*").eq("workspace_id", ws).eq("system", sys).order("created_at", { ascending: false }).limit(500)),
     read(() => db.from("record_field_values").select("record_id, scope, value, data_fields(label, field_key)").eq("workspace_id", ws).eq("system", sys).in("scope", ["item", "variant"]).limit(1000)),
-    read(() => db.from("merge_info_entries").select("*").eq("workspace_id", ws).eq("system", sys).order("updated_at", { ascending: false }).limit(250)),
+    read(() => db.from("guidance_cards_v2").select("*").eq("workspace_id", ws).eq("system", sys).order("updated_at", { ascending: false }).limit(250)),
+    read(() => db.from("reply_conditions").select("id,category,label,criterion,attachments").eq("workspace_id", ws).eq("system", sys).order("id").limit(500)),
     read(() => db.from("workspace_knowledge").select("*").eq("workspace_id", ws).eq("system", sys).order("updated_at", { ascending: false }).limit(100)),
     read(() => db.from("shipping_rates").select("region, price").eq("workspace_id", ws).eq("system", sys).limit(40)),
     read(() => db.from("orders").select("id, reference, status, status_source, total, subtotal, shipping_amount, currency, recipient_name, shipping_city, created_at, status_updated_at, customers(name)").eq("workspace_id", ws).eq("system", sys).eq("is_test", false).order("created_at", { ascending: false }).limit(15)),
@@ -87,7 +88,7 @@ export async function buildInquiryContext(db: DB, ws: string, sys: Sys, question
     now: new Date().toISOString(),
     account: { workspace, settings, channels },
     catalog: { items, variants, item_knowledge: itemKnowledge, custom_field_values: itemFieldValues, shipping_rates: shipping },
-    guidance: { cards, policies_faq: knowledge },
+    guidance: { cards, conditions, policies_faq: knowledge },
     operations: { recent_orders: ordersRecent, orders_last_30_days_by_status: { available: ordersMonth.available, rows: ordersByStatus }, recent_bookings: sys === "services" ? bookings : { available: false, reason: "غير مستخدم في المتاجر" } },
     customers_and_conversations: { customers_count: customersCount, open_conversations: convOpen, needs_human: convHuman, recent_conversations: convRecent, stuck_or_paused: stuckConvs },
     engine_decisions_log: decisionsLog,
@@ -206,9 +207,9 @@ export async function focusedLookups(db: DB, ws: string, sys: Sys, question: str
       const stages = (dr.data ?? []).map((d) => ({ reply_id: d.id, created_at: d.created_at, body: d.body,
         ...explainStages(decisions.find((x) => x.event_id && x.event_id === d.event_id) ?? null, d, deliveries.filter((x) => x.reply_draft_id === d.id), store) }));
       // One chronological timeline (oldest first) so the assistant reads cause → effect: inbound, drafts (and why held/cancelled), card decisions, engine events, final pause.
-      const cardRows = cards.available ? (cards.rows as { id: string; info_name: string; info_value: string; use_when: string; do_not_use_when: string; usage_conditions: string; use_with_whom: string; do_not_use_with_whom: string }[]) : [];
+      const cardRows = cards.available ? (cards.rows as { id: string; customer_trigger: string; reply_text: string; action_text: string }[]) : [];
       const timeline = buildTimeline({ messages: msgs.data ?? [], drafts: dr.data ?? [], decisions, events: ev.data ?? [],
-        cards: cardRows.map((c) => ({ id: c.id, title: c.info_name, text: [c.info_value, c.use_when && `تُستخدم متى: ${c.use_when}`, c.do_not_use_when && `لا تُستخدم متى: ${c.do_not_use_when}`, c.usage_conditions && `شروط الاستخدام: ${c.usage_conditions}`, c.use_with_whom && `تُستخدم مع: ${c.use_with_whom}`, c.do_not_use_with_whom && `لا تُستخدم مع: ${c.do_not_use_with_whom}`].filter(Boolean).join(" — ") || null })) });
+        cards: cardRows.map(c => ({ id: c.id, title: c.customer_trigger, text: [c.reply_text, c.action_text].filter(Boolean).join(' — ') || null })) });
       const stop = { status: conv.data.status, auto_reply_paused: conv.data.auto_reply_paused, pause_reason: conv.data.pause_reason, explanation: stopExplanation(conv.data) };
       return { data: { conversation: conv.data, stop_state: stop, timeline_oldest_first: timeline, messages_newest_first: msgs.data ?? [], drafts: dr.data ?? [], replies_with_stages: stages, deliveries, events: ev.data ?? [], guidance_decisions: decisions, intent: ie.data ?? [] }, error: null };
     });

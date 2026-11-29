@@ -4,7 +4,6 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { scopeKey, type Scope } from "./scope";
 import { manualStatusPatch } from "./manual-edit";
-import { clearDeletedOrder } from "@/core/engine/records";
 
 type T = Database["public"]["Tables"];
 export type SystemSettings = T["system_settings"]["Row"];
@@ -124,13 +123,7 @@ async function forgetDeletedOrder(s: Scope, o: { conversation_id: string | null;
     }
     for (const cid of convIds) {
       await supabase.from("conversations").update({ order_draft: {} }).eq("id", cid).eq("workspace_id", s.workspaceId);
-      const ev = await supabase.from("engine_events").select("id, payload").eq("conversation_id", cid).eq("workspace_id", s.workspaceId)
-        .not("payload->conversation_state", "is", null).order("created_at", { ascending: false }).limit(1).maybeSingle();
-      const payload = ev.data?.payload as Record<string, unknown> | null | undefined;
-      const cleared = clearDeletedOrder(payload?.["conversation_state"] as Parameters<typeof clearDeletedOrder>[0]);
-      if (ev.data && payload && cleared) {
-        await supabase.from("engine_events").update({ payload: { ...payload, conversation_state: cleared } as never }).eq("id", ev.data.id);
-      }
+
     }
   } catch (e) {
     console.error("forgetDeletedOrder failed", e);

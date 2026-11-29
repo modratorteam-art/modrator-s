@@ -1,4 +1,4 @@
-// Reply engine orchestrator (server-only): executes the 7-stage reply engine, saves state and creates reply drafts.
+// Reply engine orchestrator (server-only): executes the eleven-stage reply engine, saves results and creates reply drafts.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
 import { draftStatus, handoffNoticeNode } from "@/core/response";
@@ -26,7 +26,7 @@ function must<T>(r: { data: T; error: { message: string } | null }): NonNullable
 export interface ProcessArgs { conversationId: string; eventType: "customer_message" | "test_message" | "resume" | "timeout"; text?: string | undefined; messageId?: string | undefined; dedupeKey: string; reuseIntent?: boolean | undefined }
 export const ENGINE_ERROR_HANDOVER_REASON = "تعذر تشغيل محرك الردود — تم التحويل للمتابعة البشرية";
 
-/** Registers the event once (dedupe key), runs the 7-stage reply engine and returns generated draft ids. */
+/** Registers the event once (dedupe key), runs the eleven-stage reply engine and returns generated draft ids. */
 export async function processEvent(db: DB, userId: string | null, a: ProcessArgs, _provider?: unknown, _opts: { lease?: ConversationLease } = {}) {
   const conv = must(await db.from("conversations").select("*").eq("id", a.conversationId).maybeSingle()) as Conv | null;
   if (!conv) throw new Error("المحادثة غير موجودة أو لا تملك صلاحية الوصول");
@@ -55,7 +55,6 @@ export async function processEvent(db: DB, userId: string | null, a: ProcessArgs
   const revision = selection?.reply_engine_revision ?? null;
   if (engine === 'off') return { duplicate: false, eventId: ins.data.id, drafts: [] as string[], workflow: { status: 'disabled', error: null } };
   try {
-    if (engine === 'engine2') {
       const { executeEngine2 } = await import('./engine2.server');
       const { ENGINE2_VERSION } = await import('@/core/engine2/architecture');
       const owner = userId ? userId : (await db.from('workspace_members').select('user_id').eq('workspace_id', scope.workspace_id).eq('role', 'owner').eq('status', 'active').limit(1).single()).data?.user_id;
@@ -72,44 +71,6 @@ export async function processEvent(db: DB, userId: string | null, a: ProcessArgs
       const draft = must(await supabaseAdmin.from('reply_drafts').insert({ ...scope, conversation_id: conv.id, message_id: a.messageId ?? null, event_id: ins.data.id, node_id: escalated ? handoffNoticeNode(`engine2:${run.id}`) : `engine2:${run.id}`, origin: 'engine', mode, status: draftStatus(mode), body: result.finalReply, attachments: j(result.attachments), sources: j({ engine: 'engine2', run_id: run.id, revision }) }).select('id').single());
       must(await supabaseAdmin.from('engine_events').update({ payload: j({ text: a.text, message_id: a.messageId ?? null, engine2: { run_id: run.id, status: 'completed', revision } }) }).eq('id',ins.data.id));
       return { duplicate: false, eventId: ins.data.id, drafts: [draft.id], workflow: { status: escalated ? 'handover' : 'completed', error: null } };
-    }
-    const { runReplyStages } = await import("./reply-engine.server");
-    const r = await runReplyStages(db, conv, { text: a.text, messageId: a.messageId ?? null, key: a.dedupeKey, engineRevision: revision });
-    await assertEngineCurrent(db, scope, 'legacy', revision);
-    const escalated = r.stage5.next_step === "تصعيد" || r.stage4.decisions.includes("تصعيد لموظف بشري");
-    const reason = r.stage5.failure_reason !== "لا يوجد" ? r.stage5.failure_reason : r.stage4.reasons;
-
-    // Stage 7 persistence: save conversation_state on engine_events payload so Stage 1 reads it next turn.
-    const up = await supabaseAdmin.from("engine_events").update({
-      payload: j({
-        text: a.text, message_id: a.messageId ?? null,
-        conversation_state: r.conversationState,
-        reply_engine: { status: "completed", unified_file: r.unified, stage4: r.stage4, stage5: r.stage5, final_reply: r.finalReply, item_id: r.itemId },
-      }),
-    }).eq("id", ins.data.id);
-    if (up.error) console.error("reply engine state log failed", up.error.message);
-
-    if (escalated) {
-      const cur = await supabaseAdmin.from("conversations").select("auto_reply_paused, status").eq("id", conv.id).maybeSingle();
-      if (!cur.data?.auto_reply_paused || cur.data.status !== "needs_human") {
-        await supabaseAdmin.from("conversations").update({ auto_reply_paused: true, status: "needs_human", pause_reason: reason.slice(0, 400) }).eq("id", conv.id);
-        await supabaseAdmin.from("conversation_events").insert({ ...scope, conversation_id: conv.id, event: "handover", details: j({ reason, stage: "reply_engine" }) });
-      }
-    }
-
-    const drafts: string[] = [];
-    if (r.finalReply) {
-      const mode = r.autoReplyEnabled ? "auto" : "review";
-      const dr = await supabaseAdmin.from("reply_drafts").insert({
-        ...scope, conversation_id: conv.id, message_id: a.messageId ?? null, event_id: ins.data.id,
-        node_id: escalated ? handoffNoticeNode("reply_engine") : "reply_engine",
-        origin: "engine", mode, body: r.finalReply, sources: j({ engine: 'legacy', revision }),
-        hold_reason: escalated ? reason.slice(0, 400) : null, status: draftStatus(mode), attachments: j(r.attachments),
-      }).select("id").single();
-      if (dr.error) throw new Error(dr.error.message);
-      drafts.push(dr.data.id);
-    }
-    return { duplicate: false, eventId: ins.data.id, drafts, workflow: { status: escalated ? "handover" : "completed", error: null } };
   } catch (e) {
     if (e instanceof EngineChangedError) {
       await supabaseAdmin.from('engine_events').update({ payload: j({ text: a.text, message_id: a.messageId ?? null, cancelled: 'engine_changed' }) }).eq('id', ins.data.id);
@@ -118,7 +79,7 @@ export async function processEvent(db: DB, userId: string | null, a: ProcessArgs
     const errMsg = e instanceof Error ? e.message : String(e);
     await supabaseAdmin.from("engine_events").update({
       status: "failed",
-      payload: j({ text: a.text, message_id: a.messageId ?? null, reply_engine: { status: "failed", error: errMsg } }),
+      payload: j({ text: a.text, message_id: a.messageId ?? null, engine2: { status: "failed", error: errMsg } }),
     }).eq("id", ins.data.id);
     if (!conv.auto_reply_paused || conv.status !== "needs_human") {
       await supabaseAdmin.from("conversations").update({ auto_reply_paused: true, status: "needs_human", pause_reason: ENGINE_ERROR_HANDOVER_REASON }).eq("id", conv.id);

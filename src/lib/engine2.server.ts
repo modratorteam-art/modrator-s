@@ -2,12 +2,10 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '@/integrations/supabase/types';
 import { AI_COMPONENTS, ENGINE2_STAGES, ENGINE2_VERSION } from '@/core/engine2/architecture';
 import { runPipeline, type ActionDecision, type Execution, type ObjectData, type Information } from '@/core/engine2/pipeline';
-import type { UnifiedFile } from '@/core/engine/stage23';
-import type { Stage4Result } from '@/core/engine/stage4';
-import { pickItems } from '@/core/engine/stage23';
+import { pickItems } from '@/core/engine2/indexing';
 import { billedAiCall } from './billing.server';
 import { understandMessage, draftFinalReply } from '@/core/ai/lovable.server';
-import { executeStage5 } from './stage5-actions.server';
+import { executeRecordAction } from './record-actions.server';
 import { withConversationLease } from './lease.server';
 import type { ConversationLease } from './lease.server';
 import { assertEngineCurrent } from './reply-engine-selection.server';
@@ -108,7 +106,7 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
       }
       throw new Error('قراءة غير معروفة');
     };
-    const execute = async (d: ActionDecision, finalTable: ObjectData): Promise<Execution> => {
+    const execute = async (d: ActionDecision, _finalTable: ObjectData): Promise<Execution> => {
       const suffix = ++decisionNumber;
       const action = d.action || (d.decision === 'تصعيد لموظف بشري' ? 'escalate' : '');
       const needsAction = !!action || ['بدء إجراء', 'استكمال إجراء قائم'].includes(d.decision);
@@ -123,17 +121,6 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
       });
       if (!needsAction) return trace(10, `verify_result_${suffix}`, { decision: d, validation }, async () => ({ ...base, execution_status: 'نجح', execution_result: 'تم التحقق من القرار وتمرير المعلومات دون تنفيذ إجراء', confirmed: true }));
       if (validation || !conv) return { ...base, execution_status: 'متوقف', execution_result: 'لم يتم تنفيذ الإجراء', failure_reason: validation, next_step: 'استكمال' };
-      const code = obj(finalTable['code_table']);
-      const productRows = obj(code['product_records'])['products'];
-      const products = Array.isArray(productRows) ? productRows.map(obj) : [];
-      const customer = obj(code['customer_records']);
-      const unified: UnifiedFile = {
-        الجزء_الأول_بيانات_المنتج: products,
-        الجزء_الثاني_بيانات_صفحة_الدمج: approved.map(i => ({ القسم: 'بطاقات التوجيه 2', معرف_القسم: 'guidance_cards_v2', الأقسام_الداخلية: [{ القسم_الداخلي: 'الرد', معرف_القسم_الداخلي: 'reply', المعلومات: [{ اسم_المعلومة: i.customer_trigger, معرف_المعلومة: i.id, قيمة_المعلومة: i.reply_text, ضوابط_الاستخدام: { متى_تستخدم: i.conditions.map(x => x.label).join('، '), متى_لا_تستخدم: '', شروط_وضوابط_الاستخدام: i.conditions.map(x => x.label).join('، '), مع_من_تستخدم: '', مع_من_لا_تستخدم: '' }, إعدادات_المعلومة: { الأولوية: '', الحالة: 'active', طريقة_الحصول: 'guidance_cards_v2', تاريخ_آخر_تحديث: '' } }] }] })),
-        بيانات_طلب_العميل: { العميل: customer['customer'], ...(run.system === 'ecommerce' ? { الطلبات: customer['records'] } : { الحجوزات: customer['records'] }) },
-        نتائج_المرحلة_الأولى: Object.fromEntries(Object.values(obj(finalTable['ai_table'])).flatMap(g => Object.entries(obj(g)).filter((x): x is [string, string] => typeof x[1] === 'string'))),
-      };
-      const stage4: Stage4Result = { situation_summary: d.purpose, decisions: [d.decision], rejected_decisions: [], decision_details: [{ decision: d.decision, required: d.purpose, purpose: d.purpose }], decision_order: [d.decision], required_info: d.missing_data, execution_requirements: { requires_action: true, action, inputs: d.inputs, conditions: d.conditions, missing_data: d.missing_data, expected_result: d.expected_result }, reasons: d.purpose, warnings_and_constraints: [], data_discrepancy: 'لا يوجد' };
       const perform = async (lease: ConversationLease) => {
         if (!(await lease.confirm())) throw new Error('تعذر تأكيد حجز المحادثة قبل الإجراء');
         await assertEngineCurrent(db, scope, 'engine2', run.engine_revision);
@@ -155,7 +142,7 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
           const savedBooking = must(await admin.from('bookings').update(patch).eq('id', current.id).eq('workspace_id', run.workspace_id).eq('system', run.system).in('status',['pending','confirmed']).select('id,status,scheduled_at').maybeSingle());
           return { ...base, executed_action: action, execution_status: savedBooking ? 'نجح' : 'متوقف', execution_result: savedBooking ? 'تم حفظ الحجز والتحقق من القيم المحفوظة' : 'تغير الحجز قبل الحفظ', resulting_data: savedBooking, confirmed: !!savedBooking, next_step: savedBooking ? 'تسليم' : 'تصعيد' };
         }
-        return executeStage5(db, conv, stage4, unified, selectedItems.length === 1 ? selectedItems[0]?.id ?? null : conv.item_id);
+        return executeRecordAction(db, conv, d, selectedItems.length === 1 ? selectedItems[0]?.id ?? null : conv.item_id);
       };
       const result = await trace(10, `perform_action_${suffix}`, { action, inputs: d.inputs }, () => options.lease ? perform(options.lease) : withConversationLease(conv.id, perform));
       return trace(10, `verify_result_${suffix}`, result, async () => result);

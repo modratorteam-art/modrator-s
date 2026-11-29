@@ -39,8 +39,9 @@ export async function handleComment(db: DB, c: FeedComment): Promise<CommentResu
   let row = (ins.data ?? (await db.from("facebook_comment_events").select("*").eq("comment_id", c.commentId).single()).data) as Row | null;
   if (!row) throw new Error("تعذر تسجيل التعليق");
   if (row.status === "replied" || row.status === "skipped") return "duplicate";
+  const commentRowId = row.id;
   const update = async (patch: Partial<Row>) => {
-    const r = await db.from("facebook_comment_events").update(patch).eq("id", row!.id).select("*").single();
+    const r = await db.from("facebook_comment_events").update(patch).eq("id", commentRowId).select("*").single();
     if (r.error) throw new Error(r.error.message);
     row = r.data as Row;
   };
@@ -69,7 +70,7 @@ export async function handleComment(db: DB, c: FeedComment): Promise<CommentResu
     // 2) Public reply under the comment (once).
     let publicError: string | null = null;
     if (!row.public_reply_id) {
-      await assertEngineCurrent(db, scope, activeEngine, settings?.reply_engine_revision ?? null);
+      await assertEngineCurrent(db, scope, 'engine2', settings?.reply_engine_revision ?? null);
       const pub = await graphSend("POST", `${G}/${c.commentId}/comments`, token, { message: PUBLIC_COMMENT_REPLY }).catch((e) => ({ ok: false, status: 0, json: null, text: String(e) }));
       if (pub.ok && pub.json?.id) await update({ public_reply_id: String(pub.json.id) });
       else { publicError = `الرد العام: ${metaErr(pub)}`; if (pub.status === 0 || pub.status >= 500) throw new Transient(publicError); }
@@ -79,7 +80,7 @@ export async function handleComment(db: DB, c: FeedComment): Promise<CommentResu
     if (!row.private_reply_id) {
       const smart = conv.paused ? null : await smartReply(db, conv.id, messageId, c);
       const text = clampMessengerText(smart?.body.trim() || await fallbackText(db, scope, c));
-      await assertEngineCurrent(db, scope, activeEngine, settings?.reply_engine_revision ?? null);
+      await assertEngineCurrent(db, scope, 'engine2', settings?.reply_engine_revision ?? null);
       const priv = await graphSend("POST", `${G}/me/messages`, token, { recipient: { comment_id: c.commentId }, message: { text } }).catch((e) => ({ ok: false, status: 0, json: null, text: String(e) }));
       if (!priv.ok || !priv.json?.message_id) {
         const err = `الرد الخاص: ${metaErr(priv)}`;
@@ -149,7 +150,7 @@ async function logInbound(db: DB, scope: Scope, conversationId: string, c: FeedC
   return ex.data.id;
 }
 
-/** Run the normal reply engine on the comment (same rules, cards and products as a chat message) and take its auto reply. */
+/** Run the approved eleven-stage reply engine on the comment (same rules, cards and products as a chat message) and take its auto reply. */
 async function smartReply(db: DB, conversationId: string, messageId: string, c: FeedComment): Promise<{ draftId: string; body: string } | null> {
   if (!c.message.trim()) return null;
   try {

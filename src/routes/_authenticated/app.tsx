@@ -112,15 +112,12 @@ function AppLayout() {
   const t = SYSTEMS[scope.system].terms;
   const sourceNav = [
     { to: "/app/catalog", label: t.items },
-    { to: "/app/merge-info", label: "بطاقات وبيانات التوجيه" },
-    { to: '/app/guidance2', label: 'بطاقات التوجيه 2' },
+    { to: '/app/guidance2', label: 'بطاقات التوجيه' },
     { to: '/app/reply-conditions', label: 'ضوابط وشروط الرد' },
     { to: "/app/operations", label: t.orders },
     { to: "/app/customers", label: "العملاء" },
   ];
   const archNav = [
-    { to: "/app/card-process", label: "معمارية معالجة بطاقات التوجيه" },
-    { to: "/app/reply-process", label: "معمارية الرد على العملاء" },
     { to: '/app/reply-engine', label: 'معمارية الرد الآلي' },
   ];
   const settingsNav = [
