@@ -244,6 +244,11 @@ async function debounceSuperseded(db: DB, scope: { workspace_id: string; system:
 export async function deliverDraft(db: DB, draftId: string, opts: { onlyAuto?: boolean; actorId?: string | null; lease?: import("./lease.server").ConversationLease } = {}) {
   const d = must(await db.from("reply_drafts").select("*, conversations(channel, auto_reply_paused, is_test)").eq("id", draftId).maybeSingle());
   if (!d) throw new Error("الرد غير موجود");
+  const { draftEngineCurrent } = await import('./reply-engine-selection.server');
+  if (!(await draftEngineCurrent(db, d))) {
+    must(await db.from('reply_drafts').update({ status: 'cancelled', hold_reason: 'المحرك أغلق أو تغيّر بعد صياغة الرد' }).eq('id', d.id).eq('status','approved'));
+    return { status: 'engine_changed' as const };
+  }
   const conv = d.conversations as { channel: Database["public"]["Enums"]["channel_kind"]; auto_reply_paused: boolean; is_test: boolean } | null;
   const notice = isHandoffNotice(d.node_id);
   if (d.origin === "engine" && conv?.auto_reply_paused && !notice) return { status: "held" as const };
@@ -291,7 +296,9 @@ export async function deliverDraft(db: DB, draftId: string, opts: { onlyAuto?: b
 export async function attemptDelivery(db: DB, deliveryId: string) {
   const now = new Date().toISOString();
   const cur = must(await db.from("outbound_deliveries").select("*").eq("id", deliveryId).single());
-  const gate = must(await db.from("reply_drafts").select("origin, node_id, conversations(auto_reply_paused)").eq("id", cur.reply_draft_id).single());
+  const gate = must(await db.from("reply_drafts").select("workspace_id,system,origin,node_id,sources,conversations(auto_reply_paused)").eq("id", cur.reply_draft_id).single());
+  const { draftEngineCurrent } = await import('./reply-engine-selection.server');
+  if (!(await draftEngineCurrent(db, gate))) return { status: 'engine_changed' as const };
   const conversation = gate.conversations as { auto_reply_paused: boolean } | null;
   if (gate.origin === "engine" && conversation?.auto_reply_paused && !isHandoffNotice(gate.node_id)) return { status: "held" as const };
   // Atomic claim: only pending/retry rows that are due. "unknown" is never auto-resent.
@@ -326,6 +333,7 @@ export async function attemptDelivery(db: DB, deliveryId: string) {
   }
   // Media first (each as its own platform message), then the text. Stops at the first non-accepted outcome.
   const sendAll = async (to: string): Promise<SendOutcome> => {
+    if (!(await draftEngineCurrent(db, gate))) return { kind: 'failed_permanent', error: 'المحرك أغلق أو تغير قبل التسليم', httpStatus: null };
     let last: SendOutcome = { kind: "failed_permanent", error: "الرد فارغ", httpStatus: null };
     if (atts.length) {
       const { signedUrl } = await import("./media.server");

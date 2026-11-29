@@ -14,6 +14,11 @@ const orders = [
 ];
 
 describe("orders CSV export", () => {
+  it.each([['pending','نشط'],['review','نشط'],['confirmed','نشط'],['deferred','نشط'],['shipped','نشط'],['returned','مغلق'],['delivered','مغلق'],['cancelled','مغلق'],['partially_returned','مغلق'],['partially_delivered','مغلق']])('exports lifecycle for %s without changing status', (status,lifecycle) => {
+    const rows = parseCsv(ordersToCsv([order({status})], L));
+    expect(rows[1]?.[15]).toBe(lifecycle);
+    expect(readStatus(rows[1]?.[2] ?? '',L)).toBe(status);
+  });
   it("round-trips: an exported file parses back with the same id, Arabic status and quoted address", () => {
     const rows = parseCsv(ordersToCsv([order({})], L));
     expect(rows).toHaveLength(2);

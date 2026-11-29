@@ -19,6 +19,8 @@ describe("status inquiry detection", () => {
 });
 
 describe("answerStatusInquiry", () => {
+  it.each(['review','deferred','partially_delivered','partially_returned'])('answers from new recorded status %s', status => expect(reply({records:[order('o1',status,'A1001')]})).toMatchObject({action:'reply',recordId:'o1'}));
+  it.each(['partially_delivered','partially_returned'])('treats %s as closed when choosing the single active order', status => expect(reply({records:[order('closed',status,'A1'),order('active','shipped','A2')]})).toMatchObject({action:'reply',recordId:'active'}));
   it("answers with the recorded status only, and passes validation", () => {
     const r = reply({});
     expect(r.action).toBe("reply");

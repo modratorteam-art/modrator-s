@@ -2,13 +2,15 @@
 // Export opens correctly in Excel (UTF-8 BOM, CRLF); import matches rows by order id, else by order number,
 // and only the status column is ever applied.
 
-export const ORDER_STATUS_KEYS = ["pending", "confirmed", "shipped", "delivered", "returned", "cancelled"] as const;
+import { ALL_ORDER_STATUSES, orderLifecycle } from '@/core/orders/lifecycle';
+export const ORDER_STATUS_KEYS = ALL_ORDER_STATUSES;
 export type OrderStatusKey = (typeof ORDER_STATUS_KEYS)[number];
 
 export const CSV_COLUMNS = {
   id: "معرف الطلب", reference: "رقم الطلب", status: "الحالة", created_at: "تاريخ الطلب", customer: "العميل",
   recipient: "المستلم", phone: "الهاتف", address: "العنوان", city: "المدينة / المحافظة", items: "المنتجات",
   subtotal: "قيمة المنتجات", shipping: "الشحن", total: "الإجمالي", currency: "العملة", notes: "ملاحظات",
+  lifecycle: "دورة الطلب",
 } as const;
 
 export interface CsvOrder {
@@ -33,6 +35,7 @@ export function ordersToCsv(orders: CsvOrder[], statusLabels: Record<string, str
     o.recipient_name, o.phone, o.shipping_address, o.shipping_city,
     o.order_items.map((i) => `${i.item_name} × ${i.quantity}`).join(" | "),
     o.subtotal, o.shipping_amount, o.total, o.currency, o.notes,
+    orderLifecycle(o.status) === 'closed' ? 'مغلق' : orderLifecycle(o.status) === 'active' ? 'نشط' : '',
   ]);
   return "\uFEFF" + [head, ...rows].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
 }

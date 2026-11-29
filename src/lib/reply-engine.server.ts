@@ -27,7 +27,7 @@ export interface ReplyStagesOutput {
   attachments: Attachment[];
 }
 
-export async function runReplyStages(db: DB, conv: Conv, a: { text: string; messageId: string | null; key: string }): Promise<ReplyStagesOutput> {
+export async function runReplyStages(db: DB, conv: Conv, a: { text: string; messageId: string | null; key: string; engineRevision?: string | null }): Promise<ReplyStagesOutput> {
   const scope = { workspace_id: conv.workspace_id, system: conv.system };
   const [mergeEntries, msgs, last, items, settings, prompts] = await Promise.all([
     db.from("merge_info_entries").select("section_name, section_id, subsection_name, subsection_id, info_name, info_id, info_value, use_when, do_not_use_when, usage_conditions, use_with_whom, do_not_use_with_whom, priority, status, source_method, updated_at, attachments").eq("workspace_id", scope.workspace_id).eq("system", scope.system).eq("status", "active"),
@@ -107,6 +107,10 @@ export async function runReplyStages(db: DB, conv: Conv, a: { text: string; mess
   const stage4 = parseStage4(s4Out.raw);
 
   // Stage 5 — Code executes or verifies/passes through the Stage 4 decision.
+  if ('engineRevision' in a) {
+    const { assertEngineCurrent } = await import('./reply-engine-selection.server');
+    await assertEngineCurrent(db, scope, 'legacy', a.engineRevision ?? null);
+  }
   const stage5 = await executeStage5(db, conv, stage4, unified, primaryItemId);
 
   // Stage 6 — AI drafts and reviews the final customer reply using the owner's prompt and tone/style card.

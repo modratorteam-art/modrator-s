@@ -3,6 +3,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
 import { draftStatus, handoffNoticeNode } from "@/core/response";
 import type { ConversationLease } from "./lease.server";
+import { EngineChangedError, selectedEngine } from '@/core/engine2/selection';
+import { assertEngineCurrent } from './reply-engine-selection.server';
+import { parseAttachments } from '@/core/media';
 
 type DB = SupabaseClient<Database>;
 type Conv = Database["public"]["Tables"]["conversations"]["Row"];
@@ -45,9 +48,34 @@ export async function processEvent(db: DB, userId: string | null, a: ProcessArgs
   }
 
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const settingsResult = await db.from('system_settings').select('active_reply_engine,reply_engine_revision,auto_reply_enabled').eq('workspace_id', scope.workspace_id).eq('system', scope.system).maybeSingle();
+  if (settingsResult.error) throw new Error(settingsResult.error.message);
+  const selection = settingsResult.data;
+  const engine = selectedEngine(selection?.active_reply_engine);
+  const revision = selection?.reply_engine_revision ?? null;
+  if (engine === 'off') return { duplicate: false, eventId: ins.data.id, drafts: [] as string[], workflow: { status: 'disabled', error: null } };
   try {
+    if (engine === 'engine2') {
+      const { executeEngine2 } = await import('./engine2.server');
+      const { ENGINE2_VERSION } = await import('@/core/engine2/architecture');
+      const owner = userId ? userId : (await db.from('workspace_members').select('user_id').eq('workspace_id', scope.workspace_id).eq('role', 'owner').eq('status', 'active').limit(1).single()).data?.user_id;
+      if (!owner) throw new Error('مالك مساحة العمل غير متاح');
+      const history = must(await db.from('messages').select('id,direction,body,attachments').eq('conversation_id',conv.id).eq('workspace_id',scope.workspace_id).eq('system',scope.system).order('created_at',{ascending:false}).limit(20));
+      const current = a.messageId ? history.find(m => m.id === a.messageId) ?? must(await db.from('messages').select('id,body,attachments').eq('id',a.messageId).eq('conversation_id',conv.id).eq('workspace_id',scope.workspace_id).eq('system',scope.system).maybeSingle()) : null;
+      const recent = history.filter(m => m.id !== a.messageId).reverse();
+      const run = must(await supabaseAdmin.from('engine2_runs').insert({ ...scope, conversation_id: conv.id, created_by: owner, event_id: ins.data.id, message_id: a.messageId ?? null, engine_revision: revision, version: ENGINE2_VERSION, message: current?.body ?? a.text, attachments: current?.attachments ?? [], context_attachments: j(recent.flatMap(m => parseAttachments(m.attachments))), context: JSON.stringify(recent) }).select('*').single());
+      const result = await executeEngine2(db, supabaseAdmin, run, true, _opts.lease ? { lease: _opts.lease } : {});
+      await assertEngineCurrent(db, scope, 'engine2', revision);
+      if (result.status !== 'done') throw new Error(result.error);
+      const escalated = result.execution.results.some(x => x.executed_action === 'escalate' && x.confirmed);
+      const mode = selection?.auto_reply_enabled === true ? 'auto' : 'review';
+      const draft = must(await supabaseAdmin.from('reply_drafts').insert({ ...scope, conversation_id: conv.id, message_id: a.messageId ?? null, event_id: ins.data.id, node_id: escalated ? handoffNoticeNode(`engine2:${run.id}`) : `engine2:${run.id}`, origin: 'engine', mode, status: draftStatus(mode), body: result.finalReply, attachments: j(result.attachments), sources: j({ engine: 'engine2', run_id: run.id, revision }) }).select('id').single());
+      must(await supabaseAdmin.from('engine_events').update({ payload: j({ text: a.text, message_id: a.messageId ?? null, engine2: { run_id: run.id, status: 'completed', revision } }) }).eq('id',ins.data.id));
+      return { duplicate: false, eventId: ins.data.id, drafts: [draft.id], workflow: { status: escalated ? 'handover' : 'completed', error: null } };
+    }
     const { runReplyStages } = await import("./reply-engine.server");
-    const r = await runReplyStages(db, conv, { text: a.text, messageId: a.messageId ?? null, key: a.dedupeKey });
+    const r = await runReplyStages(db, conv, { text: a.text, messageId: a.messageId ?? null, key: a.dedupeKey, engineRevision: revision });
+    await assertEngineCurrent(db, scope, 'legacy', revision);
     const escalated = r.stage5.next_step === "تصعيد" || r.stage4.decisions.includes("تصعيد لموظف بشري");
     const reason = r.stage5.failure_reason !== "لا يوجد" ? r.stage5.failure_reason : r.stage4.reasons;
 
@@ -75,7 +103,7 @@ export async function processEvent(db: DB, userId: string | null, a: ProcessArgs
       const dr = await supabaseAdmin.from("reply_drafts").insert({
         ...scope, conversation_id: conv.id, message_id: a.messageId ?? null, event_id: ins.data.id,
         node_id: escalated ? handoffNoticeNode("reply_engine") : "reply_engine",
-        origin: "engine", mode, body: r.finalReply, sources: j([]),
+        origin: "engine", mode, body: r.finalReply, sources: j({ engine: 'legacy', revision }),
         hold_reason: escalated ? reason.slice(0, 400) : null, status: draftStatus(mode), attachments: j(r.attachments),
       }).select("id").single();
       if (dr.error) throw new Error(dr.error.message);
@@ -83,6 +111,10 @@ export async function processEvent(db: DB, userId: string | null, a: ProcessArgs
     }
     return { duplicate: false, eventId: ins.data.id, drafts, workflow: { status: escalated ? "handover" : "completed", error: null } };
   } catch (e) {
+    if (e instanceof EngineChangedError) {
+      await supabaseAdmin.from('engine_events').update({ payload: j({ text: a.text, message_id: a.messageId ?? null, cancelled: 'engine_changed' }) }).eq('id', ins.data.id);
+      return { duplicate: false, eventId: ins.data.id, drafts: [] as string[], workflow: { status: 'cancelled', error: null } };
+    }
     const errMsg = e instanceof Error ? e.message : String(e);
     await supabaseAdmin.from("engine_events").update({
       status: "failed",

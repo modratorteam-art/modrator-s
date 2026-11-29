@@ -26,9 +26,12 @@ import { Route as AuthenticatedAdminSupportCodesRouteImport } from './routes/_au
 import { Route as AuthenticatedAppIndexRouteImport } from './routes/_authenticated/app.index'
 import { Route as AuthenticatedAppApiRouteImport } from './routes/_authenticated/app.api'
 import { Route as AuthenticatedAppCardProcessRouteImport } from './routes/_authenticated/app.card-process'
+import { Route as AuthenticatedAppGuidance2RouteImport } from './routes/_authenticated/app.guidance2'
 import { Route as AuthenticatedAppHealthRouteImport } from './routes/_authenticated/app.health'
 import { Route as AuthenticatedAppMergeInfoRouteImport } from './routes/_authenticated/app.merge-info'
 import { Route as AuthenticatedAppOperationsRouteImport } from './routes/_authenticated/app.operations'
+import { Route as AuthenticatedAppReplyConditionsRouteImport } from './routes/_authenticated/app.reply-conditions'
+import { Route as AuthenticatedAppReplyEngineRouteImport } from './routes/_authenticated/app.reply-engine'
 import { Route as AuthenticatedAppReplyProcessRouteImport } from './routes/_authenticated/app.reply-process'
 import { Route as AuthenticatedAppSettingsRouteImport } from './routes/_authenticated/app.settings'
 import { Route as AuthenticatedAppSystemChatRouteImport } from './routes/_authenticated/app.system-chat'
@@ -142,6 +145,12 @@ const AuthenticatedAppCardProcessRoute =
     path: '/card-process',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
+const AuthenticatedAppGuidance2Route =
+  AuthenticatedAppGuidance2RouteImport.update({
+    id: '/guidance2',
+    path: '/guidance2',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
 const AuthenticatedAppHealthRoute = AuthenticatedAppHealthRouteImport.update({
   id: '/health',
   path: '/health',
@@ -157,6 +166,18 @@ const AuthenticatedAppOperationsRoute =
   AuthenticatedAppOperationsRouteImport.update({
     id: '/operations',
     path: '/operations',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppReplyConditionsRoute =
+  AuthenticatedAppReplyConditionsRouteImport.update({
+    id: '/reply-conditions',
+    path: '/reply-conditions',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppReplyEngineRoute =
+  AuthenticatedAppReplyEngineRouteImport.update({
+    id: '/reply-engine',
+    path: '/reply-engine',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
 const AuthenticatedAppReplyProcessRoute =
@@ -293,9 +314,12 @@ export interface FileRoutesByFullPath {
   '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
   '/app/api': typeof AuthenticatedAppApiRoute
   '/app/card-process': typeof AuthenticatedAppCardProcessRoute
+  '/app/guidance2': typeof AuthenticatedAppGuidance2Route
   '/app/health': typeof AuthenticatedAppHealthRoute
   '/app/merge-info': typeof AuthenticatedAppMergeInfoRoute
   '/app/operations': typeof AuthenticatedAppOperationsRoute
+  '/app/reply-conditions': typeof AuthenticatedAppReplyConditionsRoute
+  '/app/reply-engine': typeof AuthenticatedAppReplyEngineRoute
   '/app/reply-process': typeof AuthenticatedAppReplyProcessRoute
   '/app/settings': typeof AuthenticatedAppSettingsRoute
   '/app/system-chat': typeof AuthenticatedAppSystemChatRoute
@@ -332,9 +356,12 @@ export interface FileRoutesByTo {
   '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
   '/app/api': typeof AuthenticatedAppApiRoute
   '/app/card-process': typeof AuthenticatedAppCardProcessRoute
+  '/app/guidance2': typeof AuthenticatedAppGuidance2Route
   '/app/health': typeof AuthenticatedAppHealthRoute
   '/app/merge-info': typeof AuthenticatedAppMergeInfoRoute
   '/app/operations': typeof AuthenticatedAppOperationsRoute
+  '/app/reply-conditions': typeof AuthenticatedAppReplyConditionsRoute
+  '/app/reply-engine': typeof AuthenticatedAppReplyEngineRoute
   '/app/reply-process': typeof AuthenticatedAppReplyProcessRoute
   '/app/settings': typeof AuthenticatedAppSettingsRoute
   '/app/system-chat': typeof AuthenticatedAppSystemChatRoute
@@ -375,9 +402,12 @@ export interface FileRoutesById {
   '/_authenticated/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
   '/_authenticated/app/api': typeof AuthenticatedAppApiRoute
   '/_authenticated/app/card-process': typeof AuthenticatedAppCardProcessRoute
+  '/_authenticated/app/guidance2': typeof AuthenticatedAppGuidance2Route
   '/_authenticated/app/health': typeof AuthenticatedAppHealthRoute
   '/_authenticated/app/merge-info': typeof AuthenticatedAppMergeInfoRoute
   '/_authenticated/app/operations': typeof AuthenticatedAppOperationsRoute
+  '/_authenticated/app/reply-conditions': typeof AuthenticatedAppReplyConditionsRoute
+  '/_authenticated/app/reply-engine': typeof AuthenticatedAppReplyEngineRoute
   '/_authenticated/app/reply-process': typeof AuthenticatedAppReplyProcessRoute
   '/_authenticated/app/settings': typeof AuthenticatedAppSettingsRoute
   '/_authenticated/app/system-chat': typeof AuthenticatedAppSystemChatRoute
@@ -418,9 +448,12 @@ export interface FileRouteTypes {
     | '/admin/support-codes'
     | '/app/api'
     | '/app/card-process'
+    | '/app/guidance2'
     | '/app/health'
     | '/app/merge-info'
     | '/app/operations'
+    | '/app/reply-conditions'
+    | '/app/reply-engine'
     | '/app/reply-process'
     | '/app/settings'
     | '/app/system-chat'
@@ -457,9 +490,12 @@ export interface FileRouteTypes {
     | '/admin/support-codes'
     | '/app/api'
     | '/app/card-process'
+    | '/app/guidance2'
     | '/app/health'
     | '/app/merge-info'
     | '/app/operations'
+    | '/app/reply-conditions'
+    | '/app/reply-engine'
     | '/app/reply-process'
     | '/app/settings'
     | '/app/system-chat'
@@ -499,9 +535,12 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/support-codes'
     | '/_authenticated/app/api'
     | '/_authenticated/app/card-process'
+    | '/_authenticated/app/guidance2'
     | '/_authenticated/app/health'
     | '/_authenticated/app/merge-info'
     | '/_authenticated/app/operations'
+    | '/_authenticated/app/reply-conditions'
+    | '/_authenticated/app/reply-engine'
     | '/_authenticated/app/reply-process'
     | '/_authenticated/app/settings'
     | '/_authenticated/app/system-chat'
@@ -662,6 +701,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppCardProcessRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
+    '/_authenticated/app/guidance2': {
+      id: '/_authenticated/app/guidance2'
+      path: '/guidance2'
+      fullPath: '/app/guidance2'
+      preLoaderRoute: typeof AuthenticatedAppGuidance2RouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
     '/_authenticated/app/health': {
       id: '/_authenticated/app/health'
       path: '/health'
@@ -681,6 +727,20 @@ declare module '@tanstack/react-router' {
       path: '/operations'
       fullPath: '/app/operations'
       preLoaderRoute: typeof AuthenticatedAppOperationsRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/reply-conditions': {
+      id: '/_authenticated/app/reply-conditions'
+      path: '/reply-conditions'
+      fullPath: '/app/reply-conditions'
+      preLoaderRoute: typeof AuthenticatedAppReplyConditionsRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/reply-engine': {
+      id: '/_authenticated/app/reply-engine'
+      path: '/reply-engine'
+      fullPath: '/app/reply-engine'
+      preLoaderRoute: typeof AuthenticatedAppReplyEngineRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
     '/_authenticated/app/reply-process': {
@@ -856,9 +916,12 @@ const AuthenticatedAdminRouteWithChildren =
 interface AuthenticatedAppRouteChildren {
   AuthenticatedAppApiRoute: typeof AuthenticatedAppApiRoute
   AuthenticatedAppCardProcessRoute: typeof AuthenticatedAppCardProcessRoute
+  AuthenticatedAppGuidance2Route: typeof AuthenticatedAppGuidance2Route
   AuthenticatedAppHealthRoute: typeof AuthenticatedAppHealthRoute
   AuthenticatedAppMergeInfoRoute: typeof AuthenticatedAppMergeInfoRoute
   AuthenticatedAppOperationsRoute: typeof AuthenticatedAppOperationsRoute
+  AuthenticatedAppReplyConditionsRoute: typeof AuthenticatedAppReplyConditionsRoute
+  AuthenticatedAppReplyEngineRoute: typeof AuthenticatedAppReplyEngineRoute
   AuthenticatedAppReplyProcessRoute: typeof AuthenticatedAppReplyProcessRoute
   AuthenticatedAppSettingsRoute: typeof AuthenticatedAppSettingsRoute
   AuthenticatedAppSystemChatRoute: typeof AuthenticatedAppSystemChatRoute
@@ -876,9 +939,12 @@ interface AuthenticatedAppRouteChildren {
 const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
   AuthenticatedAppApiRoute: AuthenticatedAppApiRoute,
   AuthenticatedAppCardProcessRoute: AuthenticatedAppCardProcessRoute,
+  AuthenticatedAppGuidance2Route: AuthenticatedAppGuidance2Route,
   AuthenticatedAppHealthRoute: AuthenticatedAppHealthRoute,
   AuthenticatedAppMergeInfoRoute: AuthenticatedAppMergeInfoRoute,
   AuthenticatedAppOperationsRoute: AuthenticatedAppOperationsRoute,
+  AuthenticatedAppReplyConditionsRoute: AuthenticatedAppReplyConditionsRoute,
+  AuthenticatedAppReplyEngineRoute: AuthenticatedAppReplyEngineRoute,
   AuthenticatedAppReplyProcessRoute: AuthenticatedAppReplyProcessRoute,
   AuthenticatedAppSettingsRoute: AuthenticatedAppSettingsRoute,
   AuthenticatedAppSystemChatRoute: AuthenticatedAppSystemChatRoute,

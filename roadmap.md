@@ -1,9 +1,32 @@
 # Roadmap
+## Current request: separate reply architecture pages and remove standalone operation
+- [x] Keep architecture, guidance cards and reply conditions as separate pages without cross-page embedded navigation
+- [x] Remove standalone run creation, execution, manual delivery, history reads and history UI; retain automatic pipeline storage and execution
+- [ ] Run automatic-engine regressions and verify architecture rendering and route availability
+
+## Current request: ten engine architecture and order changes
+- [x] Show actual post-stage-11 validation, persistence and delivery separately; no invented stage or legacy state writer
+- [x] Constrain customer type and conversation classification to scoped reply conditions; clarify six information outputs
+- [x] Rename conversation category and classify order lifecycle independently from AI visibility; shipped stays active (owner confirmed)
+- [x] Limit customer orders to latest active and latest closed; remove related_index by direct source wiring; mapping in docs/engine2-source-mapping.md
+- [x] Preserve and test AI/code/final tables; fetch names-and-ids index at nomination only
+- [x] 108 focused tests passed; live enum/trigger/backfill verified with zero mismatches; build OK; isolated real inspector renders at 360×740 and 1440×1000 without overflow or browser errors
+- [ ] Authenticated save/AI run/customer delivery check — blocked: user-managed Supabase cannot mint a session; real page redirects to /auth. 23 pre-existing database security findings were not changed by this request.
+
+## Current request: multimodal independent reply engine
+- [ ] Add criterion and action-with-reply fields with scoped persistence and read-back
+- [ ] Support typed text, images and recorded/uploaded audio in conditions, cards, independent runs and final replies
+- [ ] Carry media understanding and provenance through all eleven stages and send only explicitly selected approved reply assets
+- [ ] Run focused regressions, inspect the preview, and verify live schema/read-back; signed-in/live provider checks require an available session
+
 ## Current request: independent eleven-stage automatic reply engine
-- [ ] Add independent architecture definitions, eleven-stage orchestration and component traces
-- [ ] Add scoped run/step/prompt storage and connect Guidance Cards 2 + Reply Conditions
-- [ ] Add visual architecture inspector, prompt editing and persisted live results without replacing existing engines
-- [ ] Test pipeline ordering, parallel groups, scoped retrieval and truthful execution; verify authenticated live flow
+- [x] Add on/off controls to both architecture pages and enforce one active reply engine per workspace, including real inbound routing
+- [x] Inspect existing independent architecture definitions, orchestration and scoped run/step/prompt storage
+- [x] Complete component traces and connect editable Guidance Cards 2 + Reply Conditions pages
+- [x] Add visual architecture inspector, prompt editing and persisted live results without replacing existing engines
+- [x] Test pipeline ordering, parallel groups, scoped retrieval, truthful execution and selected-engine inbound routing — 51 tests passed; preview build OK
+- [x] Verify real inspector components at 360×601 and 1440×1000 using isolated test data; seven extractors, three reads and prompt editing work without page overflow
+- [ ] Verify signed-in create/save, actual AI run and customer delivery end-to-end — blocked: external user-managed Supabase cannot mint a session; all four protected pages redirect to /auth without runtime errors
 
 ## Current request: edit all execution report data and media
 - [x] Add per-field save/cancel editing for every execution report field, preserving unrelated data

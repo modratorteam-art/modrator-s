@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { LoadingState, ErrorState, PageHeader } from "@/components/app/states";
 import { fmtDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { ReplyEngineToggle } from '@/components/app/reply-engine-toggle';
 
 export const Route = createFileRoute("/_authenticated/app/reply-process")({
   head: () => ({
@@ -62,6 +63,7 @@ function ReplyProcessPage() {
       <PageHeader title="معمارية الرد على العملاء" subtitle={`المراحل السبع التي تمر بها كل رسالة حتى يصل الرد للعميل — إصدار ${data?.version ?? ""}`}
         action={<Button variant="outline" size="sm" onClick={refresh} disabled={isFetching}>
           <RefreshCw className={cn("size-4", isFetching && "animate-spin")} />تحديث</Button>} />
+      <ReplyEngineToggle engine="legacy" />
       {(data?.stages ?? REPLY_STAGES).map((st) => {
         const row = data?.prompts.find((r) => r.stage === st.n);
         return <StageCard key={st.n} st={st} saved={row?.prompt ?? ""} updatedAt={row?.updated_at} />;

@@ -1630,8 +1630,50 @@ export type Database = {
           },
         ]
       }
+      engine2_media: {
+        Row: {
+          created_at: string
+          kind: string
+          mime: string
+          path: string
+          system: Database["public"]["Enums"]["business_system"]
+          understood: string
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          kind: string
+          mime: string
+          path: string
+          system: Database["public"]["Enums"]["business_system"]
+          understood: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          kind?: string
+          mime?: string
+          path?: string
+          system?: Database["public"]["Enums"]["business_system"]
+          understood?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "engine2_media_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       engine2_prompts: {
         Row: {
+          attachments: Json
           component: string
           created_at: string
           id: string
@@ -1641,6 +1683,7 @@ export type Database = {
           workspace_id: string
         }
         Insert: {
+          attachments?: Json
           component: string
           created_at?: string
           id?: string
@@ -1650,6 +1693,7 @@ export type Database = {
           workspace_id: string
         }
         Update: {
+          attachments?: Json
           component?: string
           created_at?: string
           id?: string
@@ -1670,14 +1714,20 @@ export type Database = {
       }
       engine2_runs: {
         Row: {
+          attachments: Json
           context: string
+          context_attachments: Json
           conversation_id: string | null
           created_at: string
           created_by: string
+          engine_revision: string | null
           error: string | null
+          event_id: string | null
+          final_attachments: Json
           final_reply: string | null
           id: string
           message: string
+          message_id: string | null
           status: string
           system: Database["public"]["Enums"]["business_system"]
           updated_at: string
@@ -1685,14 +1735,20 @@ export type Database = {
           workspace_id: string
         }
         Insert: {
+          attachments?: Json
           context?: string
+          context_attachments?: Json
           conversation_id?: string | null
           created_at?: string
           created_by: string
+          engine_revision?: string | null
           error?: string | null
+          event_id?: string | null
+          final_attachments?: Json
           final_reply?: string | null
           id?: string
           message: string
+          message_id?: string | null
           status?: string
           system: Database["public"]["Enums"]["business_system"]
           updated_at?: string
@@ -1700,14 +1756,20 @@ export type Database = {
           workspace_id: string
         }
         Update: {
+          attachments?: Json
           context?: string
+          context_attachments?: Json
           conversation_id?: string | null
           created_at?: string
           created_by?: string
+          engine_revision?: string | null
           error?: string | null
+          event_id?: string | null
+          final_attachments?: Json
           final_reply?: string | null
           id?: string
           message?: string
+          message_id?: string | null
           status?: string
           system?: Database["public"]["Enums"]["business_system"]
           updated_at?: string
@@ -1720,6 +1782,20 @@ export type Database = {
             columns: ["conversation_id"]
             isOneToOne: false
             referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "engine2_runs_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "engine_events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "engine2_runs_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
             referencedColumns: ["id"]
           },
           {
@@ -2005,32 +2081,44 @@ export type Database = {
       }
       guidance_cards_v2: {
         Row: {
+          action_attachments: Json
+          action_text: string
           condition_ids: string[]
           created_at: string
           customer_trigger: string
           id: string
+          reply_attachments: Json
           reply_text: string
           system: Database["public"]["Enums"]["business_system"]
+          trigger_attachments: Json
           updated_at: string
           workspace_id: string
         }
         Insert: {
+          action_attachments?: Json
+          action_text?: string
           condition_ids: string[]
           created_at?: string
           customer_trigger: string
           id?: string
+          reply_attachments?: Json
           reply_text: string
           system: Database["public"]["Enums"]["business_system"]
+          trigger_attachments?: Json
           updated_at?: string
           workspace_id: string
         }
         Update: {
+          action_attachments?: Json
+          action_text?: string
           condition_ids?: string[]
           created_at?: string
           customer_trigger?: string
           id?: string
+          reply_attachments?: Json
           reply_text?: string
           system?: Database["public"]["Enums"]["business_system"]
+          trigger_attachments?: Json
           updated_at?: string
           workspace_id?: string
         }
@@ -3191,6 +3279,7 @@ export type Database = {
           id: string
           is_active: boolean
           is_test: boolean
+          lifecycle: string
           notes: string | null
           phone: string | null
           recipient_name: string | null
@@ -3215,6 +3304,7 @@ export type Database = {
           id?: string
           is_active?: boolean
           is_test?: boolean
+          lifecycle?: string
           notes?: string | null
           phone?: string | null
           recipient_name?: string | null
@@ -3239,6 +3329,7 @@ export type Database = {
           id?: string
           is_active?: boolean
           is_test?: boolean
+          lifecycle?: string
           notes?: string | null
           phone?: string | null
           recipient_name?: string | null
@@ -3563,8 +3654,10 @@ export type Database = {
       }
       reply_conditions: {
         Row: {
+          attachments: Json
           category: string
           created_at: string
+          criterion: string
           id: string
           is_default: boolean
           label: string
@@ -3574,8 +3667,10 @@ export type Database = {
           workspace_id: string
         }
         Insert: {
+          attachments?: Json
           category: string
           created_at?: string
+          criterion?: string
           id?: string
           is_default?: boolean
           label: string
@@ -3585,8 +3680,10 @@ export type Database = {
           workspace_id: string
         }
         Update: {
+          attachments?: Json
           category?: string
           created_at?: string
+          criterion?: string
           id?: string
           is_default?: boolean
           label?: string
@@ -3919,6 +4016,7 @@ export type Database = {
       }
       system_settings: {
         Row: {
+          active_reply_engine: string
           ai_instructions: string | null
           ai_language: string
           ai_tone: string
@@ -3929,11 +4027,13 @@ export type Database = {
           handoff_rules: string | null
           id: string
           reply_debounce_ms: number
+          reply_engine_revision: string
           system: Database["public"]["Enums"]["business_system"]
           updated_at: string
           workspace_id: string
         }
         Insert: {
+          active_reply_engine?: string
           ai_instructions?: string | null
           ai_language?: string
           ai_tone?: string
@@ -3944,11 +4044,13 @@ export type Database = {
           handoff_rules?: string | null
           id?: string
           reply_debounce_ms?: number
+          reply_engine_revision?: string
           system: Database["public"]["Enums"]["business_system"]
           updated_at?: string
           workspace_id: string
         }
         Update: {
+          active_reply_engine?: string
           ai_instructions?: string | null
           ai_language?: string
           ai_tone?: string
@@ -3959,6 +4061,7 @@ export type Database = {
           handoff_rules?: string | null
           id?: string
           reply_debounce_ms?: number
+          reply_engine_revision?: string
           system?: Database["public"]["Enums"]["business_system"]
           updated_at?: string
           workspace_id?: string
@@ -4939,6 +5042,32 @@ export type Database = {
         Returns: undefined
       }
       set_active_workspace: { Args: { _ws: string }; Returns: undefined }
+      set_reply_engine: {
+        Args: { _enabled: boolean; _engine: string; _ws: string }
+        Returns: {
+          active_reply_engine: string
+          ai_instructions: string | null
+          ai_language: string
+          ai_tone: string
+          auto_reply_enabled: boolean
+          created_at: string
+          default_shipping_fee: number | null
+          followup_settings: Json
+          handoff_rules: string | null
+          id: string
+          reply_debounce_ms: number
+          reply_engine_revision: string
+          system: Database["public"]["Enums"]["business_system"]
+          updated_at: string
+          workspace_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "system_settings"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       verify_pricing_cron_token: { Args: { _token: string }; Returns: boolean }
       wallet_post: {
         Args: {
@@ -4995,6 +5124,10 @@ export type Database = {
         | "delivered"
         | "cancelled"
         | "returned"
+        | "review"
+        | "deferred"
+        | "partially_delivered"
+        | "partially_returned"
       record_status: "active" | "archived"
       review_status: "pending" | "approved" | "rejected" | "edited"
       workspace_role: "owner" | "admin" | "member"
@@ -5147,6 +5280,10 @@ export const Constants = {
         "delivered",
         "cancelled",
         "returned",
+        "review",
+        "deferred",
+        "partially_delivered",
+        "partially_returned",
       ],
       record_status: ["active", "archived"],
       review_status: ["pending", "approved", "rejected", "edited"],

@@ -1,4 +1,5 @@
 // Store API rules (pure): permissions, key format, request → permission mapping, outbound events, signing.
+import { ALL_ORDER_STATUSES } from '@/core/orders/lifecycle';
 export const API_PERMISSIONS = ["orders_read", "orders_write", "catalog_read", "customers_read"] as const;
 export type ApiPermission = (typeof API_PERMISSIONS)[number];
 export type Permissions = Record<ApiPermission, boolean>;
@@ -6,7 +7,7 @@ export type Permissions = Record<ApiPermission, boolean>;
 export const API_EVENTS = ["order.created", "order.status_changed"] as const;
 export type ApiEvent = (typeof API_EVENTS)[number];
 
-export const ORDER_STATUSES = ["pending", "confirmed", "shipped", "delivered", "cancelled", "returned"] as const;
+export const ORDER_STATUSES = ALL_ORDER_STATUSES;
 
 export function normalizePermissions(raw: unknown): Permissions {
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;

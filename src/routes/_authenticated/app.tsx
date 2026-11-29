@@ -86,6 +86,7 @@ function AppLayout() {
   const match = useMatchRoute();
   const role = usePlatformRole();
   const assistantPage = !!match({ to: "/app/system-chat" });
+  const enginePage = !!match({ to: '/app/reply-engine' });
 
   async function signOut() {
     await supabase.auth.signOut();
@@ -112,12 +113,15 @@ function AppLayout() {
   const sourceNav = [
     { to: "/app/catalog", label: t.items },
     { to: "/app/merge-info", label: "بطاقات وبيانات التوجيه" },
+    { to: '/app/guidance2', label: 'بطاقات التوجيه 2' },
+    { to: '/app/reply-conditions', label: 'ضوابط وشروط الرد' },
     { to: "/app/operations", label: t.orders },
     { to: "/app/customers", label: "العملاء" },
   ];
   const archNav = [
     { to: "/app/card-process", label: "معمارية معالجة بطاقات التوجيه" },
     { to: "/app/reply-process", label: "معمارية الرد على العملاء" },
+    { to: '/app/reply-engine', label: 'معمارية الرد الآلي' },
   ];
   const settingsNav = [
     { to: "/app/wallet", label: "المحفظة" },
@@ -214,7 +218,7 @@ function AppLayout() {
               <Link to="/app/system-chat" aria-label="المساعد الذكي"><Sparkles className="size-4" />المساعد الذكي</Link>
             </Button>
           </header>
-          <main className={assistantPage ? "flex h-[calc(100dvh-3rem)] min-h-0 flex-col overflow-hidden p-2" : "mx-auto w-full max-w-3xl p-4 pb-16"}>
+          <main className={assistantPage ? "flex h-[calc(100dvh-3rem)] min-h-0 flex-col overflow-hidden p-2" : enginePage ? 'mx-auto w-full max-w-6xl p-4 pb-16' : "mx-auto w-full max-w-3xl p-4 pb-16"}>
             <div className={assistantPage ? "shrink-0" : undefined}><HandoverAlert /></div>
             <div className={assistantPage ? "min-h-0 flex-1" : undefined}><Outlet /></div>
           </main>

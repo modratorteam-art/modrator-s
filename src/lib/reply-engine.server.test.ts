@@ -12,11 +12,11 @@ vi.mock("./stage5-actions.server", async () => {
 });
 
 type Row = Record<string, unknown>;
-const customer = { id: "customer", workspace_id: "workspace", system: "ecommerce", name: "إسلام", phone: "01000000000", notes: "عميل مسجل" };
+const customer = { id: "customer", workspace_id: "workspace", system: "ecommerce", name: "إسلام", phone: "01000000000", notes: "عميل مسجل", status: 'active' };
 const conv = { id: "conversation", workspace_id: "workspace", system: "ecommerce", customer_id: "customer", item_id: null } as unknown as Database["public"]["Tables"]["conversations"]["Row"];
 const line = { item_id: "bag", item_name: "حقيبة سوداء", quantity: 1, unit_price: 220, total_price: 220 };
 function order(id: string, status: string, created_at: string, extra: Row = {}): Row {
-  return { id, status, created_at, workspace_id: "workspace", system: "ecommerce", customer_id: "customer", total: 295, shipping_amount: 75, order_items: [line], ...extra };
+  return { id, status, created_at, workspace_id: "workspace", system: "ecommerce", customer_id: "customer", total: 295, shipping_amount: 75, order_items: [line], is_active: true, ...extra };
 }
 
 // In-memory read fixture implements the actual filters/order/limit rather than returning a chosen order.
@@ -81,7 +81,7 @@ beforeEach(() => {
 describe("additive Stage 2 records passed through Stage 3 to Stage 4", () => {
   it("adds the recorded customer without replacing the existing customer, products, info or Stage 1 fields", async () => {
     const { records } = await run([]);
-    const expected = { id: "customer", name: "إسلام", phone: "01000000000", notes: "عميل مسجل" };
+    const expected = { id: "customer", name: "إسلام", phone: "01000000000", notes: "عميل مسجل", status: 'active' };
     expect(records["بيانات_العميل_المسجلة"]).toEqual(expected);
     expect(records["العميل"]).toEqual(expected);
     expect(records["الطلبات"]).toEqual([]);
@@ -140,8 +140,8 @@ describe("additive Stage 2 records passed through Stage 3 to Stage 4", () => {
   });
 
   it("keeps existing service bookings and does not substitute bookings for orders", async () => {
-    const { records, queried } = await run([], [{ ...customer, system: "services" }], { ...conv, system: "services" }, [{ id: "booking", customer_id: "customer" }]);
-    expect(records["الحجوزات"]).toEqual([{ id: "booking", customer_id: "customer" }]);
+    const { records, queried } = await run([], [{ ...customer, system: "services" }], { ...conv, system: "services" }, [{ id: "booking", customer_id: "customer", is_active: true }]);
+    expect(records["الحجوزات"]).toEqual([{ id: "booking", customer_id: "customer", is_active: true }]);
     expect(records["آخر_طلب_مفتوح"]).toBeNull();
     expect(records["آخر_طلب_مغلق"]).toBeNull();
     expect(queried).not.toContain("orders");

@@ -5,6 +5,8 @@ import { ActiveSwitch } from "@/components/app/active-switch";
 import { useScope } from "@/lib/scope";
 import { bookingsQuery, ordersQuery, useDeleteOperation, useUpdateBooking, useUpdateOrder } from "@/lib/operations";
 import { orderTotals, parseAmount, parseQuantity } from "@/lib/manual-edit";
+import { orderLifecycle } from "@/core/orders/lifecycle";
+import type { Database } from '@/integrations/supabase/types';
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -80,9 +82,10 @@ function Orders() {
                   <p className="truncate font-semibold">{o.recipient_name ?? o.customers?.name ?? "عميل بدون اسم"}</p>
                   <p className="text-sm text-muted-foreground"><span dir="ltr">{o.phone ?? "—"}</span> · {fmtMoney(o.total, o.currency)}</p>
                 </div>
-                <span className="flex shrink-0 items-center gap-1">
+                <span className="flex flex-wrap justify-end items-center gap-1">
                   {o.is_test && <Badge variant="outline">تجريبي</Badge>}
                   <Badge variant="secondary">{ORDER_STATUS[o.status]}</Badge>
+                  <Badge variant="outline">{orderLifecycle(o.status) === 'closed' ? 'مغلق' : 'نشط'}</Badge>
                   <ActiveSwitch scope={s} source="orders" id={o.id} active={o.is_active} />
                   <ChevronDown className={`size-4 text-muted-foreground transition-transform ${open.has(o.id) ? "rotate-180" : ""}`} />
                 </span>
@@ -195,7 +198,7 @@ function StatusSelect({ value, onChange, options }: { value: string; onChange: (
   );
 }
 
-type OrderStatus = "pending" | "confirmed" | "shipped" | "delivered" | "returned" | "cancelled";
+type OrderStatus = Database['public']['Enums']['order_status'];
 type EditableOrder = {
   id: string; status: OrderStatus; reference: string | null; total: number | null; currency: string;
   recipient_name: string | null; phone: string | null; shipping_address: string | null; shipping_city: string | null;

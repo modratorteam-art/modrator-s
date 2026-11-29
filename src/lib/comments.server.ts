@@ -5,6 +5,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { PUBLIC_COMMENT_REPLY, clampMessengerText, parseFeedComments, welcomeReply, type FeedComment } from "@/core/channels/comments";
 import { healMessenger, isPlaceholderName } from "@/core/channels/identity";
+import { selectedEngine } from '@/core/engine2/selection';
+import { assertEngineCurrent } from './reply-engine-selection.server';
 
 type DB = SupabaseClient<Database>;
 type Scope = { workspace_id: string; system: Database["public"]["Enums"]["business_system"] };
@@ -45,8 +47,11 @@ export async function handleComment(db: DB, c: FeedComment): Promise<CommentResu
   await update({ attempts: row.attempts + 1, status: "processing" });
 
   try {
-    const settings = (await db.from("system_settings").select("auto_reply_enabled").eq("workspace_id", scope.workspace_id).eq("system", scope.system).maybeSingle()).data;
-    if (settings && settings.auto_reply_enabled === false) {
+    const settingsResult = await db.from("system_settings").select("auto_reply_enabled,active_reply_engine,reply_engine_revision").eq("workspace_id", scope.workspace_id).eq("system", scope.system).maybeSingle();
+    if (settingsResult.error) throw new Error(settingsResult.error.message);
+    const settings = settingsResult.data;
+    const activeEngine = selectedEngine(settings?.active_reply_engine);
+    if (activeEngine === 'off' || (settings && settings.auto_reply_enabled === false)) {
       await update({ status: "skipped", error: "الرد الآلي متوقف من الإعدادات" });
       return "skipped";
     }
@@ -64,6 +69,7 @@ export async function handleComment(db: DB, c: FeedComment): Promise<CommentResu
     // 2) Public reply under the comment (once).
     let publicError: string | null = null;
     if (!row.public_reply_id) {
+      await assertEngineCurrent(db, scope, activeEngine, settings?.reply_engine_revision ?? null);
       const pub = await graphSend("POST", `${G}/${c.commentId}/comments`, token, { message: PUBLIC_COMMENT_REPLY }).catch((e) => ({ ok: false, status: 0, json: null, text: String(e) }));
       if (pub.ok && pub.json?.id) await update({ public_reply_id: String(pub.json.id) });
       else { publicError = `الرد العام: ${metaErr(pub)}`; if (pub.status === 0 || pub.status >= 500) throw new Transient(publicError); }
@@ -73,6 +79,7 @@ export async function handleComment(db: DB, c: FeedComment): Promise<CommentResu
     if (!row.private_reply_id) {
       const smart = conv.paused ? null : await smartReply(db, conv.id, messageId, c);
       const text = clampMessengerText(smart?.body.trim() || await fallbackText(db, scope, c));
+      await assertEngineCurrent(db, scope, activeEngine, settings?.reply_engine_revision ?? null);
       const priv = await graphSend("POST", `${G}/me/messages`, token, { recipient: { comment_id: c.commentId }, message: { text } }).catch((e) => ({ ok: false, status: 0, json: null, text: String(e) }));
       if (!priv.ok || !priv.json?.message_id) {
         const err = `الرد الخاص: ${metaErr(priv)}`;

@@ -1,6 +1,7 @@
 // Order/booking status answers. Pure: reads only the recorded status passed in, never conversation history.
 // Never performs or claims an action (cancel/refund/edit stay human-only).
 import type { Source } from "./index";
+import { CLOSED_ORDER_STATUSES } from '@/core/orders/lifecycle';
 
 export const STATUS_INTENTS = ["order_status", "booking_status"];
 const ACTION_INTENTS = ["cancel_order", "change_booking", "cancel_booking", "refund", "return", "exchange", "place_order", "confirm_order", "book_service"];
@@ -43,9 +44,9 @@ export interface StatusInput {
 }
 export type StatusAnswer = { action: "reply"; body: string; source: Source; recordId: string } | { action: "handoff"; reason: string };
 
-const ORDER_LABELS: Record<string, string> = { pending: "قيد المراجعة", confirmed: "مؤكد", shipped: "خرج للشحن", delivered: "مُسلَّم", returned: "مرتجع", cancelled: "ملغي" };
+const ORDER_LABELS: Record<string, string> = { pending: "قيد المراجعة", review: "قيد المراجعة", deferred: "مؤجل", confirmed: "مؤكد", shipped: "خرج للشحن", delivered: "مُسلَّم", returned: "مرتجع", cancelled: "ملغي", partially_returned: "مرتجع جزئي", partially_delivered: "تسليم جزئي" };
 const BOOKING_LABELS: Record<string, string> = { pending: "قيد المراجعة", confirmed: "مؤكد", completed: "مكتمل", cancelled: "ملغي", no_show: "غياب عن الموعد" };
-const FINAL = ["delivered", "returned", "cancelled", "completed", "no_show"];
+const FINAL = [...CLOSED_ORDER_STATUSES, "completed", "no_show"];
 
 const latin = (s: string) => s.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)));
 const normRef = (s: string) => latin(s).toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -78,7 +79,8 @@ export function answerStatusInquiry(i: StatusInput): StatusAnswer {
     pick = open;
   }
   if (pick.length > 1) return handoff(new Set(pick.map((r) => r.status)).size > 1 ? "بيانات متعارضة لنفس المرجع" : `أكثر من ${noun} بنفس المرجع`);
-  const r = pick[0]!;
+  const r = pick[0];
+  if (!r) return handoff("لا يوجد سجل محدد");
   const label = labels[r.status];
   if (!label) return handoff("حالة مسجلة غير معروفة");
   const when = r.scheduled_at ? formatWhen(r.scheduled_at) : "";
