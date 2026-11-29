@@ -196,7 +196,7 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
         input = { ...(input as object), product_reply_attachments: eligibleImages };
         return (await trace(11, attemptKey('ai_write', attempt), { prompt, input, prompt_source: saved.some(x => x.component === 'write') ? 'saved' : 'default' }, async () => { await checkpoint(); return billedAiCall(scope, { operation: 'engine2_write', key: `engine2:${run.id}:${attemptKey('write', attempt)}`, reference: run.id }, () => abortable(options.signal, () => draftFinalReply(prompt, JSON.stringify(input), options.signal)), r => r.usage); })).text;
       },
-    }, { message: attachments.length ? mediaText(run.message, attachments) : run.message, context: ownerMediaText(run.context, contextAttachments), attachments, context_attachments: contextAttachments, style, classification_conditions: classificationConditions.map(c => ({ ...c, attachments: parseAttachments(c.attachments) })) });
+    }, { system: run.system, message: attachments.length ? mediaText(run.message, attachments) : run.message, context: ownerMediaText(run.context, contextAttachments), attachments, context_attachments: contextAttachments, style, classification_conditions: classificationConditions.map(c => ({ ...c, attachments: parseAttachments(c.attachments) })) });
     const reply = result.reply;
     if (!reply) throw new Error('الرد النهائي فارغ');
     await trace(11, 'persist_reply', { text: reply.text, attachments: reply.attachments }, async () => {

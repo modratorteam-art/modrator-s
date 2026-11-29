@@ -3,7 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
 import type { ActionDecision } from '@/core/engine2/pipeline';
 import { buildActionResult, type RecordExecution } from '@/core/engine2/execution';
-import { CUSTOMER_EDITABLE_STATUSES, customerCanEdit, missingSlots, orderReference, orderTotals, resolveShipping } from "@/core/orders/intake";
+import { CUSTOMER_EDITABLE_STATUSES, customerCanEdit, missingSlots, normalizeEgyptPhone, orderReference, orderTotals, resolveShipping } from "@/core/orders/intake";
+import { orderUnitPrice } from "@/core/orders/pricing";
 
 type DB = SupabaseClient<Database>;
 type Conv = Database["public"]["Tables"]["conversations"]["Row"];
@@ -107,25 +108,34 @@ export async function executeRecordAction(db: DB, conv: Conv, decision: ActionDe
 
   if (plan.actionKind === "create_order" && conv.system === "ecommerce") {
     if (!itemId) return buildActionResult({ decision, status: "متوقف", executedAction: "لا يوجد", resultText: "المنتج غير محدد لإنشاء الطلب", resultingData: {}, confirmed: false, confirmationNote: "المنتج غير محدد", failureReason: "يجب تحديد المنتج قبل إنشاء الطلب", nextStep: "استكمال", ranAction: false });
-    const [itemRes, custRes, ratesRes, settingsRes] = await Promise.all([
+    // Idempotency: an open order already linked to this conversation is never duplicated by a retry/reprocess.
+    if (conv.order_id) {
+      const open = await db.from("orders").select("id, reference, status, total, subtotal, shipping_amount, currency").eq("id", conv.order_id).eq("workspace_id", conv.workspace_id).in("status", OPEN).maybeSingle();
+      if (open.data) return buildActionResult({ decision, status: "متوقف", executedAction: "لا يوجد", resultText: "يوجد طلب مفتوح مسجل لهذه المحادثة بالفعل", resultingData: { existing_order: open.data }, confirmed: false, confirmationNote: "منع تكرار إنشاء الطلب", failureReason: "يوجد طلب مفتوح بالفعل؛ أي تغيير يكون تعديلاً عليه", nextStep: "استكمال", ranAction: false });
+    }
+    const [itemRes, custRes, ratesRes, settingsRes, variantsRes] = await Promise.all([
       db.from("catalog_items").select("*").eq("id", itemId).eq("workspace_id", conv.workspace_id).eq("status", "active").maybeSingle(),
       conv.customer_id ? db.from("customers").select("name, phone, address, governorate").eq("id", conv.customer_id).maybeSingle() : null,
       db.from("shipping_rates").select("region, price").eq("workspace_id", conv.workspace_id).eq("system", conv.system).limit(100),
       db.from("system_settings").select("default_shipping_fee").eq("workspace_id", conv.workspace_id).eq("system", conv.system).maybeSingle(),
+      db.from("item_variants").select("id, name, price").eq("item_id", itemId).eq("workspace_id", conv.workspace_id).eq("system", conv.system).eq("status", "active"),
     ]);
     const item = itemRes.data;
     if (!item) return buildActionResult({ decision, status: "متوقف", executedAction: "لا يوجد", resultText: "المنتج غير متاح حاليًا", resultingData: {}, confirmed: false, confirmationNote: "المنتج غير نشط", failureReason: "المنتج غير موجود أو غير نشط", nextStep: "تصعيد", ranAction: false });
     const draft = {
       recipient_name: pickStr(inp, ["recipient_name", "name", "الاسم", "اسم_المستلم"]) ?? custRes?.data?.name ?? null,
-      phone: pickStr(inp, ["phone", "الرقم", "الهاتف", "رقم_الهاتف"]) ?? custRes?.data?.phone ?? null,
+      phone: normalizeEgyptPhone(pickStr(inp, ["phone", "الرقم", "الهاتف", "رقم_الهاتف"])) ?? normalizeEgyptPhone(custRes?.data?.phone ?? null),
       governorate: pickStr(inp, ["governorate", "shipping_city", "المحافظة"]) ?? custRes?.data?.governorate ?? null,
       shipping_address: pickStr(inp, ["shipping_address", "address", "العنوان"]) ?? custRes?.data?.address ?? null,
       quantity: pickNum(inp, ["quantity", "الكمية", "العدد"]) ?? null,
     };
     const missing = missingSlots(draft);
     if (missing.length) return buildActionResult({ decision, status: "متوقف", executedAction: "لا يوجد", resultText: "بيانات الطلب غير مكتملة", resultingData: { missing_slots: missing }, confirmed: false, confirmationNote: "التحقق أوقف الإنشاء لنقص البيانات", failureReason: `بيانات ناقصة لإنشاء الطلب: ${missing.join("، ")}`, nextStep: "استكمال", ranAction: false });
-    const unit = item.price == null ? null : Number(item.price);
-    if (unit == null || unit < 0) return buildActionResult({ decision, status: "متوقف", executedAction: "لا يوجد", resultText: "سعر المنتج غير مسجل", resultingData: {}, confirmed: false, confirmationNote: "لا يوجد سعر مسجل", failureReason: `سعر «${item.name}» غير مسجل في النظام`, nextStep: "تصعيد", ranAction: false });
+    const price = orderUnitPrice(item.price == null ? null : Number(item.price), (variantsRes.data ?? []).map((v) => ({ id: v.id, name: v.name, price: v.price == null ? null : Number(v.price) })), pickStr(inp, ["variant", "variant_name", "نوع السعر", "نوع_السعر"]));
+    if (price.kind === "ask") return buildActionResult({ decision, status: "متوقف", executedAction: "لا يوجد", resultText: "نوع السعر المطلوب غير محدد", resultingData: { price_options: price.options }, confirmed: false, confirmationNote: "يلزم اختيار نوع السعر", failureReason: `يلزم أن يحدد العميل نوع السعر: ${price.options.map((o) => `${o.name} ${o.price}`).join("، ")}`, nextStep: "استكمال", ranAction: false });
+    if (price.kind === "none") return buildActionResult({ decision, status: "متوقف", executedAction: "لا يوجد", resultText: "سعر المنتج غير مسجل", resultingData: {}, confirmed: false, confirmationNote: "لا يوجد سعر مسجل", failureReason: `سعر «${item.name}» غير مسجل في النظام`, nextStep: "تصعيد", ranAction: false });
+    const unit = price.price;
+    const lineName = price.variant ? `${item.name} — ${price.variant}` : item.name;
     const { recipient_name, phone, governorate, shipping_address, quantity } = draft;
     if (!recipient_name || !phone || !governorate || !shipping_address || !quantity) return buildActionResult({ decision, status: "متوقف", executedAction: "لا يوجد", resultText: "بيانات الطلب غير مكتملة", resultingData: {}, confirmed: false, confirmationNote: "بيانات ناقصة", failureReason: "بيانات الطلب غير مكتملة", nextStep: "استكمال", ranAction: false });
     const ship = resolveShipping(governorate, (ratesRes.data ?? []).map((r) => ({ region: r.region, price: Number(r.price) })), null, settingsRes.data?.default_shipping_fee ?? null);
@@ -148,14 +158,14 @@ export async function executeRecordAction(db: DB, conv: Conv, decision: ActionDe
       recipient_name: recipient_name, phone: phone, shipping_address: shipping_address, shipping_city: governorate, notes: pickStr(inp, ["notes", "ملاحظات"]), is_test: conv.is_test,
     }).select("id, reference, total, subtotal, shipping_amount, status, currency").single();
     if (oIns.error || !oIns.data) return buildActionResult({ decision, status: "فشل", executedAction: "إنشاء طلب جديد", resultText: "فشل حفظ الطلب في قاعدة البيانات", resultingData: {}, confirmed: false, confirmationNote: "تعذر حفظ الطلب", failureReason: oIns.error?.message ?? "خطأ حفظ", nextStep: "إعادة محاولة", ranAction: true });
-    const li = await supabaseAdmin.from("order_items").insert({ ...scope, system: "ecommerce", order_id: orderId, item_id: item.id, item_name: item.name, quantity: quantity, unit_price: unit, total_price: totals.subtotal });
+    const li = await supabaseAdmin.from("order_items").insert({ ...scope, system: "ecommerce", order_id: orderId, item_id: item.id, item_name: lineName, quantity: quantity, unit_price: unit, total_price: totals.subtotal });
     if (li.error) {
       await supabaseAdmin.from("orders").delete().eq("id", orderId);
       return buildActionResult({ decision, status: "فشل", executedAction: "إنشاء طلب جديد", resultText: "فشل حفظ بنود الطلب وتم التراجع", resultingData: {}, confirmed: false, confirmationNote: "تم التراجع عن الطلب", failureReason: li.error.message, nextStep: "إعادة محاولة", ranAction: true });
     }
     await supabaseAdmin.from("conversations").update({ order_id: orderId, customer_id: customerId, order_draft: j({}) }).eq("id", conv.id);
-    if (!conv.is_test) await (await import("./api-connect.server")).notifyExternal(supabaseAdmin, conv.workspace_id, "order.created", { ...oIns.data, recipient_name: draft.recipient_name, phone: draft.phone, shipping_address: draft.shipping_address, shipping_city: draft.governorate, items: [{ name: item.name, quantity: draft.quantity, unit_price: unit }] });
-    return buildActionResult({ decision, status: "نجح", executedAction: "إنشاء طلب جديد", resultText: "تم إنشاء الطلب وحفظ بنوده والتحقق منه بنجاح", resultingData: { order: oIns.data, item: item.name, quantity: draft.quantity, unit_price: unit }, confirmed: true, confirmationNote: "تم التحقق من حفظ الطلب وبنوده في قاعدة البيانات", nextStep: "تسليم", ranAction: true });
+    if (!conv.is_test) await (await import("./api-connect.server")).notifyExternal(supabaseAdmin, conv.workspace_id, "order.created", { ...oIns.data, recipient_name: draft.recipient_name, phone: draft.phone, shipping_address: draft.shipping_address, shipping_city: draft.governorate, items: [{ name: lineName, quantity: draft.quantity, unit_price: unit }] });
+    return buildActionResult({ decision, status: "نجح", executedAction: "إنشاء طلب جديد", resultText: "تم إنشاء الطلب وحفظ بنوده والتحقق منه بنجاح", resultingData: { order: oIns.data, item: lineName, quantity: draft.quantity, unit_price: unit, recipient_name, phone, governorate, shipping_address, shipping_fee: totals.shipping, subtotal: totals.subtotal, total: totals.total }, confirmed: true, confirmationNote: "تم التحقق من حفظ الطلب وبنوده في قاعدة البيانات", nextStep: "تسليم", ranAction: true });
   }
 
   if (plan.actionKind === "create_booking" && conv.system !== "ecommerce") {

@@ -6,6 +6,7 @@ import { MAX_REPLY_ATTEMPTS, ReplyAttemptsExhausted, attemptKey, classifyFailure
 import { normalizeClassification, type ClassificationCondition } from './classification';
 import { UNKNOWN, UnreadableOutput, normalizeFields, statusOf, type ExtractionStatus, type NormalizationReport } from './normalization';
 import { customerRequest, informationIndexSchema, type InformationIndex } from './nomination';
+import { enforceOrderDecision, orderFacts } from './order-readiness';
 export type ObjectData = Record<string, unknown>;
 export interface Candidate { id: string; reason: string }
 export interface Information { id: string; customer_trigger: string; reply_text: string; action_text?: string; trigger_attachments?: Attachment[]; reply_attachments?: Attachment[]; action_attachments?: Attachment[]; product?: { id: string; name: string } | null; conditions: { id: string; category: string; label: string; criterion?: string; attachments?: Attachment[] }[] }
@@ -106,7 +107,7 @@ export function validateApproval(raw: unknown, infos: Information[]) {
   const approved = infos.filter(info => free.includes(info) || evaluations.some(ev => ev.id === info.id && ev.conditions.every(c => c.status === 'matched')));
   return { evaluations: [...evaluations, ...freeEvaluations], approved };
 }
-export async function runPipeline(deps: PipelineDeps, input: { message: string; context: string; style: unknown; attachments?: Attachment[]; context_attachments?: Attachment[]; classification_conditions?: ClassificationCondition[] }) {
+export async function runPipeline(deps: PipelineDeps, input: { system?: string; message: string; context: string; style: unknown; attachments?: Attachment[]; context_attachments?: Attachment[]; classification_conditions?: ClassificationCondition[] }) {
   const source = { message: input.message, context: input.context, attachments: input.attachments ?? [], context_attachments: input.context_attachments ?? [] };
   const extracted = await deps.trace(1, 'stage', source, async () => {
     // Each extractor is isolated: one failure marks only its own fields unavailable; the others keep their results.
@@ -160,7 +161,7 @@ export async function runPipeline(deps: PipelineDeps, input: { message: string; 
         const selection = { candidates, evaluations: approval.evaluations, needs_clarification: needsClarification };
         const decisionInput = { finalTable, approved: approval.approved, selection, ...extra };
         const decision = await deps.trace(9, k('stage'), decisionInput, () => deps.trace(9, k('decide'), decisionInput, async () => {
-          const parsed = decisionSchema.parse(await deps.ai('decide', decisionInput, { summary: '', decisions: [{ decision: DECISIONS[0], purpose: '', action: '', inputs: {}, conditions: [], missing_data: [], expected_result: '' }] }, ...(attempt > 1 ? [attempt] : [])));
+          const parsed = enforceOrderDecision(decisionSchema.parse(await deps.ai('decide', decisionInput, { summary: '', decisions: [{ decision: DECISIONS[0], purpose: '', action: '', inputs: {}, conditions: [], missing_data: [], expected_result: '' }] }, ...(attempt > 1 ? [attempt] : []))), orderFacts(finalTable), input.system ?? '');
           // All nominations rejected: no answer/action may be inferred from a rejected card.
           if (!needsClarification) return parsed;
           return { summary: 'لم تنطبق ضوابط المعلومات المرشحة؛ يلزم توضيح طلب العميل', decisions: [{ decision: 'طلب توضيح' as const, purpose: 'تحديد المطلوب أو بيانات انطباق الضوابط قبل الإجابة', action: '', inputs: {}, conditions: [], missing_data: ['توضيح طلب العميل أو البيانات اللازمة لانطباق ضوابط المعلومة'], expected_result: 'سؤال توضيحي للعميل دون استخدام المعلومات المرفوضة أو تنفيذ إجراء' }] };
