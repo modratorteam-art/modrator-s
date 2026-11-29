@@ -7,6 +7,7 @@ import { EngineChangedError, selectedEngine } from '@/core/engine2/selection';
 import { assertEngineCurrent } from './reply-engine-selection.server';
 import { parseAttachments } from '@/core/media';
 import { classifyFailure } from '@/core/engine2/recovery';
+import { combinedText, isSupersededRun, SUPERSEDED_RUN_REASON, unansweredInbound } from '@/core/concurrency/queue';
 
 type DB = SupabaseClient<Database>;
 type Conv = Database["public"]["Tables"]["conversations"]["Row"];
@@ -28,7 +29,7 @@ export interface ProcessArgs { conversationId: string; eventType: "customer_mess
 export const ENGINE_ERROR_HANDOVER_REASON = "تعذر تشغيل محرك الردود — تم التحويل للمتابعة البشرية";
 
 /** Registers the event once (dedupe key), runs the eleven-stage reply engine and returns generated draft ids. */
-export async function processEvent(db: DB, userId: string | null, a: ProcessArgs, _provider?: unknown, _opts: { lease?: ConversationLease } = {}) {
+export async function processEvent(db: DB, userId: string | null, a: ProcessArgs, _provider?: unknown, _opts: { lease?: ConversationLease; signal?: AbortSignal } = {}) {
   const conv = must(await db.from("conversations").select("*").eq("id", a.conversationId).maybeSingle()) as Conv | null;
   if (!conv) throw new Error("المحادثة غير موجودة أو لا تملك صلاحية الوصول");
   const scope = { workspace_id: conv.workspace_id, system: conv.system };
@@ -60,11 +61,16 @@ export async function processEvent(db: DB, userId: string | null, a: ProcessArgs
       const { ENGINE2_VERSION } = await import('@/core/engine2/architecture');
       const owner = userId ? userId : (await db.from('workspace_members').select('user_id').eq('workspace_id', scope.workspace_id).eq('role', 'owner').eq('status', 'active').limit(1).single()).data?.user_id;
       if (!owner) throw new Error('مالك مساحة العمل غير متاح');
-      const history = must(await db.from('messages').select('id,direction,body,attachments').eq('conversation_id',conv.id).eq('workspace_id',scope.workspace_id).eq('system',scope.system).order('created_at',{ascending:false}).limit(20));
+      const history = must(await db.from('messages').select('id,direction,body,attachments,created_at').eq('conversation_id',conv.id).eq('workspace_id',scope.workspace_id).eq('system',scope.system).order('created_at',{ascending:false}).limit(20));
       const current = a.messageId ? history.find(m => m.id === a.messageId) ?? must(await db.from('messages').select('id,body,attachments').eq('id',a.messageId).eq('conversation_id',conv.id).eq('workspace_id',scope.workspace_id).eq('system',scope.system).maybeSingle()) : null;
-      const recent = history.filter(m => m.id !== a.messageId).reverse();
-      const run = must(await supabaseAdmin.from('engine2_runs').insert({ ...scope, conversation_id: conv.id, created_by: owner, event_id: ins.data.id, message_id: a.messageId ?? null, engine_revision: revision, version: ENGINE2_VERSION, message: current?.body ?? a.text, attachments: current?.attachments ?? [], context_attachments: j(recent.flatMap(m => parseAttachments(m.attachments))), context: JSON.stringify(recent) }).select('*').single());
-      const result = await executeEngine2(db, supabaseAdmin, run, true, _opts.lease ? { lease: _opts.lease } : {});
+      // Consecutive messages: every customer message since the last sent reply is answered together, in order.
+      const chronological = [...history].reverse();
+      const pending = a.messageId ? unansweredInbound(chronological, a.messageId) : [];
+      const pendingIds = new Set(pending.map(m => m.id));
+      const recent = chronological.filter(m => m.id !== a.messageId && !pendingIds.has(m.id));
+      const message = pending.length > 1 ? combinedText(pending) : (current?.body ?? a.text);
+      const run = must(await supabaseAdmin.from('engine2_runs').insert({ ...scope, conversation_id: conv.id, created_by: owner, event_id: ins.data.id, message_id: a.messageId ?? null, engine_revision: revision, version: ENGINE2_VERSION, message, attachments: current?.attachments ?? [], context_attachments: j(recent.flatMap(m => parseAttachments(m.attachments))), context: JSON.stringify(recent) }).select('*').single());
+      const result = await executeEngine2(db, supabaseAdmin, run, true, { ...(_opts.lease ? { lease: _opts.lease } : {}), ...(_opts.signal ? { signal: _opts.signal } : {}) });
       await assertEngineCurrent(db, scope, 'engine2', revision);
       if (result.status !== 'done') {
         const last = result.failure?.notes[result.failure.notes.length - 1];
@@ -83,6 +89,10 @@ export async function processEvent(db: DB, userId: string | null, a: ProcessArgs
       must(await supabaseAdmin.from('engine_events').update({ payload: j({ text: a.text, message_id: a.messageId ?? null, engine2: { run_id: run.id, status: 'completed', revision } }) }).eq('id',ins.data.id));
       return { duplicate: false, eventId: ins.data.id, drafts: [draft.id], workflow: { status: escalated ? 'handover' : 'completed', error: null } };
   } catch (e) {
+    if (isSupersededRun(e)) {
+      await supabaseAdmin.from('engine_events').update({ status: 'skipped', error: SUPERSEDED_RUN_REASON, payload: j({ text: a.text, message_id: a.messageId ?? null, cancelled: 'superseded' }) }).eq('id', ins.data.id);
+      return { duplicate: false, eventId: ins.data.id, drafts: [] as string[], workflow: { status: 'superseded', error: null } };
+    }
     if (e instanceof EngineChangedError) {
       await supabaseAdmin.from('engine_events').update({ payload: j({ text: a.text, message_id: a.messageId ?? null, cancelled: 'engine_changed' }) }).eq('id', ins.data.id);
       return { duplicate: false, eventId: ins.data.id, drafts: [] as string[], workflow: { status: 'cancelled', error: null } };

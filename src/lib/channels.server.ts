@@ -194,6 +194,9 @@ export async function ingestInbound(db: DB, m: InboundMessage): Promise<{ result
       messageId = ex.id;
     } else {
       messageId = ins.data.id;
+      // New customer message: cancel this conversation's running reply here unless it is already being sent.
+      const { processingRegistry } = await import("@/core/concurrency/queue");
+      processingRegistry.interrupt(conv.id);
       must(await db.from("conversations").update({ last_message_at: new Date().toISOString(), unread_count: (conv.unread_count ?? 0) + 1 }).eq("id", conv.id).select("id"));
     }
     must(await db.from("channel_connections").update({ last_inbound_at: new Date().toISOString() }).eq("id", conn.id).select("id"));
@@ -202,14 +205,9 @@ export async function ingestInbound(db: DB, m: InboundMessage): Promise<{ result
   // Engine: dedupe key = platform message id, so redelivered webhooks never re-run processing.
   const dedupeKey = `${m.channel}:${m.externalId}`;
   if (await debounceSuperseded(db, scope, conversationId!, messageId!, dedupeKey, engineText)) { await typing; return { result: "processed", conversationId }; }
-  const { processEvent } = await import("./engine.server");
-  const { withConversationLease } = await import("./lease.server");
   // Processing and sending happen under one conversation lease; sending re-checks the fencing token first.
-  await withConversationLease(conversationId!, async (lease) => {
-    const out = await processEvent(db, null, { conversationId: conversationId!, eventType: "customer_message", text: engineText, messageId, dedupeKey }, undefined, { lease });
-    const drafts = (out as { drafts?: string[] }).drafts ?? [];
-    for (const d of drafts) await deliverDraft(db, d, { onlyAuto: true, lease });
-  });
+  await runQueued(db, conversationId!, messageId!, engineText, dedupeKey);
+  await drainPendingInbounds(db, m.channel, conversationId!);
   await typing;
   return { result: dupe ? "duplicate" : "processed", conversationId };
 }
@@ -241,9 +239,46 @@ async function debounceSuperseded(db: DB, scope: { workspace_id: string; system:
   return true;
 }
 
+/** One queued turn: process + send under the conversation lease, cancellable until the point of no return. */
+async function runQueued(db: DB, conversationId: string, messageId: string, text: string, dedupeKey: string) {
+  const { processEvent } = await import("./engine.server");
+  const { withConversationLease } = await import("./lease.server");
+  const { processingRegistry } = await import("@/core/concurrency/queue");
+  await withConversationLease(conversationId, async (lease) => {
+    const run = processingRegistry.start(conversationId);
+    try {
+      const out = await processEvent(db, null, { conversationId, eventType: "customer_message", text, messageId, dedupeKey }, undefined, { lease, signal: run.signal });
+      const drafts = (out as { drafts?: string[] }).drafts ?? [];
+      for (const d of drafts) await deliverDraft(db, d, { onlyAuto: true, lease, onSending: run.markNoReturn });
+    } finally { run.finish(); }
+  });
+}
+
+/**
+ * Queue drain: once the conversation is free, answer the newest customer message that arrived meanwhile and
+ * still has no reply and no processing event, without waiting for another webhook. Dedupe keys make a
+ * parallel worker handling the same message harmless.
+ */
+async function drainPendingInbounds(db: DB, channel: ChannelKind, conversationId: string, maxRounds = 3) {
+  const { nextPendingInbound } = await import("@/core/concurrency/queue");
+  for (let round = 0; round < maxRounds; round++) {
+    const msgs = must(await db.from("messages").select("id, direction, body, external_id, created_at").eq("conversation_id", conversationId).order("created_at", { ascending: false }).limit(20)).reverse();
+    const keys = msgs.filter((x) => x.direction === "inbound" && x.external_id).map((x) => `${channel}:${x.external_id}`);
+    const events = keys.length ? must(await db.from("engine_events").select("dedupe_key").eq("conversation_id", conversationId).in("dedupe_key", keys)) : [];
+    const handledKeys = new Set(events.map((e) => e.dedupe_key));
+    const handled = new Set(msgs.filter((x) => handledKeys.has(`${channel}:${x.external_id}`)).map((x) => x.id));
+    const next = nextPendingInbound(msgs, handled);
+    if (!next) return;
+    const row = msgs.find((x) => x.id === next.id)!;
+    const { metric } = await import("./background.server");
+    metric("engine.queue_drain", { conversation: conversationId, message: next.id, round });
+    await runQueued(db, conversationId, next.id, next.body ?? "", `${channel}:${row.external_id}`);
+  }
+}
+
 // ---------------- Outbound ----------------
 /** Create (once) and attempt the delivery of an approved draft. Never marks sent without a platform message id. */
-export async function deliverDraft(db: DB, draftId: string, opts: { onlyAuto?: boolean; actorId?: string | null; lease?: import("./lease.server").ConversationLease } = {}) {
+export async function deliverDraft(db: DB, draftId: string, opts: { onlyAuto?: boolean; actorId?: string | null; lease?: import("./lease.server").ConversationLease; onSending?: () => void } = {}) {
   const d = must(await db.from("reply_drafts").select("*, conversations(channel, auto_reply_paused, is_test)").eq("id", draftId).maybeSingle());
   if (!d) throw new Error("الرد غير موجود");
   const { draftEngineCurrent } = await import('./reply-engine-selection.server');
@@ -288,6 +323,8 @@ export async function deliverDraft(db: DB, draftId: string, opts: { onlyAuto?: b
     await audit(db, { workspace_id: d.workspace_id, system: d.system, action: "delivery.lease_lost", target: d.id, details: { token: opts.lease.token } });
     return { status: "lease_lost" as const };
   }
+  // Point of no return: from here the reply is sent to the platform; a newer message waits in the queue.
+  opts.onSending?.();
   const ins = await db.from("outbound_deliveries").insert({ workspace_id: d.workspace_id, system: d.system, conversation_id: d.conversation_id, reply_draft_id: d.id, channel: conv.channel, idempotency_key: `draft:${d.id}` }).select("id").maybeSingle();
   if (ins.error && ins.error.code !== "23505") throw new Error(ins.error.message);
   const del = must(await db.from("outbound_deliveries").select("id").eq("reply_draft_id", d.id).single());

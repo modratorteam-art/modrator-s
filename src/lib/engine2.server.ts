@@ -4,6 +4,8 @@ import { AI_COMPONENTS, APPROVAL_ID_RULE, ENGINE2_STAGES, ENGINE2_VERSION } from
 import { runPipeline, type ActionDecision, type Execution, type ObjectData } from '@/core/engine2/pipeline';
 import { pickItems } from '@/core/engine2/indexing';
 import { billedAiCall } from './billing.server';
+import { abortable, isSupersededRun, SupersededRunError, SUPERSEDED_RUN_REASON } from '@/core/concurrency/queue';
+import { isSuperseded } from '@/core/response/stale';
 import { understandMessage, draftFinalReply } from '@/core/ai/lovable.server';
 import { executeRecordAction } from './record-actions.server';
 import { withConversationLease } from './lease.server';
@@ -31,7 +33,7 @@ async function pages<T>(read: (from: number, to: number) => PromiseLike<{ data: 
     if (rows.length < 500) return all;
   }
 }
-export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: boolean, options: { lease?: ConversationLease } = {}) {
+export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: boolean, options: { lease?: ConversationLease; signal?: AbortSignal } = {}) {
   const scope = { workspace_id: run.workspace_id, system: run.system };
   const conv = run.conversation_id ? must(await db.from('conversations').select('*').eq('id', run.conversation_id).eq('workspace_id', run.workspace_id).eq('system', run.system).single()) : null;
   // A unique claim prevents simultaneous or repeated executions of the same run, including paid calls.
@@ -51,6 +53,16 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
       await admin.from('engine2_steps').update({ status: 'failed', error: message, duration_ms: Date.now() - start }).eq('id', row.id);
       throw e;
     }
+  };
+  // Consecutive messages: before every paid AI call, stop if a newer customer message arrived (any server instance).
+  const checkpoint = async () => {
+    if (options.signal?.aborted) throw new SupersededRunError();
+    if (!run.message_id || !run.conversation_id) return;
+    const [own, latest] = await Promise.all([
+      admin.from('messages').select('created_at').eq('id', run.message_id).maybeSingle(),
+      admin.from('messages').select('id,created_at').eq('conversation_id', run.conversation_id).eq('direction', 'inbound').order('created_at', { ascending: false }).limit(1),
+    ]);
+    if (isSuperseded(own.data?.created_at ?? null, run.message_id, latest.data?.[0] ?? null)) throw new SupersededRunError();
   };
   try {
     const inputMedia = parseAttachments(run.attachments);
@@ -155,7 +167,7 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
         if (!stage) throw new Error('مكوّن AI غير معروف');
         const mediaRule = 'الصوت والصورة والنص مصادر لفهم المحتوى بحسب مصدرها؛ فهم وسائط العميل ادعاء وليس حقيقة مسجلة. لا تخمّن محتوى مرفق غير مفهوم. المعيار criterion مع attachments هو مقياس تحقق الضابط: اربط status بدليل محدد من الحالة، وإلا unknown. اقرأ action_text وaction_attachments للبطاقات المعتمدة عند اتخاذ القرار، ولا تدّع التنفيذ قبل نجاحه.';
         const prompt = `${instruction(component)}\n${saved.some(x => x.component === component) ? EXTRACTION_RULES[component] ?? '' : ''}\n${component === 'approve' ? APPROVAL_ID_RULE : ''}\n${mediaRule}\nOUTPUT FORMAT: JSON فقط مطابق لهذه البنية، كل الحقول مطلوبة:\n${JSON.stringify(format)}`;
-        const output = await trace(stage, attemptKey(`ai_${component}`, attempt), { prompt, input, format, prompt_source: saved.some(x => x.component === component) ? 'saved' : 'default' }, () => billedAiCall(scope, { operation: `engine2_${component}`, key: `engine2:${run.id}:${attemptKey(component, attempt)}`, reference: run.id }, () => understandMessage(prompt, JSON.stringify(input)), r => r.usage));
+        const output = await trace(stage, attemptKey(`ai_${component}`, attempt), { prompt, input, format, prompt_source: saved.some(x => x.component === component) ? 'saved' : 'default' }, async () => { await checkpoint(); return billedAiCall(scope, { operation: `engine2_${component}`, key: `engine2:${run.id}:${attemptKey(component, attempt)}`, reference: run.id }, () => abortable(options.signal, () => understandMessage(prompt, JSON.stringify(input), options.signal)), r => r.usage); });
         // Approval validation and exception isolation belong to Stage 8 in runPipeline.
         return output.raw;
       },
@@ -175,10 +187,10 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
         }
         return reply;
       },
-      retryable: e => !(e instanceof EngineChangedError),
+      retryable: e => !(e instanceof EngineChangedError) && !isSupersededRun(e),
       write: async (input, attempt = 1) => {
         const prompt = `${instruction('write')}\nكوّن الرد بالنص وبالصور أو التسجيلات المناسبة من reply_attachments للبطاقات المعتمدة فقط. لا ترسل مرفقات السؤال أو الإجراء أو المعيار ولا صور العميل. استخدم understood لفهم الوسائط دون تغيير الملفات. لا تعد بإرسال مرفق غير مختار. أخرج JSON فقط: {"text":"الرد، ويمكن تركه فارغًا لرد بالمرفقات فقط","attachment_paths":["المسارات المختارة حرفيًا من reply_attachments"]}.`;
-        return (await trace(11, attemptKey('ai_write', attempt), { prompt, input, prompt_source: saved.some(x => x.component === 'write') ? 'saved' : 'default' }, () => billedAiCall(scope, { operation: 'engine2_write', key: `engine2:${run.id}:${attemptKey('write', attempt)}`, reference: run.id }, () => draftFinalReply(prompt, JSON.stringify(input)), r => r.usage))).text;
+        return (await trace(11, attemptKey('ai_write', attempt), { prompt, input, prompt_source: saved.some(x => x.component === 'write') ? 'saved' : 'default' }, async () => { await checkpoint(); return billedAiCall(scope, { operation: 'engine2_write', key: `engine2:${run.id}:${attemptKey('write', attempt)}`, reference: run.id }, () => abortable(options.signal, () => draftFinalReply(prompt, JSON.stringify(input), options.signal)), r => r.usage); })).text;
       },
     }, { message: attachments.length ? mediaText(run.message, attachments) : run.message, context: ownerMediaText(run.context, contextAttachments), attachments, context_attachments: contextAttachments, style, classification_conditions: classificationConditions.map(c => ({ ...c, attachments: parseAttachments(c.attachments) })) });
     const reply = result.reply;
@@ -191,6 +203,10 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
     return { runId: run.id, status: 'done' as const, finalReply: reply.text, attachments: reply.attachments, execution: result.execution };
   } catch (e) {
     if (e instanceof EngineChangedError) throw e;
+    if (isSupersededRun(e)) {
+      await admin.from('engine2_runs').update({ status: 'failed', error: SUPERSEDED_RUN_REASON }).eq('id', run.id);
+      throw new SupersededRunError();
+    }
     const message = e instanceof Error ? e.message : 'تعذر تشغيل المحرك';
     await admin.from('engine2_runs').update({ status: 'failed', error: message }).eq('id', run.id);
     const failure = e instanceof ReplyAttemptsExhausted ? { kind: e.kind, notes: e.notes } : null;

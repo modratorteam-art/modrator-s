@@ -1,0 +1,2 @@
+# src/core/concurrency rules
+- Consecutive customer messages: pure rules in `queue.ts`; a new inbound aborts the running turn (in-memory registry + DB checkpoint before each paid AI call, hold released) until `deliverDraft` hits the point of no return, all unanswered inbound since the last outbound is answered as one message, and `drainPendingInbounds` runs the newest unhandled message after the lease frees, because replies must never be cancelled mid-send or messages dropped.

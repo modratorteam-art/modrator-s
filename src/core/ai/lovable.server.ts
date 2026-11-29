@@ -35,10 +35,10 @@ const opts = (ai: ResolvedAi) => (ai.provider === "lovable"
 export interface AiUsage { model: string; inputTokens: number | null; outputTokens: number | null }
 
 /** Every call returns its own usage (no shared module state: workers serve concurrent requests). */
-async function ask(instructions: string, prompt: string): Promise<{ text: string; usage: AiUsage }> {
+async function ask(instructions: string, prompt: string, signal?: AbortSignal): Promise<{ text: string; usage: AiUsage }> {
   const ai = await resolveAi();
   if (!ai) throw new Error("مزود الذكاء الاصطناعي غير متاح");
-  const result = streamText({ model: ai.client.responses(ai.model), instructions, prompt, maxRetries: 0, providerOptions: opts(ai) });
+  const result = streamText({ model: ai.client.responses(ai.model), instructions, prompt, maxRetries: 0, providerOptions: opts(ai), ...(signal ? { abortSignal: signal } : {}) });
   try {
     const text = await result.text;
     const u = await Promise.resolve(result.usage).catch(() => null);
@@ -280,8 +280,8 @@ Return ONLY JSON:
 
 
 /** STAGE 1 (new reply engine) — understanding and analyzing the customer's message with the owner's prompt. */
-export async function understandMessage(instructions: string, input: string): Promise<{ raw: Record<string, unknown>; usage: AiUsage }> {
-  const { text, usage } = await ask(instructions, input);
+export async function understandMessage(instructions: string, input: string, signal?: AbortSignal): Promise<{ raw: Record<string, unknown>; usage: AiUsage }> {
+  const { text, usage } = await ask(instructions, input, signal);
   return { raw: parseJson(text), usage };
 }
 
@@ -292,6 +292,6 @@ export async function decideAction(instructions: string, input: string): Promise
 }
 
 /** STAGE 6 (new reply engine) — drafting and reviewing the final customer reply with the owner's prompt. */
-export async function draftFinalReply(instructions: string, input: string): Promise<{ text: string; usage: AiUsage }> {
-  return ask(instructions, input);
+export async function draftFinalReply(instructions: string, input: string, signal?: AbortSignal): Promise<{ text: string; usage: AiUsage }> {
+  return ask(instructions, input, signal);
 }
