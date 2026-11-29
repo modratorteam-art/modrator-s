@@ -144,7 +144,8 @@ export async function executeRecordAction(db: DB, conv: Conv, decision: ActionDe
     let customerId = conv.customer_id;
     const custPatch = { name: recipient_name, phone: phone, address: shipping_address, governorate: governorate };
     if (customerId) {
-      await supabaseAdmin.from("customers").update(custPatch).eq("id", customerId).eq("workspace_id", conv.workspace_id);
+      const cUp = await supabaseAdmin.from("customers").update(custPatch).eq("id", customerId).eq("workspace_id", conv.workspace_id).select("id").maybeSingle();
+      if (cUp.error || !cUp.data) return buildActionResult({ decision, status: "فشل", executedAction: "إنشاء طلب جديد", resultText: "تعذر تحديث بيانات العميل قبل إنشاء الطلب", resultingData: {}, confirmed: false, confirmationNote: "لم يُنشأ الطلب", failureReason: cUp.error?.message ?? "سجل العميل غير موجود", nextStep: "إعادة محاولة", ranAction: false });
     } else {
       const cIns = await supabaseAdmin.from("customers").insert({ ...scope, ...custPatch, is_test: conv.is_test }).select("id").single();
       if (cIns.error || !cIns.data) return buildActionResult({ decision, status: "فشل", executedAction: "إنشاء طلب جديد", resultText: "فشل إنشاء سجل العميل", resultingData: {}, confirmed: false, confirmationNote: "تعذر حفظ العميل", failureReason: cIns.error?.message ?? "خطأ حفظ", nextStep: "إعادة محاولة", ranAction: true });

@@ -77,18 +77,23 @@ export const orderInputs = (facts: OrderFacts) => ({ ...facts.slots, ...(facts.v
  */
 export function enforceOrderDecision(result: DecisionResult, facts: OrderFacts, system: string): DecisionResult {
   if (system !== 'ecommerce') return result;
+  const hasCreate = result.decisions.some(d => d.action === 'create_order');
+  let converted = false;
   const decisions = result.decisions.map(d => {
     if (d.action === 'create_order') {
       return { ...d, inputs: { ...orderInputs(facts), ...Object.fromEntries(Object.entries(d.inputs).filter(([, v]) => text(v) != null)) }, missing_data: realMissing(d.missing_data, facts) };
     }
-    if (d.decision === 'طلب معلومات ناقصة' && !d.action && facts.complete && facts.intent && !facts.openOrder) {
+    const asksOrderData = (d.decision === 'طلب معلومات ناقصة' || d.decision === 'طلب توضيح') && !d.action;
+    if (asksOrderData && !hasCreate && facts.complete && facts.intent && !facts.openOrder && d.missing_data.length > 0 || (d.decision === 'طلب معلومات ناقصة' && !d.action && !hasCreate && facts.complete && facts.intent && !facts.openOrder)) {
       const left = realMissing(d.missing_data, facts);
       if (left.length) return { ...d, missing_data: left };
+      if (converted) return null;
+      converted = true;
       return { decision: 'بدء إجراء' as const, purpose: 'إنشاء الطلب ببيانات العميل المكتملة', action: 'create_order', inputs: orderInputs(facts), conditions: d.conditions, missing_data: [], expected_result: 'تسجيل الطلب وتأكيده للعميل' };
     }
     if (d.decision === 'طلب معلومات ناقصة') return { ...d, missing_data: realMissing(d.missing_data, facts) };
     return d;
-  });
+  }).filter((d): d is NonNullable<typeof d> => d != null);
   return { ...result, decisions };
 }
 export const missingLabels = (facts: OrderFacts) => facts.missing.map(k => SLOT_LABELS[k]);
