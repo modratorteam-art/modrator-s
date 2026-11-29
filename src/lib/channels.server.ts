@@ -9,6 +9,7 @@ import {
 } from "@/core/channels";
 import { inboundMime, mediaText, parseAttachments, type Attachment } from "@/core/media";
 import { isHandoffNotice } from "@/core/response";
+import { protectAcceptedPrefix } from '@/core/channels/partial-delivery';
 
 type DB = SupabaseClient<Database>;
 const GRAPH = "https://graph.facebook.com/v21.0";
@@ -304,12 +305,13 @@ export async function deliverDraft(db: DB, draftId: string, opts: { onlyAuto?: b
   if (d.status !== "approved") return { status: "not_approved" as const };
   // Stale guard: an automatic reply written for an older message is never sent once a newer customer message
   // arrived — that message's own processing answers with the full, current context.
-  if (opts.onlyAuto && d.origin === "engine" && d.message_id) {
+  if (d.origin === "engine" && d.message_id) {
     const { isSuperseded, SUPERSEDED_REASON } = await import("@/core/response/stale");
     const [own, newer] = await Promise.all([
-      db.from("messages").select("created_at").eq("id", d.message_id).maybeSingle(),
-      db.from("messages").select("id, created_at").eq("conversation_id", d.conversation_id).eq("direction", "inbound").order("created_at", { ascending: false }).limit(1),
+      db.from("messages").select("created_at").eq("id", d.message_id).eq("conversation_id", d.conversation_id).eq("workspace_id", d.workspace_id).eq("system", d.system).maybeSingle(),
+      db.from("messages").select("id, created_at").eq("conversation_id", d.conversation_id).eq("workspace_id", d.workspace_id).eq("system", d.system).eq("direction", "inbound").order("created_at", { ascending: false }).limit(1),
     ]);
+    must(own); must(newer);
     if (isSuperseded(own.data?.created_at ?? null, d.message_id, newer.data?.[0] ?? null)) {
       must(await db.from("reply_drafts").update({ status: "cancelled", hold_reason: SUPERSEDED_REASON }).eq("id", d.id).eq("status", "approved").select("id"));
       await audit(db, { workspace_id: d.workspace_id, system: d.system, action: "delivery.superseded", target: d.id, details: { newer_message: newer.data?.[0]?.id ?? null } });
@@ -335,11 +337,22 @@ export async function deliverDraft(db: DB, draftId: string, opts: { onlyAuto?: b
 export async function attemptDelivery(db: DB, deliveryId: string) {
   const now = new Date().toISOString();
   const cur = must(await db.from("outbound_deliveries").select("*").eq("id", deliveryId).single());
-  const gate = must(await db.from("reply_drafts").select("workspace_id,system,origin,node_id,sources,conversations(auto_reply_paused)").eq("id", cur.reply_draft_id).single());
+  const gate = must(await db.from("reply_drafts").select("workspace_id,system,origin,node_id,sources,message_id,conversation_id,conversations(auto_reply_paused)").eq("id", cur.reply_draft_id).single());
   const { draftEngineCurrent } = await import('./reply-engine-selection.server');
   if (!(await draftEngineCurrent(db, gate))) return { status: 'engine_changed' as const };
   const conversation = gate.conversations as { auto_reply_paused: boolean } | null;
   if (gate.origin === "engine" && conversation?.auto_reply_paused && !isHandoffNotice(gate.node_id)) return { status: "held" as const };
+  // Recovery calls attemptDelivery directly, so it must enforce the same stale guard as the first send.
+  if (gate.origin === 'engine' && gate.message_id && ['pending', 'retry'].includes(cur.status)) {
+    const { isSuperseded, SUPERSEDED_REASON } = await import('@/core/response/stale');
+    const own = must(await db.from('messages').select('created_at').eq('id', gate.message_id).eq('conversation_id', gate.conversation_id).eq('workspace_id', gate.workspace_id).eq('system', gate.system).maybeSingle());
+    const newest = must(await db.from('messages').select('id,created_at').eq('conversation_id', gate.conversation_id).eq('workspace_id', gate.workspace_id).eq('system', gate.system).eq('direction', 'inbound').order('created_at', { ascending: false }).limit(1));
+    if (!own || isSuperseded(own.created_at, gate.message_id, newest[0] ?? null)) {
+      must(await db.from('outbound_deliveries').update({ status: 'failed', last_error: SUPERSEDED_REASON }).eq('id', cur.id).in('status', ['pending', 'retry']));
+      must(await db.from('reply_drafts').update({ status: 'cancelled', hold_reason: SUPERSEDED_REASON }).eq('id', cur.reply_draft_id).eq('status', 'approved'));
+      return { status: 'superseded' as const };
+    }
+  }
   // Atomic claim: only pending/retry rows that are due. "unknown" is never auto-resent.
   const claim = must(await db.from("outbound_deliveries").update({ status: "sending", attempts: cur.attempts + 1 })
     .eq("id", deliveryId).in("status", ["pending", "retry"]).lte("next_attempt_at", now).eq("attempts", cur.attempts).select("*"));
@@ -374,14 +387,21 @@ export async function attemptDelivery(db: DB, deliveryId: string) {
   const sendAll = async (to: string): Promise<SendOutcome> => {
     if (!(await draftEngineCurrent(db, gate))) return { kind: 'failed_permanent', error: 'المحرك أغلق أو تغير قبل التسليم', httpStatus: null };
     let last: SendOutcome = { kind: "failed_permanent", error: "الرد فارغ", httpStatus: null };
+    let acceptedParts = 0;
     if (atts.length) {
       const { signedUrl } = await import("./media.server");
       for (const a of atts) {
-        last = await adapter.sendMedia(to, a.kind, await signedUrl(db, a.path, 60 * 60));
-        if (last.kind !== "accepted") return last;
+        try { last = await adapter.sendMedia(to, a.kind, await signedUrl(db, a.path, 60 * 60)); }
+        catch (e) { last = classifyThrown(e); }
+        if (last.kind !== "accepted") return protectAcceptedPrefix(last, acceptedParts);
+        acceptedParts++;
       }
     }
-    if (draft.body.trim()) last = await adapter.send(to, draft.body, del.idempotency_key);
+    if (draft.body.trim()) {
+      try { last = await adapter.send(to, draft.body, del.idempotency_key); }
+      catch (e) { last = classifyThrown(e); }
+      last = protectAcceptedPrefix(last, acceptedParts);
+    }
     // Expired/revoked page authorization → mark the connection so the owner sees "reconnect".
     if (messengerConnId && last.kind !== "accepted") {
       const { isMetaAuthError } = await import("@/core/channels/meta");

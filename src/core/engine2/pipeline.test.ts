@@ -42,8 +42,8 @@ describe('independent eleven-stage architecture', () => {
       code_table: { product_records: {facts:'product_records'}, customer_records: {facts:'customer_records'} },
       source: { message: input.message, context: input.context, attachments: [], context_attachments: [] },
     });
-    for (const key of ['nominate','approve','decide']) expect(f.ai.mock.calls.find(c => c[0] === key)?.[1]).toMatchObject({ finalTable:r.finalTable });
-    expect(f.writer).toHaveBeenCalledWith(expect.objectContaining({finalTable:r.finalTable}));
+    for (const key of ['nominate','approve','decide']) expect(f.ai.mock.calls.find(c => c[0] === key)?.[1]).toMatchObject({ finalTable:expect.objectContaining({ ai_table:r.finalTable.ai_table, code_table:r.finalTable.code_table }) });
+    expect(f.writer).toHaveBeenCalledWith(expect.objectContaining({finalTable:expect.objectContaining({ ai_table:r.finalTable.ai_table, code_table:r.finalTable.code_table })}));
     expect(f.starts.some(s => s.component === 'related_index')).toBe(false);
   });
   it('strips every index field except name and id before nomination', async () => {
@@ -220,7 +220,7 @@ describe('independent eleven-stage architecture', () => {
       if (stage === 9 && component === 'stage') throw new Error('engine revision changed');
       return trace(stage, component, value, work);
     };
-    f.deps.retryable = () => false;
+    f.deps.retryable = e => !(e instanceof Error && e.message === 'engine revision changed');
     await expect(runPipeline(f.deps, input)).rejects.toThrow('engine revision changed');
     expect(f.execute).not.toHaveBeenCalled();
     expect(f.writer).not.toHaveBeenCalled();
@@ -240,17 +240,17 @@ describe('information nomination and approval', () => {
   });
   const evaluation = (id: string, ids = ['condition']) => ({ id, reason: 'دليل', conditions: ids.map(id => ({ id, status: 'matched', reason: 'من السجلات' })) });
   const other: Information = { ...info, id: 'other-card', conditions: [{ id: 'other-condition', category: 'order', label: 'شرط آخر' }] };
-  it('repairs an external evaluation id using the exact condition ids among multiple cards', () => {
+  it('rejects an external card id even if the condition ids match exactly', () => {
     const result = validateApproval({ evaluations: [evaluation('product-id')] }, [other, info]);
-    expect(result.evaluations).toEqual([evaluation('card')]);
-    expect(result.approved).toEqual([info]);
+    expect(result.evaluations).toEqual([]);
+    expect(result.approved).toEqual([]);
   });
   it('auto-approves a nominated card that has no conditions, even without an AI answer', () => {
     const free: Information = { ...info, id: 'free', conditions: [] };
     expect(validateApproval(null, [free, info]).approved).toEqual([free]);
   });
-  it('repairs the only card id but still rejects a mismatched condition', () => {
-    expect(validateApproval({ evaluations: [evaluation('customer-id')] }, [info]).evaluations).toEqual([evaluation('card')]);
+  it('never repairs the only card id from an external customer id', () => {
+    expect(validateApproval({ evaluations: [evaluation('customer-id')] }, [info]).evaluations).toEqual([]);
     expect(validateApproval({ evaluations: [evaluation('customer-id', ['fake'])] }, [info]).approved).toEqual([]);
   });
   it('preserves direct matches before considering recoverable ids', () => {
@@ -316,4 +316,44 @@ it('stage 8 sends only cards that have their own conditions to AI and auto-appro
   const free: Information = { id: 'free', customer_trigger: 'س', reply_text: 'ر', conditions: [] };
   const r = validateApproval({ evaluations: [{ id: 'card', reason: '', conditions: [{ id: 'condition', status: 'not_matched', reason: '' }] }] }, [free, info]);
   expect(r.approved).toEqual([free]);
+});
+
+
+describe('governed decision and execution boundaries', () => {
+  it('normalizes بدأ إجراء without any decision retry or invented inputs', async () => {
+    const f = fixture([{ ...decision, decision: 'بدأ إجراء' as ActionDecision['decision'], action: 'create_order', inputs: { quantity: 2 } }]);
+    f.execute.mockResolvedValue({ ...succeeded, executed_action: 'create_order', resulting_data: { order: { id: 'saved', reference: 'REF', subtotal: 600, shipping_amount: 50, total: 650 } } });
+    const r = await runPipeline(f.deps, input);
+    expect(r.decision.decisions[0]).toMatchObject({ decision: 'بدء إجراء', action: 'create_order', inputs: { quantity: 2 } });
+    expect(f.ai.mock.calls.filter(c => c[0] === 'decide')).toHaveLength(1);
+    expect(f.execute).toHaveBeenCalledTimes(1);
+  });
+  it('does not discard an unknown dependent decision and execute the valid one', async () => {
+    const f = fixture([decision, { ...decision, decision: 'قرار مجهول' as ActionDecision['decision'] }]);
+    await expect(runPipeline(f.deps, input)).rejects.toThrow();
+    expect(f.execute).not.toHaveBeenCalled();
+  });
+  it('a claimed success without a persisted order is a failed execution receipt', async () => {
+    const f = fixture([{ ...decision, action: 'create_order' }]);
+    f.execute.mockResolvedValue({ ...succeeded, executed_action: 'create_order', resulting_data: {} });
+    const r = await runPipeline(f.deps, input);
+    expect(r.execution.results[0]).toMatchObject({ execution_status: 'فشل', confirmed: false, resulting_data: {} });
+    expect(f.writer).toHaveBeenCalledWith(expect.objectContaining({ execution: expect.objectContaining({ status: 'فشل' }) }));
+  });
+  it('does not replay an action after an exception followed by a writer retry', async () => {
+    const f = fixture([{ ...decision, action: 'create_order' }]);
+    f.execute.mockRejectedValue(new Error('connection lost after write'));
+    f.writer.mockRejectedValueOnce(new Error('writer unavailable'));
+    const r = await runPipeline(f.deps, input);
+    expect(f.execute).toHaveBeenCalledTimes(1);
+    expect(f.writer).toHaveBeenCalledTimes(2);
+    expect(r.execution.status).toBe('فشل');
+  });
+  it('a cancellation inside optional approval still stops the pipeline', async () => {
+    const f = fixture(); const ai = f.deps.ai;
+    f.deps.ai = async (c, v, fmt, a) => { if (c === 'approve') throw new Error('cancelled'); return ai(c, v, fmt, a); };
+    f.deps.retryable = e => !(e instanceof Error && e.message === 'cancelled');
+    await expect(runPipeline(f.deps, input)).rejects.toThrow('cancelled');
+    expect(f.execute).not.toHaveBeenCalled();
+  });
 });

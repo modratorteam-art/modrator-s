@@ -1,4 +1,11 @@
 # Roadmap
+## Current request: approved end-to-end governance and latency repair
+- [ ] Normalize only meaning-preserving decision variants before validation; block influential malformed outputs and record issues
+- [ ] Reduce duplicated context without losing customer texts, audio transcripts or necessary image meanings
+- [ ] Audit all eleven stages, scoped record writes, retry safety and Meta delivery/consecutive-message boundaries; repair related gaps
+- [ ] Run regression and comparable local measurements; report actual results separately from live-provider targets
+- [ ] Live authenticated AI/customer-delivery verification — requires an available authorized session; never send unsolicited customer messages
+
 ## Current request: current-question nomination and rejected-card clarification
 - [x] Separate product scope from trigger names and prioritize the current message plus Stage 1 request fields in default/saved nomination instructions
 - [x] Keep Stage 8 per-card conditions and conditionless approval unchanged; force a no-action clarification if every nomination is rejected

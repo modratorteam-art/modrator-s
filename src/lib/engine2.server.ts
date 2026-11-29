@@ -13,7 +13,7 @@ import type { ConversationLease } from './lease.server';
 import { assertEngineCurrent } from './reply-engine-selection.server';
 import { EngineChangedError } from '@/core/engine2/selection';
 import { attemptKey, ReplyAttemptsExhausted } from '@/core/engine2/recovery';
-import { parseAttachments, mediaText } from '@/core/media';
+import { parseAttachments } from '@/core/media';
 import { ownerMediaText, verifyEngine2Media, parseEngine2Reply, keepSendable, productImages, type ProductImage } from '@/core/engine2/media';
 import { prepareEngine2Media } from './engine2-media.server';
 import { EXTRACTION_RULES } from '@/core/engine2/classification';
@@ -60,9 +60,10 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
     if (options.signal?.aborted) throw new SupersededRunError();
     if (!run.message_id || !run.conversation_id) return;
     const [own, latest] = await Promise.all([
-      admin.from('messages').select('created_at').eq('id', run.message_id).maybeSingle(),
-      admin.from('messages').select('id,created_at').eq('conversation_id', run.conversation_id).eq('direction', 'inbound').order('created_at', { ascending: false }).limit(1),
+      admin.from('messages').select('created_at').eq('id', run.message_id).eq('conversation_id', run.conversation_id).eq('workspace_id', run.workspace_id).eq('system', run.system).maybeSingle(),
+      admin.from('messages').select('id,created_at').eq('conversation_id', run.conversation_id).eq('workspace_id', run.workspace_id).eq('system', run.system).eq('direction', 'inbound').order('created_at', { ascending: false }).limit(1),
     ]);
+    must(own); must(latest);
     if (isSuperseded(own.data?.created_at ?? null, run.message_id, latest.data?.[0] ?? null)) throw new SupersededRunError();
   };
   try {
@@ -71,7 +72,10 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
     verifyEngine2Media([...inputMedia, ...contextMedia], run.workspace_id, run.system, false);
     const understandInput = async (atts: typeof inputMedia) => {
       if (!atts.length) return [];
-      return prepareEngine2Media(db, admin, scope, atts, false);
+      // Inbound understanding is already persisted by ingestion; don't pay to describe it again.
+      const unresolved = atts.filter(a => !a.understood?.trim());
+      const resolved = unresolved.length ? await prepareEngine2Media(db, admin, scope, unresolved, false) : [];
+      return atts.map(a => resolved.find(r => r.path === a.path) ?? a);
     };
     const [attachments, contextAttachments] = inputMedia.length || contextMedia.length
       ? await trace(1, 'understand_media', { attachments: inputMedia, context_attachments: contextMedia }, () => Promise.all([understandInput(inputMedia), understandInput(contextMedia)]))
@@ -140,7 +144,10 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
       if (validation || !conv) return { ...base, execution_status: 'متوقف', execution_result: 'لم يتم تنفيذ الإجراء', failure_reason: validation, next_step: 'استكمال' };
       const perform = async (lease: ConversationLease) => {
         if (!(await lease.confirm())) throw new Error('تعذر تأكيد حجز المحادثة قبل الإجراء');
+        await checkpoint();
         await assertEngineCurrent(db, scope, 'engine2', run.engine_revision);
+        const currentConv = must(await db.from('conversations').select('*').eq('id', conv.id).eq('workspace_id', scope.workspace_id).eq('system', scope.system).single());
+        if (!currentConv || currentConv.customer_id !== conv.customer_id || currentConv.is_test !== conv.is_test) throw new Error('تغير ارتباط المحادثة قبل التنفيذ');
         if (conv.order_id && conv.customer_id) {
           const order = must(await db.from('orders').select('id').eq('id', conv.order_id).eq('customer_id', conv.customer_id).eq('workspace_id', run.workspace_id).eq('system', run.system).maybeSingle());
           if (!order) return { ...base, execution_status: 'متوقف', execution_result: 'الطلب المرتبط لا يخص العميل الحالي', failure_reason: 'مرجع الطلب غير صالح', next_step: 'تصعيد' };
@@ -159,7 +166,8 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
           const savedBooking = must(await admin.from('bookings').update(patch).eq('id', current.id).eq('workspace_id', run.workspace_id).eq('system', run.system).in('status',['pending','confirmed']).select('id,status,scheduled_at').maybeSingle());
           return { ...base, executed_action: action, execution_status: savedBooking ? 'نجح' : 'متوقف', execution_result: savedBooking ? 'تم حفظ الحجز والتحقق من القيم المحفوظة' : 'تغير الحجز قبل الحفظ', resulting_data: savedBooking, confirmed: !!savedBooking, next_step: savedBooking ? 'تسليم' : 'تصعيد' };
         }
-        return executeRecordAction(db, conv, d, selectedItems.length === 1 ? selectedItems[0]?.id ?? null : conv.item_id);
+        const result = await executeRecordAction(db, currentConv, d, selectedItems.length === 1 ? selectedItems[0]?.id ?? null : currentConv.item_id);
+        return { ...result, executed_action: result.executed_action === 'لا يوجد' ? 'لا يوجد' : action };
       };
       const result = await trace(10, `perform_action_${suffix}`, { action, inputs: d.inputs }, () => options.lease ? perform(options.lease) : withConversationLease(conv.id, perform));
       return trace(10, `verify_result_${suffix}`, result, async () => result);
@@ -196,7 +204,7 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
         input = { ...(input as object), product_reply_attachments: eligibleImages };
         return (await trace(11, attemptKey('ai_write', attempt), { prompt, input, prompt_source: saved.some(x => x.component === 'write') ? 'saved' : 'default' }, async () => { await checkpoint(); return billedAiCall(scope, { operation: 'engine2_write', key: `engine2:${run.id}:${attemptKey('write', attempt)}`, reference: run.id }, () => abortable(options.signal, () => draftFinalReply(prompt, JSON.stringify(input), options.signal)), r => r.usage); })).text;
       },
-    }, { system: run.system, message: attachments.length ? mediaText(run.message, attachments) : run.message, context: ownerMediaText(run.context, contextAttachments), attachments, context_attachments: contextAttachments, style, classification_conditions: classificationConditions.map(c => ({ ...c, attachments: parseAttachments(c.attachments) })) });
+    }, { system: run.system, message: run.message, context: run.context, attachments, context_attachments: contextAttachments, style, classification_conditions: classificationConditions.map(c => ({ ...c, attachments: parseAttachments(c.attachments) })) });
     const reply = result.reply;
     if (!reply) throw new Error('الرد النهائي فارغ');
     await trace(11, 'persist_reply', { text: reply.text, attachments: reply.attachments }, async () => {

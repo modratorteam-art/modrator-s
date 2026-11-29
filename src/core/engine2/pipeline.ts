@@ -7,6 +7,9 @@ import { normalizeClassification, type ClassificationCondition } from './classif
 import { UNKNOWN, UnreadableOutput, normalizeFields, statusOf, type ExtractionStatus, type NormalizationReport } from './normalization';
 import { customerRequest, informationIndexSchema, type InformationIndex } from './nomination';
 import { enforceOrderDecision, orderFacts } from './order-readiness';
+import { normalizeDecisionOutput } from './decision-normalization';
+import { compactSource } from './context';
+import { verifyExecution } from './execution';
 export type ObjectData = Record<string, unknown>;
 export interface Candidate { id: string; reason: string }
 export interface Information { id: string; customer_trigger: string; reply_text: string; action_text?: string; trigger_attachments?: Attachment[]; reply_attachments?: Attachment[]; action_attachments?: Attachment[]; product?: { id: string; name: string } | null; conditions: { id: string; category: string; label: string; criterion?: string; attachments?: Attachment[] }[] }
@@ -87,17 +90,10 @@ export function validateApproval(raw: unknown, infos: Information[]) {
   };
   const linked = new Map<string, Evaluation[]>();
   const link = (ev: Evaluation, info: Information) => linked.set(info.id, [...(linked.get(info.id) ?? []), { ...ev, id: info.id }]);
-  // Reserve direct matches first so a repaired id cannot steal another card's evaluation.
+  // Identifiers are exact: condition matches never authorize repairing a foreign card id.
   for (const ev of parsed) {
     const direct = infos.find(info => ev.id === info.id);
     if (direct) link(ev, direct);
-  }
-  for (const ev of parsed) {
-    if (infos.some(info => ev.id === info.id)) continue;
-    const single = infos.length === 1 && envelope.data.evaluations.length === 1 ? infos[0] : undefined;
-    const candidates = single ? [single] : infos.filter(info => !linked.has(info.id) && matchesConditions(ev, info));
-    const match = candidates.length === 1 ? candidates[0] : undefined;
-    if (match) link(ev, match);
   }
   const evaluations = infos.flatMap(info => {
     const matches = linked.get(info.id) ?? [];
@@ -126,9 +122,11 @@ export async function runPipeline(deps: PipelineDeps, input: { system?: string; 
   const codeTable = await deps.trace(4, 'stage', reads, () => deps.trace(4, 'merge_code', reads, async () => Object.fromEntries(reads.map(x => [x.key, x.values]))));
   const merged = { ai_table: aiTable, code_table: codeTable, source, ...(issues.some(x => x.status === 'failed' || x.status === 'partial') ? { extraction_issues: issues.filter(x => x.status === 'failed' || x.status === 'partial') } : {}) };
   const finalTable = await deps.trace(5, 'stage', merged, () => deps.trace(5, 'merge_final', merged, async () => merged));
+  // Preserve the authoritative table; only AI transport removes duplicated envelopes and file paths.
+  const aiFinalTable = { ...finalTable, source: compactSource(source) };
   const candidates = await deps.trace(6, 'stage', { finalTable }, async () => {
     const index = await deps.trace(6, 'information_index', {}, async () => informationIndexSchema.parse(await deps.index()));
-    const nominationInput = { finalTable, customer_request: customerRequest(finalTable), index };
+    const nominationInput = { finalTable: aiFinalTable, customer_request: customerRequest(aiFinalTable), index };
     return deps.trace(6, 'nominate', nominationInput, async () => validateCandidates(await deps.ai('nominate', nominationInput, { candidates: [{ id: '', reason: '' }] }), index));
   });
   const information = await deps.trace(7, 'stage', { candidates }, async () => {
@@ -141,8 +139,9 @@ export async function runPipeline(deps: PipelineDeps, input: { system?: string; 
     const conditioned = information.filter(info => info.conditions.length > 0);
     if (!conditioned.length) return validateApproval(null, information);
     try {
-      return await deps.trace(8, 'approve', { finalTable, information: conditioned }, async () => validateApproval(await deps.ai('approve', { finalTable, information: conditioned }, { evaluations: [{ id: '', reason: '', conditions: [{ id: '', status: 'matched | not_matched | unknown', reason: '' }] }] }), information));
-    } catch {
+      return await deps.trace(8, 'approve', { finalTable: aiFinalTable, information: conditioned }, async () => validateApproval(await deps.ai('approve', { finalTable: aiFinalTable, information: conditioned }, { evaluations: [{ id: '', reason: '', conditions: [{ id: '', status: 'matched | not_matched | unknown', reason: '' }] }] }), information));
+    } catch (e) {
+      if (deps.retryable && !deps.retryable(e)) throw e;
       // Only approval is optional; later stage guards still enforce engine revision and permissions.
       return validateApproval(null, information);
     }
@@ -158,10 +157,12 @@ export async function runPipeline(deps: PipelineDeps, input: { system?: string; 
       // An action that already ran is never repeated; a retry then only rewrites the reply.
       const { decision, execution } = priorExecution ?? await (async () => {
         const needsClarification = candidates.length > 0 && approval.approved.length === 0;
-        const selection = { candidates, evaluations: approval.evaluations, needs_clarification: needsClarification };
-        const decisionInput = { finalTable, approved: approval.approved, selection, ...extra };
+        const selection = { candidates, evaluations: approval.evaluations, needs_clarification: needsClarification, unevaluated_card_ids: information.filter(c => c.conditions.length && !approval.evaluations.some(e => e.id === c.id)).map(c => c.id) };
+        const decisionInput = { finalTable: aiFinalTable, approved: approval.approved, selection, ...extra };
         const decision = await deps.trace(9, k('stage'), decisionInput, () => deps.trace(9, k('decide'), decisionInput, async () => {
-          const parsed = enforceOrderDecision(decisionSchema.parse(await deps.ai('decide', decisionInput, { summary: '', decisions: [{ decision: DECISIONS[0], purpose: '', action: '', inputs: {}, conditions: [], missing_data: [], expected_result: '' }] }, ...(attempt > 1 ? [attempt] : []))), orderFacts(finalTable), input.system ?? '');
+          const raw = await deps.ai('decide', decisionInput, { summary: '', decisions: [{ decision: DECISIONS[0], purpose: '', action: '', inputs: {}, conditions: [], missing_data: [], expected_result: '' }] }, ...(attempt > 1 ? [attempt] : []));
+          const normalized = await deps.trace(9, k('normalize_decision'), raw, async () => normalizeDecisionOutput(raw));
+          const parsed = enforceOrderDecision(decisionSchema.parse(normalized.value), orderFacts(finalTable), input.system ?? '');
           // All nominations rejected: no answer/action may be inferred from a rejected card.
           if (!needsClarification) return parsed;
           return { summary: 'لم تنطبق ضوابط المعلومات المرشحة؛ يلزم توضيح طلب العميل', decisions: [{ decision: 'طلب توضيح' as const, purpose: 'تحديد المطلوب أو بيانات انطباق الضوابط قبل الإجابة', action: '', inputs: {}, conditions: [], missing_data: ['توضيح طلب العميل أو البيانات اللازمة لانطباق ضوابط المعلومة'], expected_result: 'سؤال توضيحي للعميل دون استخدام المعلومات المرفوضة أو تنفيذ إجراء' }] };
@@ -170,7 +171,14 @@ export async function runPipeline(deps: PipelineDeps, input: { system?: string; 
         const execution = await deps.trace(10, k('stage'), { decision, finalTable }, async () => {
           const results: Execution[] = [];
           for (const [i, d] of decision.decisions.entries()) {
-            const result = await deps.trace(10, k(`decision_${i + 1}`), { decision: d, finalTable }, () => deps.execute(d, finalTable));
+            const result = await deps.trace(10, k(`decision_${i + 1}`), { decision: d, finalTable }, async () => {
+              try { return verifyExecution(await deps.execute(d, finalTable)); }
+              catch (e) {
+                if (deps.retryable && !deps.retryable(e)) throw e;
+                // An exception may follow a committed write. Never automatically replay that action.
+                return { executed_decision: d.decision, executed_action: d.action || 'لا يوجد', execution_status: 'فشل', execution_result: 'لم يتأكد اكتمال التنفيذ؛ لا إعادة تلقائية للإجراء', resulting_data: {}, confirmed: false, failure_reason: e instanceof Error ? e.message : String(e), next_step: 'تصعيد' };
+              }
+            });
             results.push(result);
             if (result.execution_status !== 'نجح') break;
           }
@@ -181,7 +189,7 @@ export async function runPipeline(deps: PipelineDeps, input: { system?: string; 
       })();
       stage = 11;
       // Stage 11 gets attachment meanings only; sendable paths are limited to approved reply_attachments and catalog pictures.
-      const safeSource = { ...source, attachments: describeAttachments(source.attachments), context_attachments: describeAttachments(source.context_attachments) };
+      const safeSource = compactSource(source);
       const safeApproved = approval.approved.map(({ trigger_attachments, action_attachments, conditions, ...info }) => ({ ...info, trigger_attachments: describeAttachments(trigger_attachments), action_attachments: describeAttachments(action_attachments), conditions: conditions.map(c => ({ ...c, attachments: describeAttachments(c.attachments) })) }));
       const writeInput = { ...safeSource, finalTable: { ...finalTable, source: safeSource }, approved: safeApproved, decision, execution, style: input.style, ...extra };
       const finalReply = await deps.trace(11, k('stage'), writeInput, async () => {

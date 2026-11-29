@@ -61,7 +61,13 @@ export async function processEvent(db: DB, userId: string | null, a: ProcessArgs
       const { ENGINE2_VERSION } = await import('@/core/engine2/architecture');
       const owner = userId ? userId : (await db.from('workspace_members').select('user_id').eq('workspace_id', scope.workspace_id).eq('role', 'owner').eq('status', 'active').limit(1).single()).data?.user_id;
       if (!owner) throw new Error('مالك مساحة العمل غير متاح');
-      const history = must(await db.from('messages').select('id,direction,body,attachments,created_at').eq('conversation_id',conv.id).eq('workspace_id',scope.workspace_id).eq('system',scope.system).order('created_at',{ascending:false}).limit(20));
+      // Page back to the last actual reply: a burst longer than 20 messages must not lose its first details.
+      const history: { id: string; direction: string; body: string; attachments: Json; created_at: string }[] = [];
+      for (let from = 0; ; from += 100) {
+        const batch = must(await db.from('messages').select('id,direction,body,attachments,created_at').eq('conversation_id',conv.id).eq('workspace_id',scope.workspace_id).eq('system',scope.system).order('created_at',{ascending:false}).order('id',{ascending:false}).range(from, from + 99));
+        history.push(...batch);
+        if (batch.length < 100 || batch.some(m => m.direction === 'outbound')) break;
+      }
       const current = a.messageId ? history.find(m => m.id === a.messageId) ?? must(await db.from('messages').select('id,body,attachments').eq('id',a.messageId).eq('conversation_id',conv.id).eq('workspace_id',scope.workspace_id).eq('system',scope.system).maybeSingle()) : null;
       // Consecutive messages: every customer message since the last sent reply is answered together, in order.
       const chronological = [...history].reverse();
@@ -69,7 +75,8 @@ export async function processEvent(db: DB, userId: string | null, a: ProcessArgs
       const pendingIds = new Set(pending.map(m => m.id));
       const recent = chronological.filter(m => m.id !== a.messageId && !pendingIds.has(m.id));
       const message = pending.length > 1 ? combinedText(pending) : (current?.body ?? a.text);
-      const run = must(await supabaseAdmin.from('engine2_runs').insert({ ...scope, conversation_id: conv.id, created_by: owner, event_id: ins.data.id, message_id: a.messageId ?? null, engine_revision: revision, version: ENGINE2_VERSION, message, attachments: current?.attachments ?? [], context_attachments: j(recent.flatMap(m => parseAttachments(m.attachments))), context: JSON.stringify(recent) }).select('*').single());
+      const pendingAttachments = chronological.filter(m => pendingIds.has(m.id)).flatMap(m => parseAttachments(m.attachments));
+      const run = must(await supabaseAdmin.from('engine2_runs').insert({ ...scope, conversation_id: conv.id, created_by: owner, event_id: ins.data.id, message_id: a.messageId ?? null, engine_revision: revision, version: ENGINE2_VERSION, message, attachments: j(pendingAttachments.length ? pendingAttachments : parseAttachments(current?.attachments)), context_attachments: j(recent.flatMap(m => parseAttachments(m.attachments))), context: JSON.stringify(recent) }).select('*').single());
       const result = await executeEngine2(db, supabaseAdmin, run, true, { ...(_opts.lease ? { lease: _opts.lease } : {}), ...(_opts.signal ? { signal: _opts.signal } : {}) });
       await assertEngineCurrent(db, scope, 'engine2', revision);
       if (result.status !== 'done') {
