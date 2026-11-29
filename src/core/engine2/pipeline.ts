@@ -43,7 +43,10 @@ export function validateApproval(raw: unknown, infos: Information[]) {
   const schema = z.object({ id: z.string(), reason: z.string(), conditions: z.array(z.object({ id: z.string(), status: z.enum(['matched', 'not_matched', 'unknown']), reason: z.string() })) });
   type Evaluation = z.infer<typeof schema>;
   const envelope = z.object({ evaluations: z.array(z.unknown()) }).safeParse(raw);
-  if (!envelope.success) return { evaluations: [] as Evaluation[], approved: [] as Information[] };
+  // A card without conditions has nothing to check: nomination alone approves it.
+  const free = infos.filter(info => info.conditions.length === 0);
+  const freeEvaluations: Evaluation[] = free.map(info => ({ id: info.id, reason: 'بطاقة بدون ضوابط؛ معتمدة تلقائيًا', conditions: [] }));
+  if (!envelope.success) return { evaluations: freeEvaluations, approved: free };
   const parsed = envelope.data.evaluations.flatMap(value => {
     const result = schema.safeParse(value);
     return result.success ? [result.data] : [];
@@ -73,8 +76,8 @@ export function validateApproval(raw: unknown, infos: Information[]) {
     const ev = matches.length === 1 ? matches[0] : undefined;
     return ev && matchesConditions(ev, info) ? [ev] : [];
   });
-  const approved = infos.filter(info => evaluations.some(ev => ev.id === info.id && ev.conditions.every(c => c.status === 'matched')));
-  return { evaluations, approved };
+  const approved = infos.filter(info => free.includes(info) || evaluations.some(ev => ev.id === info.id && ev.conditions.every(c => c.status === 'matched')));
+  return { evaluations: [...evaluations, ...freeEvaluations], approved };
 }
 export async function runPipeline(deps: PipelineDeps, input: { message: string; context: string; style: unknown; attachments?: Attachment[]; context_attachments?: Attachment[]; classification_conditions?: ClassificationCondition[] }) {
   const source = { message: input.message, context: input.context, attachments: input.attachments ?? [], context_attachments: input.context_attachments ?? [] };
@@ -101,6 +104,8 @@ export async function runPipeline(deps: PipelineDeps, input: { message: string; 
     return rows;
   });
   const approval = await deps.trace(8, 'stage', { finalTable, information }, async () => {
+    // Skip the AI entirely when no candidate carries conditions.
+    if (information.every(info => info.conditions.length === 0)) return validateApproval(null, information);
     try {
       return await deps.trace(8, 'approve', { finalTable, information }, async () => validateApproval(await deps.ai('approve', { finalTable, information }, { evaluations: [{ id: '', reason: '', conditions: [{ id: '', status: 'matched | not_matched | unknown', reason: '' }] }] }), information));
     } catch {

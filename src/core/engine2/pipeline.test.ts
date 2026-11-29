@@ -160,6 +160,10 @@ describe('information nomination and approval', () => {
     expect(result.evaluations).toEqual([evaluation('card')]);
     expect(result.approved).toEqual([info]);
   });
+  it('auto-approves a nominated card that has no conditions, even without an AI answer', () => {
+    const free: Information = { ...info, id: 'free', conditions: [] };
+    expect(validateApproval(null, [free, info]).approved).toEqual([free]);
+  });
   it('repairs the only card id but still rejects a mismatched condition', () => {
     expect(validateApproval({ evaluations: [evaluation('customer-id')] }, [info]).evaluations).toEqual([evaluation('card')]);
     expect(validateApproval({ evaluations: [evaluation('customer-id', ['fake'])] }, [info]).approved).toEqual([]);
@@ -193,8 +197,8 @@ describe('information nomination and approval', () => {
     }
     expect(validateApproval({ evaluations: [evaluation('card', ['other-condition', 'condition'])] }, [multi]).approved).toEqual([multi]);
   });
-  it('does not approve a card without conditions', () => {
-    expect(validateApproval({ evaluations: [evaluation('card', [])] }, [{ ...info, conditions: [] }]).approved).toEqual([]);
+  it('approves a card without conditions regardless of the AI evaluation', () => {
+    expect(validateApproval({ evaluations: [evaluation('card', [])] }, [{ ...info, conditions: [] }]).approved).toEqual([{ ...info, conditions: [] }]);
   });
   it('retries from the decision stage with an error notice, then succeeds', async () => {
     const f = fixture();

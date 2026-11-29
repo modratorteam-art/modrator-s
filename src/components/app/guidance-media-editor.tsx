@@ -1,3 +1,4 @@
+import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ImagePlus, FileAudio, Mic, Square, X, Loader2 } from "lucide-react";
@@ -11,12 +12,22 @@ import { kindOf, MAX_MEDIA_BYTES, type Attachment } from "@/core/media";
 
 function Preview({ a }: { a: Attachment }) {
   const q = useQuery(mediaUrlQuery(a.path));
-  if (!q.data) return <p className="text-xs text-muted-foreground">{q.error ? "تعذر فتح المرفق" : "جارٍ التحميل…"}</p>;
-  return a.kind === "image" ? <a href={q.data} target="_blank" rel="noreferrer"><img src={q.data} alt="صورة البطاقة" className="h-28 w-full object-contain" /></a> : <audio controls src={q.data} className="h-10 w-full min-w-0" />;
+  if (!q.data) return <div className={a.kind === "image" ? "flex aspect-square w-full items-center justify-center rounded-md border bg-muted/30 p-1 text-center text-[10px] text-muted-foreground" : "text-xs text-muted-foreground"}>{q.error ? "تعذر الفتح" : "جارٍ التحميل…"}</div>;
+  return a.kind === "image" ? <a href={q.data} target="_blank" rel="noreferrer" title="عرض بالحجم الكامل"><img src={q.data} alt="صورة البطاقة" className="aspect-square w-full rounded-md border object-cover" /></a> : <audio controls src={q.data} className="h-10 w-full min-w-0" />;
+}
+
+/** Images as a compact thumbnail grid; voice notes below at a readable width. */
+function MediaGrid({ value, tile }: { value: Attachment[]; tile: (a: Attachment) => React.ReactNode }) {
+  const images = value.filter((a) => a.kind === "image"), others = value.filter((a) => a.kind !== "image");
+  if (!value.length) return null;
+  return <div className="mt-2 min-w-0 space-y-2">
+    {images.length > 0 && <div className="grid grid-cols-4 gap-2 sm:grid-cols-5 md:grid-cols-6">{images.map((a) => <div className="relative min-w-0" key={a.path}>{tile(a)}</div>)}</div>}
+    {others.length > 0 && <div className="grid min-w-0 gap-2 sm:grid-cols-2">{others.map((a) => <div className="relative min-w-0 rounded-md border bg-muted/30 p-2 pt-7" key={a.path}>{tile(a)}</div>)}</div>}
+  </div>;
 }
 
 export function GuidanceMediaList({ value }: { value: Attachment[] }) {
-  return <div className="grid min-w-0 gap-2 sm:grid-cols-2">{value.map((a) => <div className="min-w-0 rounded-md border bg-muted/30 p-2" key={a.path}><Preview a={a} /></div>)}</div>;
+  return <MediaGrid value={value} tile={(a) => <Preview a={a} />} />;
 }
 
 export function GuidanceMediaEditor({ scope, label, value, onChange, onBusy }: { scope: Scope; label: string; value: Attachment[]; onChange: (a: Attachment[]) => void; onBusy: (busy: boolean) => void }) {
@@ -76,8 +87,9 @@ export function GuidanceMediaEditor({ scope, label, value, onChange, onBusy }: {
       {uploading && <Loader2 className="size-4 animate-spin" aria-label="جارٍ الرفع" />}
       {recording && <span className="text-xs text-destructive" role="status">جارٍ التسجيل…</span>}
     </div>
-    <div className="grid min-w-0 gap-2 sm:grid-cols-2">{value.map((a) => <div className="relative min-w-0 rounded-md border bg-muted/30 p-2 pt-9" key={a.path}>
-      <Button type="button" size="icon" variant="ghost" className="absolute left-1 top-1 size-7" title="حذف المرفق" aria-label={`حذف مرفق من ${label}`} disabled={uploading || recording} onClick={() => onChange(value.filter((x) => x.path !== a.path))}><X className="size-4" /></Button><Preview a={a} />
-    </div>)}</div>
+    <MediaGrid value={value} tile={(a) => <>
+      <Preview a={a} />
+      <button type="button" className={a.kind === "image" ? "absolute left-1 top-1 flex size-5 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 disabled:opacity-50" : "absolute left-1 top-1 flex size-5 items-center justify-center rounded-full bg-black/60 text-white"} title="حذف المرفق" aria-label={`حذف مرفق من ${label}`} disabled={uploading || recording} onClick={() => onChange(value.filter((x) => x.path !== a.path))}><X className="size-3" /></button>
+    </>} />
   </div>;
 }
