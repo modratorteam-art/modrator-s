@@ -86,6 +86,20 @@ function ConversationPage() {
           }} />
       }
     >
+      {c.auto_reply_paused && c.pause_reason && (
+        <div role="alert" className="space-y-2 rounded-md border border-destructive/40 bg-destructive/10 p-3">
+          <p className="font-semibold text-destructive">توقف الرد الآلي · {c.customers?.name ?? 'العميل'}</p>
+          <p className="break-words text-sm">{c.pause_reason}</p>
+          <Button size="sm" variant="outline" onClick={() => setDetails(true)}>مراجعة السبب والإجراء</Button>
+        </div>
+      )}
+      {data.heldDrafts.map(draft => (
+        <div key={draft.id} role="alert" className="space-y-2 rounded-md border border-brand/40 bg-brand/10 p-3">
+          <p className="font-semibold">معلومات ناقصة · {c.customers?.name ?? 'العميل'}</p>
+          <p className="break-words text-sm">{draft.hold_reason ?? draft.body}</p>
+          <Button size="sm" variant="outline" asChild><Link to="/app/guidance2">استكمال بطاقات الرد ومرفقاتها</Link></Button>
+        </div>
+      ))}
       {messages.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">لا توجد رسائل.</p> : messages.map((m) => (
         <div key={m.id} className={`max-w-[85%] rounded-xl p-3 text-sm ${
           m.direction === "inbound" ? "self-start bg-muted" : m.direction === "note" ? "self-center border border-dashed bg-accent/40" : "self-end bg-brand/10"

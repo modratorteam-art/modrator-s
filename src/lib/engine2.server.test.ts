@@ -28,7 +28,9 @@ function fixture() {
     guidance_cards_v2: [{id:'card',...scope,customer_trigger:'سؤال السعر',reply_text:'الرد المعتمد',condition_ids:['condition']}, {id:'foreign-card',workspace_id:'other',system:'ecommerce',customer_trigger:'خارج المساحة',reply_text:'FOREIGN-REPLY',condition_ids:['foreign-condition']}],
     reply_conditions: [{id:'condition',...scope,category:'product',label:'العميل يسأل عن الحقيبة'}, {id:'foreign-condition',workspace_id:'other',system:'ecommerce',category:'product',label:'خارج المساحة'}],
   };
-  const db = { from(table: string) {
+  const errors = { conversationUpdate: false };
+  const signed = vi.fn().mockResolvedValue({ data: { signedUrl: 'https://example.test/file' }, error: null });
+  const db = { storage: { from: () => ({ createSignedUrl: signed }) }, from(table: string) {
     const source = tables[table] ??= [];
     const filters: ((row: Row) => boolean)[] = [];
     const sorts: {key: string; ascending: boolean}[] = [];
@@ -36,6 +38,7 @@ function fixture() {
     let patch: Row | null = null;
     let start = 0, limit = Infinity;
     const result = (single = false) => {
+      if (patch && table === 'conversations' && errors.conversationUpdate) return { data: null, error: { message: 'transfer failed' } };
       const rows = (inserted ? [inserted] : source.filter(row => filters.every(f => f(row))).sort((a,b) => {
         for (const s of sorts) { const cmp = String(a[s.key] ?? '').localeCompare(String(b[s.key] ?? '')); if (cmp) return s.ascending ? cmp : -cmp; }
         return 0;
@@ -58,7 +61,7 @@ function fixture() {
     };
     return q;
   } } as unknown as SupabaseClient<Database>;
-  return { db, tables };
+  return { db, tables, errors, signed };
 }
 
 beforeEach(() => {
@@ -147,8 +150,7 @@ describe('independent engine server persisted flow', () => {
     const setting = f.tables['system_settings']?.[0];
     if (!setting) throw new Error('missing fixture');
     setting['active_reply_engine'] = 'off';
-    const result = await executeEngine2(f.db, f.db, run, true);
-    expect(result.status).toBe('failed');
+    await expect(executeEngine2(f.db, f.db, run, true)).rejects.toThrow('المحرك أغلق');
     expect(mocks.understand).not.toHaveBeenCalled();
     expect(mocks.action).not.toHaveBeenCalled();
   });
@@ -166,5 +168,51 @@ describe('independent engine server persisted flow', () => {
     const result = await processEvent(f.db,null,{conversationId:'conv',eventType:'customer_message',text:'رسالة',dedupeKey:'off'});
     expect(result.drafts).toEqual([]);
     expect(mocks.understand).not.toHaveBeenCalled();
+  });
+  it('holds unapproved attachments under unanswered with a reason and no sendable draft', async () => {
+    const f = fixture(); mocks.admin.db = f.db;
+    mocks.write.mockResolvedValue({text: JSON.stringify({text:'صورة',attachment_paths:['invented.jpg']}),usage:{}});
+    const result = await processEvent(f.db,null,{conversationId:'conv',eventType:'customer_message',text:'صورة',messageId:'message',dedupeKey:'image'});
+    expect(result.workflow?.status).toBe('unanswered');
+    expect(result.drafts).toEqual([]);
+    expect(f.tables['reply_drafts']?.[0]).toMatchObject({mode:'held',status:'draft',attachments:[],message_id:'message',hold_reason:expect.stringContaining('غير موجود')});
+    expect(f.tables['reply_drafts']?.[0]?.['body']).toBeTruthy();
+  });
+  it('checks the selected approved file exists and holds it if removed', async () => {
+    const f = fixture(); mocks.admin.db = f.db;
+    const card = f.tables['guidance_cards_v2']?.[0]; if (!card) throw new Error('missing card');
+    const path = 'workspace/guidance/ecommerce/photo.jpg';
+    card['reply_attachments'] = [{kind:'image',path,mime:'image/jpeg'}];
+    f.signed.mockResolvedValue({data:null,error:{message:'not found'}});
+    mocks.write.mockResolvedValue({text:JSON.stringify({text:'صورة',attachment_paths:[path]}),usage:{}});
+    const result = await processEvent(f.db,null,{conversationId:'conv',eventType:'customer_message',text:'صورة',messageId:'message',dedupeKey:'removed'});
+    expect(result.workflow?.status).toBe('unanswered');
+    expect(f.signed).toHaveBeenCalledWith(path,60);
+    expect(result.drafts).toEqual([]);
+    expect(f.tables['reply_drafts']?.[0]).toMatchObject({mode:'held',attachments:[]});
+  });
+  it('keeps a valid approved image on the final draft after checking storage', async () => {
+    const f = fixture(); mocks.admin.db = f.db;
+    const card = f.tables['guidance_cards_v2']?.[0]; if (!card) throw new Error('missing card');
+    const attachment = {kind:'image',path:'workspace/guidance/ecommerce/photo.jpg',mime:'image/jpeg'};
+    card['reply_attachments'] = [attachment];
+    mocks.write.mockResolvedValue({text:JSON.stringify({text:'صورة',attachment_paths:[attachment.path]}),usage:{}});
+    const result = await processEvent(f.db,null,{conversationId:'conv',eventType:'customer_message',text:'صورة',messageId:'message',dedupeKey:'valid-image'});
+    expect(result.drafts).toHaveLength(1);
+    expect(f.signed).toHaveBeenCalledWith(attachment.path,60);
+    expect(f.tables['reply_drafts']?.[0]).toMatchObject({body:'صورة',attachments:[attachment]});
+  });
+  it('saves and verifies needs_human and the explicit reason for technical failure', async () => {
+    const f = fixture(); mocks.admin.db = f.db;
+    mocks.write.mockRejectedValue(new Error('provider unavailable'));
+    const result = await processEvent(f.db,null,{conversationId:'conv',eventType:'customer_message',text:'سؤال',messageId:'message',dedupeKey:'failure'});
+    expect(result.workflow?.status).toBe('handover');
+    expect(f.tables['conversations']?.[0]).toMatchObject({status:'needs_human',auto_reply_paused:true,pause_reason:expect.stringContaining('provider unavailable')});
+    expect(f.tables['conversation_events']?.[0]).toMatchObject({conversation_id:'conv',event:'handover'});
+  });
+  it('never reports successful handover when saving the conversation failed', async () => {
+    const f = fixture(); mocks.admin.db = f.db; f.errors.conversationUpdate = true;
+    mocks.write.mockRejectedValue(new Error('provider unavailable'));
+    await expect(processEvent(f.db,null,{conversationId:'conv',eventType:'customer_message',text:'سؤال',dedupeKey:'transfer-failure'})).rejects.toThrow('transfer failed');
   });
 });

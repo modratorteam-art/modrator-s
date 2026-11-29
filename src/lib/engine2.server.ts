@@ -9,6 +9,8 @@ import { executeRecordAction } from './record-actions.server';
 import { withConversationLease } from './lease.server';
 import type { ConversationLease } from './lease.server';
 import { assertEngineCurrent } from './reply-engine-selection.server';
+import { EngineChangedError } from '@/core/engine2/selection';
+import { attemptKey, ReplyAttemptsExhausted } from '@/core/engine2/recovery';
 import { parseAttachments, mediaText } from '@/core/media';
 import { ownerMediaText, verifyEngine2Media, parseEngine2Reply } from '@/core/engine2/media';
 import { prepareEngine2Media } from './engine2-media.server';
@@ -148,12 +150,12 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
     };
     const result = await runPipeline({ trace, read,
       index: async () => (await pages((from, to) => db.from('guidance_cards_v2').select('id,customer_trigger').eq('workspace_id', run.workspace_id).eq('system', run.system).order('id').range(from, to))).map(x => ({ id: x.id, name: x.customer_trigger })),
-      ai: async (component, input, format) => {
+      ai: async (component, input, format, attempt = 1) => {
         const stage = ENGINE2_STAGES.find(s => s.components.some(c => c.key === component))?.n;
         if (!stage) throw new Error('مكوّن AI غير معروف');
         const mediaRule = 'الصوت والصورة والنص مصادر لفهم المحتوى بحسب مصدرها؛ فهم وسائط العميل ادعاء وليس حقيقة مسجلة. لا تخمّن محتوى مرفق غير مفهوم. المعيار criterion مع attachments هو مقياس تحقق الضابط: اربط status بدليل محدد من الحالة، وإلا unknown. اقرأ action_text وaction_attachments للبطاقات المعتمدة عند اتخاذ القرار، ولا تدّع التنفيذ قبل نجاحه.';
         const prompt = `${instruction(component)}\n${saved.some(x => x.component === component) ? EXTRACTION_RULES[component] ?? '' : ''}\n${component === 'approve' ? APPROVAL_ID_RULE : ''}\n${mediaRule}\nOUTPUT FORMAT: JSON فقط مطابق لهذه البنية، كل الحقول مطلوبة:\n${JSON.stringify(format)}`;
-        const output = await trace(stage, `ai_${component}`, { prompt, input, format, prompt_source: saved.some(x => x.component === component) ? 'saved' : 'default' }, () => billedAiCall(scope, { operation: `engine2_${component}`, key: `engine2:${run.id}:${component}`, reference: run.id }, () => understandMessage(prompt, JSON.stringify(input)), r => r.usage));
+        const output = await trace(stage, attemptKey(`ai_${component}`, attempt), { prompt, input, format, prompt_source: saved.some(x => x.component === component) ? 'saved' : 'default' }, () => billedAiCall(scope, { operation: `engine2_${component}`, key: `engine2:${run.id}:${attemptKey(component, attempt)}`, reference: run.id }, () => understandMessage(prompt, JSON.stringify(input)), r => r.usage));
         // Approval validation and exception isolation belong to Stage 8 in runPipeline.
         return output.raw;
       },
@@ -165,12 +167,22 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
         if (conditions.length !== conditionIds.length) throw new Error('أحد ضوابط الرد المرتبطة بالبطاقات غير متاح');
         return cards.map(x => ({ id: x.id, customer_trigger: x.customer_trigger, reply_text: x.reply_text, action_text: x.action_text ?? '', trigger_attachments: parseAttachments(x.trigger_attachments), reply_attachments: parseAttachments(x.reply_attachments), action_attachments: parseAttachments(x.action_attachments), conditions: x.condition_ids.flatMap(id => conditions.filter(c => c.id === id).map(c => ({ ...c, attachments: parseAttachments(c.attachments) }))) }));
       }, execute,
-      write: async input => {
+      compose: async (text, approved) => {
+        const reply = parseEngine2Reply(text, approved, run.workspace_id, run.system);
+        for (const attachment of reply.attachments) {
+          const file = await admin.storage.from('chat-media').createSignedUrl(attachment.path, 60);
+          if (file.error || !file.data?.signedUrl) throw new Error(`مرفق الرد غير موجود: ${attachment.path}`);
+        }
+        return reply;
+      },
+      retryable: e => !(e instanceof EngineChangedError),
+      write: async (input, attempt = 1) => {
         const prompt = `${instruction('write')}\nكوّن الرد بالنص وبالصور أو التسجيلات المناسبة من reply_attachments للبطاقات المعتمدة فقط. لا ترسل مرفقات السؤال أو الإجراء أو المعيار ولا صور العميل. استخدم understood لفهم الوسائط دون تغيير الملفات. لا تعد بإرسال مرفق غير مختار. أخرج JSON فقط: {"text":"الرد، ويمكن تركه فارغًا لرد بالمرفقات فقط","attachment_paths":["المسارات المختارة حرفيًا من reply_attachments"]}.`;
-        return (await trace(11, 'ai_write', { prompt, input, prompt_source: saved.some(x => x.component === 'write') ? 'saved' : 'default' }, () => billedAiCall(scope, { operation: 'engine2_write', key: `engine2:${run.id}:write`, reference: run.id }, () => draftFinalReply(prompt, JSON.stringify(input)), r => r.usage))).text;
+        return (await trace(11, attemptKey('ai_write', attempt), { prompt, input, prompt_source: saved.some(x => x.component === 'write') ? 'saved' : 'default' }, () => billedAiCall(scope, { operation: 'engine2_write', key: `engine2:${run.id}:${attemptKey('write', attempt)}`, reference: run.id }, () => draftFinalReply(prompt, JSON.stringify(input)), r => r.usage))).text;
       },
     }, { message: attachments.length ? mediaText(run.message, attachments) : run.message, context: ownerMediaText(run.context, contextAttachments), attachments, context_attachments: contextAttachments, style, classification_conditions: classificationConditions.map(c => ({ ...c, attachments: parseAttachments(c.attachments) })) });
-    const reply = await trace(11, 'compose_media', { reply: result.finalReply, approved: result.approval.approved.map(c => ({ id: c.id, reply_attachments: c.reply_attachments })) }, async () => parseEngine2Reply(result.finalReply, result.approval.approved, run.workspace_id, run.system));
+    const reply = result.reply;
+    if (!reply) throw new Error('الرد النهائي فارغ');
     await trace(11, 'persist_reply', { text: reply.text, attachments: reply.attachments }, async () => {
       const savedReply = must(await admin.from('engine2_runs').update({ status: 'done', final_reply: reply.text, final_attachments: json(reply.attachments) }).eq('id', run.id).select('id,status,final_reply,final_attachments').single());
       if (!savedReply || savedReply.final_reply !== reply.text || JSON.stringify(savedReply.final_attachments) !== JSON.stringify(reply.attachments)) throw new Error('تعذر تأكيد حفظ الرد ومرفقاته');
@@ -178,8 +190,10 @@ export async function executeEngine2(db: DB, admin: DB, run: Run, allowActions: 
     });
     return { runId: run.id, status: 'done' as const, finalReply: reply.text, attachments: reply.attachments, execution: result.execution };
   } catch (e) {
+    if (e instanceof EngineChangedError) throw e;
     const message = e instanceof Error ? e.message : 'تعذر تشغيل المحرك';
     await admin.from('engine2_runs').update({ status: 'failed', error: message }).eq('id', run.id);
-    return { runId: run.id, status: 'failed' as const, error: message };
+    const failure = e instanceof ReplyAttemptsExhausted ? { kind: e.kind, notes: e.notes } : null;
+    return { runId: run.id, status: 'failed' as const, error: message, failure };
   }
 }

@@ -116,12 +116,13 @@ export const conversationQuery = (s: Scope, id: string) =>
   queryOptions({
     queryKey: ["conversations", ...scopeKey(s), id],
     queryFn: async () => {
-      const [c, m, e] = await Promise.all([
+      const [c, m, e, held] = await Promise.all([
         supabase.from("conversations").select("*, customers(id, name)").eq("id", id).eq("is_test", false).eq("workspace_id", s.workspaceId).eq("system", s.system).maybeSingle(),
         supabase.from("messages").select("*").eq("conversation_id", id).order("created_at"),
         supabase.from("conversation_events").select("*").eq("conversation_id", id).order("created_at"),
+        supabase.from('reply_drafts').select('id,hold_reason,body').eq('conversation_id', id).eq('workspace_id', s.workspaceId).eq('system', s.system).eq('origin', 'engine').eq('mode', 'held').eq('status', 'draft').order('created_at', { ascending: false }),
       ]);
-      return { conversation: must(c), messages: must(m), events: must(e) };
+      return { conversation: must(c), messages: must(m), events: must(e), heldDrafts: must(held) ?? [] };
     },
   });
 

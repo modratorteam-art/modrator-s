@@ -6,6 +6,7 @@ import type { ConversationLease } from "./lease.server";
 import { EngineChangedError, selectedEngine } from '@/core/engine2/selection';
 import { assertEngineCurrent } from './reply-engine-selection.server';
 import { parseAttachments } from '@/core/media';
+import { classifyFailure } from '@/core/engine2/recovery';
 
 type DB = SupabaseClient<Database>;
 type Conv = Database["public"]["Tables"]["conversations"]["Row"];
@@ -65,7 +66,17 @@ export async function processEvent(db: DB, userId: string | null, a: ProcessArgs
       const run = must(await supabaseAdmin.from('engine2_runs').insert({ ...scope, conversation_id: conv.id, created_by: owner, event_id: ins.data.id, message_id: a.messageId ?? null, engine_revision: revision, version: ENGINE2_VERSION, message: current?.body ?? a.text, attachments: current?.attachments ?? [], context_attachments: j(recent.flatMap(m => parseAttachments(m.attachments))), context: JSON.stringify(recent) }).select('*').single());
       const result = await executeEngine2(db, supabaseAdmin, run, true, _opts.lease ? { lease: _opts.lease } : {});
       await assertEngineCurrent(db, scope, 'engine2', revision);
-      if (result.status !== 'done') throw new Error(result.error);
+      if (result.status !== 'done') {
+        const last = result.failure?.notes[result.failure.notes.length - 1];
+        if ((result.failure?.kind ?? classifyFailure(result.error).kind) === 'missing_info') {
+          // Missing information: list the question under "أسئلة ليس لها رد" instead of stopping the conversation.
+          const reason = `${last?.reason ?? classifyFailure(result.error).reason}${result.failure ? ` (بعد ${result.failure.notes.length} محاولات)` : ''}`;
+          must(await supabaseAdmin.from('reply_drafts').insert({ ...scope, conversation_id: conv.id, message_id: a.messageId ?? null, event_id: ins.data.id, node_id: `engine2:${run.id}`, origin: 'engine', mode: 'held', status: 'draft', body: `تعذر إكمال الرد: ${reason}`, attachments: [], hold_reason: reason, sources: j({ engine: 'engine2', run_id: run.id, revision, failure_kind: 'missing_info', attempts: result.failure?.notes ?? [] }) }).select('id').single());
+          must(await supabaseAdmin.from('engine_events').update({ status: 'failed', payload: j({ text: a.text, message_id: a.messageId ?? null, engine2: { run_id: run.id, status: 'unanswered', attempts: result.failure?.notes ?? [] } }) }).eq('id', ins.data.id));
+          return { duplicate: false, eventId: ins.data.id, drafts: [] as string[], workflow: { status: 'unanswered', error: reason } };
+        }
+        throw new Error(last ? `${last.reason} (بعد ${result.failure?.notes.length ?? 0} محاولات)` : result.error);
+      }
       const escalated = result.execution.results.some(x => x.executed_action === 'escalate' && x.confirmed);
       const mode = selection?.auto_reply_enabled === true ? 'auto' : 'review';
       const draft = must(await supabaseAdmin.from('reply_drafts').insert({ ...scope, conversation_id: conv.id, message_id: a.messageId ?? null, event_id: ins.data.id, node_id: escalated ? handoffNoticeNode(`engine2:${run.id}`) : `engine2:${run.id}`, origin: 'engine', mode, status: draftStatus(mode), body: result.finalReply, attachments: j(result.attachments), sources: j({ engine: 'engine2', run_id: run.id, revision }) }).select('id').single());
@@ -77,15 +88,15 @@ export async function processEvent(db: DB, userId: string | null, a: ProcessArgs
       return { duplicate: false, eventId: ins.data.id, drafts: [] as string[], workflow: { status: 'cancelled', error: null } };
     }
     const errMsg = e instanceof Error ? e.message : String(e);
-    await supabaseAdmin.from("engine_events").update({
+    const eventResult = await supabaseAdmin.from("engine_events").update({
       status: "failed",
       payload: j({ text: a.text, message_id: a.messageId ?? null, engine2: { status: "failed", error: errMsg } }),
     }).eq("id", ins.data.id);
-    if (!conv.auto_reply_paused || conv.status !== "needs_human") {
-      await supabaseAdmin.from("conversations").update({ auto_reply_paused: true, status: "needs_human", pause_reason: ENGINE_ERROR_HANDOVER_REASON }).eq("id", conv.id);
-      const ce = await supabaseAdmin.from("conversation_events").insert({ ...scope, conversation_id: conv.id, event: "handover", details: j({ reason: ENGINE_ERROR_HANDOVER_REASON, error: errMsg }) });
-      if (ce.error) console.error("handover log failed", ce.error.message);
-    }
+    if (eventResult.error) console.error('failed engine event save', eventResult.error.message);
+    const reason = `${ENGINE_ERROR_HANDOVER_REASON}: ${errMsg}`.slice(0, 300);
+    const moved = must(await supabaseAdmin.from("conversations").update({ auto_reply_paused: true, status: "needs_human", pause_reason: reason }).eq("id", conv.id).eq('workspace_id', scope.workspace_id).eq('system', scope.system).select('id,status,auto_reply_paused,pause_reason').single());
+    if (moved.status !== 'needs_human' || !moved.auto_reply_paused || moved.pause_reason !== reason) throw new Error('تعذر تأكيد نقل المحادثة وحفظ سبب توقف الرد');
+    must(await supabaseAdmin.from("conversation_events").insert({ ...scope, conversation_id: conv.id, event: "handover", details: j({ reason, error: errMsg }) }));
     return { duplicate: false, eventId: ins.data.id, drafts: [] as string[], workflow: { status: "handover", error: errMsg } };
   }
 }

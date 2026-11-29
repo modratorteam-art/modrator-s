@@ -28,7 +28,7 @@ export function UnansweredList({ onAddGuidance }: { onAddGuidance?: (question: s
           <Card key={d.id} className="space-y-2 p-4 shadow-sm">
             <p className="font-semibold">{customer}{isTest && <span className="ms-2 text-xs text-muted-foreground">(تجربة)</span>}</p>
             <p className={`text-sm ${body ? "" : "italic text-muted-foreground"}`}>{question}</p>
-            {d.hold_reason && <p className="text-xs text-muted-foreground">السبب: {d.hold_reason}</p>}
+            {d.hold_reason && <p className="whitespace-pre-wrap break-words rounded-md border border-brand/40 bg-brand/10 p-2 text-sm">تعذر إكمال الرد: {d.hold_reason}</p>}
             <p className="text-xs text-muted-foreground">{fmtDate(d.created_at)}</p>
             <div className="flex flex-wrap gap-2 pt-1">
               <Button size="sm" variant="secondary" asChild><Link to="/app/conversations/$id" params={{ id: d.conversation_id }}>فتح المحادثة</Link></Button>

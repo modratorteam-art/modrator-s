@@ -1,4 +1,11 @@
 # Roadmap
+## Current request: reply failures and conversation alerts
+- [x] Allow explicit pause reasons in the live database without changing access rules
+- [x] Check handover persistence, route missing information to held drafts, and verify selected files exist
+- [x] Show actionable alerts inside the affected chat and its relevant section only
+- [x] Run focused engine/server regressions and verify the live pause-reason constraint; preview build OK
+- [ ] Signed-in chat alert and real customer delivery verification — blocked: user-managed Supabase cannot mint a preview session
+
 ## Current request: Engine2 Stage 8 approval recovery
 - [x] Repair card-id matching and reject incomplete, ambiguous or non-matched conditions safely
 - [x] Isolate approval failures, preserve later stages and harden default/saved approval prompts

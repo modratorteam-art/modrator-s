@@ -136,6 +136,7 @@ describe('independent eleven-stage architecture', () => {
       if (stage === 9 && component === 'stage') throw new Error('engine revision changed');
       return trace(stage, component, value, work);
     };
+    f.deps.retryable = () => false;
     await expect(runPipeline(f.deps, input)).rejects.toThrow('engine revision changed');
     expect(f.execute).not.toHaveBeenCalled();
     expect(f.writer).not.toHaveBeenCalled();
@@ -194,5 +195,30 @@ describe('information nomination and approval', () => {
   });
   it('does not approve a card without conditions', () => {
     expect(validateApproval({ evaluations: [evaluation('card', [])] }, [{ ...info, conditions: [] }]).approved).toEqual([]);
+  });
+  it('retries from the decision stage with an error notice, then succeeds', async () => {
+    const f = fixture();
+    let calls = 0;
+    f.deps.compose = async (text) => { if (++calls === 1) throw new Error('الرد اختار مرفقًا غير معتمد للإرسال'); return { text, attachments: [] }; };
+    const r = await runPipeline(f.deps, input);
+    const decides = f.ai.mock.calls.filter(c => c[0] === 'decide');
+    expect(decides).toHaveLength(2);
+    expect(decides[1]?.[1]).toHaveProperty('retry');
+    expect(r.attempts[0]?.kind).toBe('missing_info');
+  });
+  it('gives up after two attempts and reports the error kind', async () => {
+    const f = fixture();
+    f.deps.compose = async () => { throw new Error('timeout'); };
+    await expect(runPipeline(f.deps, input)).rejects.toMatchObject({ kind: 'other' });
+    expect(f.ai.mock.calls.filter(c => c[0] === 'decide')).toHaveLength(2);
+  });
+  it('never repeats an action that already ran; only rewrites the reply', async () => {
+    const f = fixture();
+    f.execute.mockResolvedValue({ ...succeeded, executed_action: 'create_order' });
+    let calls = 0;
+    f.deps.compose = async (text) => { if (++calls === 1) throw new Error('x'); return { text, attachments: [] }; };
+    await runPipeline(f.deps, input);
+    expect(f.execute).toHaveBeenCalledTimes(1);
+    expect(f.writer).toHaveBeenCalledTimes(2);
   });
 });

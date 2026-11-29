@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DECISIONS, EXTRACTORS } from './architecture';
 import type { Attachment } from '@/core/media';
+import { MAX_REPLY_ATTEMPTS, ReplyAttemptsExhausted, attemptKey, classifyFailure, retryNotice, type FailureNote } from './recovery';
 import { validateClassification, type ClassificationCondition } from './classification';
 export type ObjectData = Record<string, unknown>;
 export interface Candidate { id: string; reason: string }
@@ -14,13 +15,18 @@ export type ActionDecision = DecisionResult['decisions'][number];
 export interface Execution { executed_decision: string; execution_status: string; executed_action: string; execution_result: string; resulting_data: unknown; confirmed: boolean; failure_reason: string; next_step: string }
 export interface PipelineDeps {
   trace<T>(stage: number, component: string, inputs: unknown, work: () => Promise<T>): Promise<T>;
-  ai(component: string, input: unknown, format: unknown): Promise<ObjectData>;
+  ai(component: string, input: unknown, format: unknown, attempt?: number): Promise<ObjectData>;
   read(component: string, aiTable: ObjectData): Promise<ObjectData>;
   index(): Promise<{ id: string; name: string }[]>;
   fetch(ids: string[]): Promise<Information[]>;
   execute(decision: ActionDecision, finalTable: ObjectData): Promise<Execution>;
-  write(input: unknown): Promise<string>;
+  write(input: unknown, attempt?: number): Promise<string>;
+  /** Validates the written reply (e.g. attachments); a throw triggers a retry from the decision stage. */
+  compose?(text: string, approved: Information[]): Promise<{ text: string; attachments: Attachment[] }>;
+  /** Errors that must stop immediately (e.g. engine switched off) return false. */
+  retryable?(e: unknown): boolean;
 }
+type ExecutionSummary = { results: Execution[]; skipped: ActionDecision[]; status: string };
 async function parallel<T>(jobs: Promise<T>[]): Promise<T[]> {
   const settled = await Promise.allSettled(jobs);
   const failed = settled.find(x => x.status === 'rejected');
@@ -102,20 +108,44 @@ export async function runPipeline(deps: PipelineDeps, input: { message: string; 
       return validateApproval(null, information);
     }
   });
-  const decision = await deps.trace(9, 'stage', { finalTable, approved: approval.approved }, () => deps.trace(9, 'decide', { finalTable, approved: approval.approved }, async () => decisionSchema.parse(await deps.ai('decide', { finalTable, approved: approval.approved }, { summary: '', decisions: [{ decision: DECISIONS[0], purpose: '', action: '', inputs: {}, conditions: [], missing_data: [], expected_result: '' }] }))));
-  const execution = await deps.trace(10, 'stage', { decision, finalTable }, async () => {
-    const results: Execution[] = [];
-    for (const [i, d] of decision.decisions.entries()) {
-      const result = await deps.trace(10, `decision_${i + 1}`, { decision: d, finalTable }, () => deps.execute(d, finalTable));
-      results.push(result);
-      if (result.execution_status !== 'نجح') break;
+  const notes: FailureNote[] = [];
+  let priorExecution: { decision: DecisionResult; execution: ExecutionSummary } | null = null;
+  for (let attempt = 1; ; attempt++) {
+    const k = (c: string) => attemptKey(c, attempt);
+    const retry = retryNotice(notes);
+    const extra = retry ? { retry } : {};
+    let stage = 9;
+    try {
+      // An action that already ran is never repeated; a retry then only rewrites the reply.
+      const { decision, execution } = priorExecution ?? await (async () => {
+        const decision = await deps.trace(9, k('stage'), { finalTable, approved: approval.approved, ...extra }, () => deps.trace(9, k('decide'), { finalTable, approved: approval.approved, ...extra }, async () => decisionSchema.parse(await deps.ai('decide', { finalTable, approved: approval.approved, ...extra }, { summary: '', decisions: [{ decision: DECISIONS[0], purpose: '', action: '', inputs: {}, conditions: [], missing_data: [], expected_result: '' }] }, ...(attempt > 1 ? [attempt] : [])))));
+        stage = 10;
+        const execution = await deps.trace(10, k('stage'), { decision, finalTable }, async () => {
+          const results: Execution[] = [];
+          for (const [i, d] of decision.decisions.entries()) {
+            const result = await deps.trace(10, k(`decision_${i + 1}`), { decision: d, finalTable }, () => deps.execute(d, finalTable));
+            results.push(result);
+            if (result.execution_status !== 'نجح') break;
+          }
+          return { results, skipped: decision.decisions.slice(results.length), status: results.every(x => x.execution_status === 'نجح') ? 'نجح' : results.some(x => x.execution_status === 'نجح') ? 'جزئي' : results[0]?.execution_status ?? 'متوقف' };
+        });
+        if (execution.results.some(x => x.executed_action !== 'لا يوجد')) priorExecution = { decision, execution };
+        return { decision, execution };
+      })();
+      stage = 11;
+      const writeInput = { ...source, finalTable, approved: approval.approved, decision, execution, style: input.style, ...extra };
+      const finalReply = await deps.trace(11, k('stage'), writeInput, async () => {
+        const text = await deps.trace(11, k('write'), writeInput, () => deps.write(writeInput, ...(attempt > 1 ? [attempt] : [])));
+        if (!text.trim()) throw new Error('لم تصل صياغة الرد النهائي');
+        return text.trim();
+      });
+      const reply = deps.compose ? await deps.trace(11, k('compose_media'), { reply: finalReply }, () => deps.compose!(finalReply, approval.approved)) : null;
+      return { finalReply, reply, finalTable, approval, decision, execution, attempts: notes };
+    } catch (e) {
+      if (deps.retryable && !deps.retryable(e)) throw e;
+      const message = e instanceof Error ? e.message : String(e);
+      notes.push({ attempt, stage, component: k('stage'), ...classifyFailure(message) });
+      if (attempt >= MAX_REPLY_ATTEMPTS) throw new ReplyAttemptsExhausted(notes);
     }
-    return { results, skipped: decision.decisions.slice(results.length), status: results.every(x => x.execution_status === 'نجح') ? 'نجح' : results.some(x => x.execution_status === 'نجح') ? 'جزئي' : results[0]?.execution_status ?? 'متوقف' };
-  });
-  const finalReply = await deps.trace(11, 'stage', { finalTable, approved: approval.approved, decision, execution, style: input.style }, async () => {
-    const text = await deps.trace(11, 'write', { ...source, finalTable, approved: approval.approved, decision, execution, style: input.style }, () => deps.write({ ...source, finalTable, approved: approval.approved, decision, execution, style: input.style }));
-    if (!text.trim()) throw new Error('لم تصل صياغة الرد النهائي');
-    return text.trim();
-  });
-  return { finalReply, finalTable, approval, decision, execution };
+  }
 }
