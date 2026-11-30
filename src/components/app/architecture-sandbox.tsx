@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { FlaskConical, Rocket } from "lucide-react";
-import { usePublishArchitecture, useSimulate } from "@/lib/architecture";
+import { FlaskConical, Power, Rocket } from "lucide-react";
+import { usePublishArchitecture, useSimulate, useStopArchitecture } from "@/lib/architecture";
+import { LIVE_STATUS } from "@/core/runtime/guards";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
@@ -11,15 +12,21 @@ const OUTCOME: Record<string, string> = { reply: "رد آلي", clarify: "سؤا
 
 export function PublishButton({ versionId, status }: { versionId: string; status: string }) {
   const pub = usePublishArchitecture();
-  if (status === "published") return null;
+  const stop = useStopArchitecture();
+  if (status === LIVE_STATUS) return (
+    <Button size="sm" variant="destructive" disabled={stop.isPending} onClick={() => {
+      if (!window.confirm("إيقاف الرد الآلي على العملاء؟ ستبقى الرسائل تصل وتردّون عليها يدويًا.")) return;
+      stop.mutate(versionId, { onSuccess: () => toast.success("تم إيقاف الرد الآلي"), onError: (e) => toast.error(e.message) });
+    }}><Power className="size-4" />{stop.isPending ? "جارٍ الإيقاف…" : "إيقاف الرد الآلي"}</Button>
+  );
   return (
     <Button size="sm" variant="outline" disabled={pub.isPending} onClick={() => {
-      if (!window.confirm("اعتماد هذه النسخة للتشغيل؟ سيتم فحصها أولًا.")) return;
+      if (!window.confirm("تشغيل الرد الآلي؟ بعد الفحص ستبدأ هذه النسخة بالرد على رسائل العملاء الحقيقيين فورًا.")) return;
       pub.mutate(versionId, {
-        onSuccess: (r) => r.ok ? toast.success("تم اعتماد النسخة") : toast.error(`لم تُعتمد: ${r.problems.slice(0, 3).join("، ")}`),
+        onSuccess: (r) => r.ok ? toast.success("الرد الآلي يعمل الآن على رسائل العملاء") : toast.error(`لم تُعتمد: ${r.problems.slice(0, 3).join("، ")}`),
         onError: (e) => toast.error(e.message),
       });
-    }}><Rocket className="size-4" />{pub.isPending ? "جارٍ الفحص…" : "اعتماد للتشغيل"}</Button>
+    }}><Rocket className="size-4" />{pub.isPending ? "جارٍ الفحص…" : "تشغيل الرد الآلي"}</Button>
   );
 }
 
@@ -43,7 +50,7 @@ export function SandboxPanel() {
               <Badge>{OUTCOME[r.outcome]}</Badge>
               {r.intentLabel && <Badge variant="secondary">{r.intentLabel} · {Math.round(r.confidence * 100)}%</Badge>}
               <Badge variant="outline">{r.totalMs} مللي ثانية</Badge>
-              {r.versionStatus !== "published" && <Badge variant="outline">على المسودة</Badge>}
+              {r.versionStatus !== LIVE_STATUS && <Badge variant="outline">على المسودة</Badge>}
             </div>
             <div className="whitespace-pre-wrap rounded-lg bg-primary/10 p-3 text-sm" data-testid="sandbox-reply">{r.reply}</div>
             {r.issues.length > 0 && (

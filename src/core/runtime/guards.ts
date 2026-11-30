@@ -23,6 +23,30 @@ export async function actionKey(workspaceId: string, conversationId: string, act
   return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** Status of the one version that answers real customers (the DB allows draft | active | archived). */
+export const LIVE_STATUS = "active";
+
+/** Older inbound events (recovered after an outage) are never answered automatically: a late robot reply is worse than none. */
+export const AUTO_REPLY_MAX_AGE_MS = 10 * 60_000;
+
+/** Decides, before any AI call, whether an inbound message may get an automatic reply. */
+export function autoReplyGate(i: { hasLiveVersion: boolean; status: ConvStatus | null | undefined; text: string; ageMs: number }): { ok: boolean; reason?: string } {
+  if (!i.hasLiveVersion) return { ok: false, reason: "لا توجد نسخة معتمدة" };
+  const s = canSendAutomatic(i.status);
+  if (!s.ok) return s;
+  if (!i.text.trim()) return { ok: false, reason: "رسالة بدون نص" };
+  if (i.ageMs > AUTO_REPLY_MAX_AGE_MS) return { ok: false, reason: "رسالة قديمة" };
+  return { ok: true };
+}
+
+/** Last check after the AI answered: a human-held conversation or any newer message cancels the send. */
+export function canStillSend(i: { status: ConvStatus | null | undefined; newerMessages: number }): { ok: boolean; reason?: string } {
+  const s = canSendAutomatic(i.status);
+  if (!s.ok) return s;
+  if (i.newerMessages > 0) return { ok: false, reason: "وصلت رسالة أحدث أو رد موظف" };
+  return { ok: true };
+}
+
 /** Blocker nodes stop the path on failure (→ safe fallback / human); others only log a warning. */
 export const BLOCKER_NODES = new Set(["A02", "G07", "K08", "K17"]);
 export const isBlocker = (code: string) => BLOCKER_NODES.has(code);

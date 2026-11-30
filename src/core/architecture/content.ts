@@ -110,3 +110,26 @@ export function nodeContent(n: Base): NodeContent {
     output_format: sp.output_format ?? st.output,
   };
 }
+
+const IO_LABEL: Record<string, string> = {
+  message: "نص رسالة العميل", conversation_context: "سياق المحادثة", intent: "النية", confidence: "درجة الثقة", product: "المنتج المذكور",
+  path: "المسار", line: "الخط", required_fields: "الحقول المطلوبة", customer: "العميل", order_ref: "مرجع الطلب", route: "الوجهة التالية",
+  handover: "تحويل لموظف", clarification: "سؤال الاستيضاح", facts: "البيانات الحقيقية", fact_pack: "حزمة الحقائق", decision: "القرار",
+  action_result: "نتيجة الإجراء", reply_draft: "مسودة الرد", reply: "نص الرد", conversation_status: "حالة المحادثة", delivered: "تم الإرسال",
+  saved_context: "السياق المحفوظ", prices: "الأسعار", phones: "أرقام الهاتف", deliveryPromise: "وعد التوصيل", items: "المنتجات",
+};
+const IO_VALUE: Record<string, string> = {
+  text: "نص", "text|null": "نص أو فارغ", enum: "قيمة من قائمة", number: "رقم", "0..1": "من 0 إلى 1", boolean: "نعم/لا", object: "كائن",
+  "object|null": "كائن أو فارغ", array: "قائمة", "number[]": "قائمة أرقام", "text[]": "قائمة نصوص", code: "كود", identity: "هوية القناة",
+  "last messages": "آخر الرسائل", "field codes": "أكواد الحقول", "structured data": "بيانات منظمة", "structured data from sources": "بيانات منظمة من المصادر",
+  "reply|action": "رد أو إجراء", "open|needs_human|closed": "مفتوحة / مع موظف / مغلقة", true: "نعم", false: "لا",
+};
+
+/** Readable rows for a node's input_format / output_format JSON (unknown keys and values are shown as stored). */
+export function ioRows(format: unknown): { label: string; value: string }[] {
+  if (!format || typeof format !== "object" || Array.isArray(format)) return [];
+  return Object.entries(format as Record<string, unknown>).map(([k, v]) => ({
+    label: IO_LABEL[k] ?? k,
+    value: v && typeof v === "object" ? ioRows(v).map((r) => r.label).join("، ") : IO_VALUE[String(v)] ?? String(v),
+  }));
+}

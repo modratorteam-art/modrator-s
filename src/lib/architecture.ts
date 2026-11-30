@@ -21,7 +21,7 @@ export function useSaveArchitecture() {
   });
 }
 
-import { publishArchitecture, simulateMessage } from "./architecture.functions";
+import { publishArchitecture, simulateMessage, stopArchitecture } from "./architecture.functions";
 
 export function useSimulate() {
   const s = useScope();
@@ -36,5 +36,15 @@ export function usePublishArchitecture() {
   return useMutation({
     mutationFn: (versionId: string) => pub({ data: { workspaceId: s.workspaceId, versionId } }),
     onSuccess: (r) => { if (r.ok) qc.invalidateQueries({ queryKey: architectureKey(s.workspaceId) }); },
+  });
+}
+
+export function useStopArchitecture() {
+  const s = useScope();
+  const qc = useQueryClient();
+  const stop = useServerFn(stopArchitecture);
+  return useMutation({
+    mutationFn: (versionId: string) => stop({ data: { workspaceId: s.workspaceId, versionId } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: architectureKey(s.workspaceId) }),
   });
 }

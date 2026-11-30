@@ -3,7 +3,8 @@
 import { streamText } from "ai";
 import { extractJson } from "@/core/ai/json";
 import { verifyClaims, type FactPack } from "@/core/runtime/claims";
-import { canSendAutomatic, isBlocker, planDataSteps } from "@/core/runtime/guards";
+import { canSendAutomatic, isBlocker, LIVE_STATUS, planDataSteps } from "@/core/runtime/guards";
+import { resolveInstructions, RUNTIME_NODES } from "@/core/runtime/instructions";
 import { HUMAN_INTENTS, INTENT_LABEL, MIN_CONFIDENCE, parseIntent, type Intent } from "@/core/runtime/intent";
 
 export interface TraceStep { code: string; label: string; status: "ok" | "skipped" | "warning" | "failed"; ms: number; detail?: string }
@@ -43,9 +44,14 @@ export async function runArchitecture(db: any, workspaceId: string, message: str
     }
   };
   const ws = (await db.from("workspaces").select("system").eq("id", workspaceId).single()).data;
-  const pub = (await db.from("architecture_versions").select("id, status").eq("workspace_id", workspaceId).eq("status", "published").maybeSingle()).data;
+  const pub = (await db.from("architecture_versions").select("id, status").eq("workspace_id", workspaceId).eq("status", LIVE_STATUS).maybeSingle()).data;
   const ver = pub ?? (mode === "sandbox" ? (await db.from("architecture_versions").select("id, status").eq("workspace_id", workspaceId).order("version_number", { ascending: false }).limit(1).maybeSingle()).data : null);
   if (!ver) throw new Error("لا توجد نسخة معتمدة للتشغيل");
+  // The canvas is the source of truth: instructions come from the nodes of the version being run, read fresh on every run.
+  const nodeRows = await db.from("architecture_nodes").select("node_code, ai_instructions").eq("architecture_version_id", ver.id).in("node_code", RUNTIME_NODES);
+  if (nodeRows.error) throw new Error(nodeRows.error.message);
+  const ins = resolveInstructions(nodeRows.data);
+  const from = (c: (typeof RUNTIME_NODES)[number]) => (ins.source[c] === "node" ? "تعليمات النقطة المحفوظة" : "التعليمات الافتراضية (حقل النقطة فارغ)");
   const scope = { workspace_id: workspaceId, system: ws?.system ?? null };
   const runId = crypto.randomUUID();
   const base = { versionId: ver.id, versionStatus: ver.status, draftBeforeCheck: null, issues: [], facts: [] as RunResult["facts"] };
@@ -54,18 +60,23 @@ export async function runArchitecture(db: any, workspaceId: string, message: str
 
   try {
     const cls = await step("A02", "تحديد النية", async () => {
-      const r = await ai(
-        `صنّف رسالة العميل إلى نية واحدة فقط من: product_inquiry, purchase, order_status, complaint, shipping, greeting, other. استخرج اسم المنتج إن ذُكر صراحة فقط. أعد JSON فقط: {"intent":"...","confidence":0-1,"product":"..."|null}`,
-        message, scope, `arch:${runId}:A02`);
+      const r = await ai(ins.text.A02, message, scope, `arch:${runId}:A02`);
       return parseIntent(extractJson(r.text));
     });
+    trace[trace.length - 1]!.detail = from("A02");
     const { intent, confidence, product } = cls!;
     const meta = { intent, intentLabel: INTENT_LABEL[intent], confidence };
     if (HUMAN_INTENTS.has(intent)) {
       trace.push({ code: "K11", label: "إحالة لموظف", status: "ok", ms: 0 });
       return done({ ...meta, outcome: "human", reply: "نأسف جدًا لما حدث. تم تحويل محادثتك لأحد أفراد فريقنا وسيتواصل معك حالًا." });
     }
-    if (confidence < MIN_CONFIDENCE) return done({ ...meta, outcome: "clarify", reply: CLARIFY });
+    if (confidence < MIN_CONFIDENCE) {
+      // F03 is not a blocker: if it fails, the fixed safe question is used. With no facts, any price/phone/promise is stripped.
+      const q = await step("F03", "سؤال استيضاحي", async () => (await ai(ins.text.F03, `رسالة العميل: ${message}`, scope, `arch:${runId}:F03`)).text);
+      if (q) trace[trace.length - 1]!.detail = from("F03");
+      const cv = q ? verifyClaims(q, { prices: [], numbers: [], phones: [], deliveryPromise: null }) : null;
+      return done({ ...meta, outcome: "clarify", reply: cv?.text.trim() || CLARIFY, draftBeforeCheck: cv && !cv.ok ? q : null, issues: cv?.issues ?? [] });
+    }
 
     const plan = planDataSteps({ hasCustomer: false, productQuery: !!product || intent === "product_inquiry" || intent === "purchase", productResolved: false, needsVariant: false });
     for (const p of plan.filter((x) => !x.run)) trace.push({ code: p.code, label: p.why, status: "skipped", ms: 0 });
@@ -87,9 +98,9 @@ export async function runArchitecture(db: any, workspaceId: string, message: str
       prices: items.flatMap((i) => [i.price, ...i.variants.map((v) => v.price)]).filter((n): n is number => typeof n === "number"),
       numbers: [], phones: [], deliveryPromise: null,
     };
-    const draft = await step("K17", "صياغة الرد النهائي", async () => (await ai(
-      `أنت موظف خدمة عملاء لمتجر، تكتب بالعامية المصرية بإيجاز ولطف. اكتب الرد فقط. القاعدة الصارمة: لا تذكر أي سعر أو رقم أو مدة توصيل أو وعد غير موجود حرفيًا في "الحقائق". إن لم تتوفر معلومة فقل إنك ستتأكد منها. لا تخترع منتجات.`,
+    const draft = await step("K17", "صياغة الرد النهائي", async () => (await ai(ins.text.K17,
       `نية العميل: ${INTENT_LABEL[intent]}\nالحقائق (JSON): ${JSON.stringify(items)}\nرسالة العميل: ${message}`, scope, `arch:${runId}:K17`)).text);
+    trace[trace.length - 1]!.detail = from("K17");
     const s = Date.now(); const v = verifyClaims(draft!, facts);
     trace.push({ code: "H", label: "تدقيق الادعاءات", status: v.ok ? "ok" : "warning", ms: Date.now() - s, ...(v.ok ? {} : { detail: `${v.issues.length} ادعاء غير مُسند تم تصحيحه` }) });
     const g = canSendAutomatic("open");

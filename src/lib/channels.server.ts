@@ -144,13 +144,14 @@ export async function recordUsage(u: { workspace_id: string; system: Database["p
 }
 
 // ---------------- Inbound ----------------
-export async function ingestInbound(db: DB, m: InboundMessage): Promise<{ result: "unrouted" | "duplicate" | "processed"; conversationId?: string }> {
+export async function ingestInbound(db: DB, m: InboundMessage): Promise<{ result: "unrouted" | "duplicate" | "processed"; conversationId?: string; messageId?: string }> {
   const conn = must(await db.from("channel_connections").select("*").eq("channel", m.channel).eq("external_id", m.accountId).maybeSingle());
   if (!conn) return { result: "unrouted" };
   const scope = { workspace_id: conn.workspace_id, system: conn.system };
 
   const dupe = must(await db.from("messages").select("id, conversation_id").eq("workspace_id", scope.workspace_id).eq("external_id", m.externalId).maybeSingle());
   let conversationId = dupe?.conversation_id;
+  let messageId: string | undefined; // set only when this call stored the message, so a replay never triggers a second automatic reply
 
   if (!dupe) {
     let cc = must(await db.from("customer_channels").select("customer_id").eq("workspace_id", scope.workspace_id).eq("system", scope.system).eq("channel", m.channel).eq("handle", m.senderId).maybeSingle());
@@ -192,12 +193,13 @@ export async function ingestInbound(db: DB, m: InboundMessage): Promise<{ result
     if (ins.error) {
       if (ins.error.code !== "23505") throw new Error(ins.error.message);
     } else {
+      messageId = ins.data.id;
       must(await db.from("conversations").update({ last_message_at: new Date().toISOString(), unread_count: (conv.unread_count ?? 0) + 1 }).eq("id", conv.id).select("id"));
     }
     must(await db.from("channel_connections").update({ last_inbound_at: new Date().toISOString() }).eq("id", conn.id).select("id"));
   }
 
-  return { result: dupe ? "duplicate" : "processed", conversationId };
+  return { result: dupe ? "duplicate" : "processed", ...(conversationId ? { conversationId } : {}), ...(messageId ? { messageId } : {}) };
 }
 
 // ---------------- Outbound ----------------
@@ -364,6 +366,12 @@ export async function processWebhookRow(db: DB, id: string) {
     let unrouted = 0;
     for (const m of parsed.messages) {
       const r = await ingestInbound(db, m);
+      // Automatic reply by the live architecture version (no-op while none is live). Never fails ingestion.
+      if (r.messageId && r.conversationId) {
+        const { autoReply } = await import("./auto-reply.server");
+        await autoReply(db, { conversationId: r.conversationId, messageId: r.messageId, receivedAt: row.received_at })
+          .catch((e) => console.error("auto reply failed", e instanceof Error ? e.message : e));
+      }
       if (r.result === "unrouted") unrouted++;
       else if (!ws) ws = (await db.from("channel_connections").select("workspace_id").eq("channel", m.channel).eq("external_id", m.accountId).maybeSingle()).data?.workspace_id ?? null;
     }

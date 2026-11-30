@@ -1,4 +1,5 @@
 import { SEED_CONNECTIONS, SEED_FIELDS, SEED_FIELD_CONSUMERS, SEED_FIELD_PRODUCERS, SEED_LINES, SEED_NODES, SEED_NODE_SOURCES, SEED_PATHS, SEED_SOURCES, SEED_STAGES } from "@/core/architecture/seed";
+import { nodeContent } from "@/core/architecture/content";
 
 const STAGE_COL: Record<string, number> = { A: 0, B: 1, C: 2, D: 2, E: 2, F: 2, G: 3, H: 4, K: 5, U: 6 };
 
@@ -22,7 +23,7 @@ export async function seedArchitecture(db: any, ws: string, userId: string): Pro
   const nodes = must<any[]>(await db.from("architecture_nodes").insert(SEED_NODES.map((n, i) => {
     const col = STAGE_COL[n.stage] ?? 0; const row = (rowInStage[col] = (rowInStage[col] ?? -1) + 1);
     return { ...base, stage_id: S[n.stage], path_id: n.path ? P[n.path] : null, line_id: n.line ? L[n.line] : null, node_code: n.code, node_name: n.name,
-      node_type: n.type, execution_type: n.exec, order_index: i, display_settings: { x: col * 260, y: row * 70 } };
+      node_type: n.type, execution_type: n.exec, order_index: i, display_settings: { x: col * 260, y: row * 70 }, ...nodeContent(n) };
   })).select("id, node_code"));
   const N = Object.fromEntries(nodes.map((n) => [n.node_code, n.id]));
   const sources = must<any[]>(await db.from("architecture_data_sources").insert(SEED_SOURCES.map((s) => ({ ...base, source_code: s.code, source_name: s.name, source_type: s.type, location_reference: s.location }))).select("id, source_code"));

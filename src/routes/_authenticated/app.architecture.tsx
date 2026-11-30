@@ -10,6 +10,8 @@ type ArchRow = any;
 type ArchitectureData = { version: any; stages: any[]; paths: any[]; lines: any[]; nodes: any[]; fields: any[]; sources: any[]; connections: any[]; inputs: any[]; outputs: any[]; nodeSources: any[] };
 import { emptyEdits, initHistory, pendingCount, pushHistory, redo, undo, type EditState, type History, type NodePatch } from "@/core/architecture/history";
 import { PublishButton, SandboxPanel } from "@/components/app/architecture-sandbox";
+import { ioRows } from "@/core/architecture/content";
+import { LIVE_STATUS } from "@/core/runtime/guards";
 import { LoadingState, ErrorState, PageHeader } from "@/components/app/states";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -19,13 +21,14 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
+const STAGE_TONE: Record<string, string> = { A: "#6366f1", B: "#0ea5e9", C: "#10b981", D: "#14b8a6", E: "#ef4444", F: "#f59e0b", G: "#8b5cf6", H: "#ec4899", K: "#f97316", U: "#64748b" };
+
 export const Route = createFileRoute("/_authenticated/app/architecture")({
   head: () => ({ meta: [{ title: "معمارية الرد الآلي — Modrator" }, { name: "description", content: "إدارة وتوثيق معمارية الرد الآلي" }] }),
   component: ArchitecturePage,
 });
 
 const NW = 220, NH = 54, PAD = 40;
-const STAGE_TONE: Record<string, string> = { A: "#6366f1", B: "#0ea5e9", C: "#10b981", D: "#14b8a6", E: "#ef4444", F: "#f59e0b", G: "#8b5cf6", H: "#ec4899", K: "#f97316", U: "#64748b" };
 
 function ArchitecturePage() {
   const q = useArchitecture();
@@ -109,7 +112,7 @@ function Editor({ data }: { data: ArchitectureData }) {
   };
 
   const sel = selected ? byId.get(selected) : undefined;
-  const statusLabel = data.version.status === "draft" ? "مسودة غير معتمدة" : data.version.status === "published" ? "معتمدة للتشغيل" : "مؤرشفة";
+  const statusLabel = data.version.status === "draft" ? "مسودة غير معتمدة" : data.version.status === LIVE_STATUS ? "تعمل الآن وترد على العملاء" : "مؤرشفة";
 
   return (
     <div className="space-y-4 p-4 md:p-6">
@@ -129,6 +132,7 @@ function Editor({ data }: { data: ArchitectureData }) {
       </div>
 
       <SandboxPanel />
+
 
       <div className="hidden md:block">
         <Canvas nodes={nodes} connections={connections} byId={byId} stageCode={stageCode} linkFrom={linkFrom}
@@ -288,6 +292,13 @@ function NodePanel({ node, data, connections, byId, onPatch, onRemoveConn, onSta
       {area ? <Textarea defaultValue={(node[key as string] as string) ?? ""} onBlur={(e) => e.target.value !== (node[key as string] ?? "") && onPatch({ [key]: e.target.value || null })} rows={3} />
         : <Input defaultValue={(node[key as string] as string) ?? ""} onBlur={(e) => e.target.value !== (node[key as string] ?? "") && onPatch({ [key]: e.target.value })} />}
     </label>);
+  const ioSection = (title: string, rows: { label: string; value: string }[], linked: { label: string; value: string }[]) => (
+    <section><h4 className="mb-1 text-sm font-semibold">{title}</h4>
+      {rows.length || linked.length ? <ul className="space-y-1 text-xs">
+        {rows.map((r) => <li key={r.label} className="flex justify-between gap-2 rounded border px-2 py-1"><span className="font-medium">{r.label}</span><span className="text-muted-foreground">{r.value}</span></li>)}
+        {linked.map((r, i) => <li key={`f${i}`} className="flex justify-between gap-2 rounded border border-dashed px-2 py-1"><span>{r.label}</span><span className="text-muted-foreground">{r.value}</span></li>)}
+      </ul> : <p className="text-xs text-muted-foreground">لا توجد</p>}
+    </section>);
   const connRow = (c: ArchRow, other: string) => (
     <li key={c.id} className="flex items-center justify-between rounded border px-2 py-1 text-xs">
       <span>{byId.get(other)?.node_code} {byId.get(other)?.node_name}{c.connection_type === "conditional" ? " (شرطي)" : ""}</span>
@@ -306,8 +317,8 @@ function NodePanel({ node, data, connections, byId, onPatch, onRemoveConn, onSta
       {field("الوصف", "description", true)}
       {field("هدف الذكاء الاصطناعي", "ai_objective", true)}
       {field("تعليمات الذكاء الاصطناعي", "ai_instructions", true)}
-      <section><h4 className="mb-1 text-sm font-semibold">المدخلات</h4>{inputs.length ? <ul className="space-y-1 text-xs">{inputs.map((i) => <li key={i.id} className="rounded border px-2 py-1">{i.source_reference} · {i.input_name}</li>)}</ul> : <p className="text-xs text-muted-foreground">لا توجد</p>}</section>
-      <section><h4 className="mb-1 text-sm font-semibold">المخرجات</h4>{outputs.length ? <ul className="space-y-1 text-xs">{outputs.map((o) => <li key={o.id} className="rounded border px-2 py-1">{o.data_format} · {o.output_name}</li>)}</ul> : <p className="text-xs text-muted-foreground">لا توجد</p>}</section>
+      {ioSection("المدخلات", ioRows(node["input_format"]), inputs.map((i) => ({ label: i.input_name, value: i.source_reference })))}
+      {ioSection("المخرجات", ioRows(node["output_format"]), outputs.map((o) => ({ label: o.output_name, value: o.data_format })))}
       <section><h4 className="mb-1 text-sm font-semibold">مصادر البيانات</h4><div className="flex flex-wrap gap-1">{srcs.length ? srcs.map((s) => <Badge key={s!.id} variant="outline">{s!.source_code} {s!.source_name}</Badge>) : <span className="text-xs text-muted-foreground">لا توجد</span>}</div></section>
       <section><h4 className="mb-1 text-sm font-semibold">يستقبل من</h4><ul className="space-y-1">{inc.map((c) => connRow(c, c.source_node_id))}</ul></section>
       <section><h4 className="mb-1 text-sm font-semibold">ينتقل إلى</h4><ul className="space-y-1">{out.map((c) => connRow(c, c.target_node_id))}</ul>

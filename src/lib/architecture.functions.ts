@@ -122,13 +122,27 @@ export const publishArchitecture = createServerFn({ method: "POST" })
     const nodes = (await db.from("architecture_nodes").select("id, node_code").eq("architecture_version_id", v.id)).data ?? [];
     const code = new Map<string, string>(nodes.map((n: any) => [n.id, n.node_code]));
     const conns = (await db.from("architecture_connections").select("source_node_id, target_node_id").eq("architecture_version_id", v.id)).data ?? [];
-    const { auditForPublish } = await import("@/core/runtime/guards");
+    const { auditForPublish, LIVE_STATUS } = await import("@/core/runtime/guards");
     const problems = auditForPublish(nodes.map((n: any) => ({ code: n.node_code })), conns.map((c: any) => ({ from: code.get(c.source_node_id) ?? "?", to: code.get(c.target_node_id) ?? "?" })));
     if (problems.length) return { ok: false as const, problems };
-    const prev = await db.from("architecture_versions").update({ status: "archived" }).eq("workspace_id", data.workspaceId).eq("status", "published").neq("id", v.id);
+    const prev = await db.from("architecture_versions").update({ status: "archived" }).eq("workspace_id", data.workspaceId).eq("status", LIVE_STATUS).neq("id", v.id);
     if (prev.error) throw new Error(prev.error.message);
-    const r = await db.from("architecture_versions").update({ status: "published" }).eq("id", v.id);
+    const r = await db.from("architecture_versions").update({ status: LIVE_STATUS }).eq("id", v.id);
     if (r.error) throw new Error(r.error.message);
-    await db.from("architecture_change_logs").insert({ architecture_version_id: v.id, entity_type: "version", entity_id: v.id, operation: "publish", new_value: { status: "published" }, changed_by: context.userId });
+    await db.from("architecture_change_logs").insert({ architecture_version_id: v.id, entity_type: "version", entity_id: v.id, operation: "publish", new_value: { status: LIVE_STATUS }, changed_by: context.userId });
     return { ok: true as const, problems: [] as string[] };
+  });
+
+/** Stops automatic replies to real customers at once: the live version goes back to draft (sandbox keeps working). */
+export const stopArchitecture = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(ws.extend({ versionId: z.string().uuid() }))
+  .handler(async ({ data, context }) => {
+    const db = context.supabase as any;
+    await assertMember(db, data.workspaceId, context.userId);
+    const { LIVE_STATUS } = await import("@/core/runtime/guards");
+    const r = await db.from("architecture_versions").update({ status: "draft" }).eq("id", data.versionId).eq("workspace_id", data.workspaceId).eq("status", LIVE_STATUS).select("id");
+    if (r.error) throw new Error(r.error.message);
+    if (r.data?.length) await db.from("architecture_change_logs").insert({ architecture_version_id: data.versionId, entity_type: "version", entity_id: data.versionId, operation: "unpublish", new_value: { status: "draft" }, changed_by: context.userId });
+    return { ok: true as const };
   });
