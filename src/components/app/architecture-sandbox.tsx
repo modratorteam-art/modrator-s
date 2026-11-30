@@ -32,17 +32,34 @@ export function PublishButton({ versionId, status }: { versionId: string; status
 
 export function SandboxPanel() {
   const [msg, setMsg] = useState("");
+  const [history, setHistory] = useState<{ direction: "inbound" | "outbound"; body: string }[]>([]);
   const sim = useSimulate();
   const r = sim.data;
+  const run = () => {
+    const message = msg.trim();
+    if (!message) return;
+    sim.mutate({ message, recentMessages: history }, {
+      onSuccess: (result) => {
+        setHistory((old) => {
+          const next: { direction: "inbound" | "outbound"; body: string }[] = [...old, { direction: "inbound", body: message }, { direction: "outbound", body: result.reply }];
+          return next.slice(-10);
+        });
+        setMsg("");
+      },
+      onError: (e) => toast.error(e.message),
+    });
+  };
   return (
     <section className="space-y-3 rounded-xl border bg-card p-4">
       <div className="flex items-center gap-2"><FlaskConical className="size-4" /><h2 className="font-semibold">مختبر المحاكاة</h2>
         <span className="text-xs text-muted-foreground">نفس محرك التشغيل — لا يُرسل شيئًا للعملاء ولا يُنشئ طلبات</span></div>
+      <p className="text-xs text-muted-foreground">يتذكر المختبر آخر 10 رسائل بينك وبين النظام، حتى تقدر تكمل نفس الحوار برد قصير مثل «جملة».</p>
       <div className="flex flex-col gap-2 sm:flex-row">
         <Textarea value={msg} onChange={(e) => setMsg(e.target.value)} placeholder="اكتب رسالة كأنك عميل…" aria-label="رسالة تجريبية" className="min-h-16" />
-        <Button className="sm:self-end" disabled={!msg.trim() || sim.isPending} onClick={() => sim.mutate(msg, { onError: (e) => toast.error(e.message) })}>
+        <Button className="sm:self-end" disabled={!msg.trim() || sim.isPending} onClick={run}>
           {sim.isPending ? "جارٍ التشغيل…" : "تشغيل"}</Button>
       </div>
+      {history.length > 0 && <Button size="sm" variant="ghost" disabled={sim.isPending} onClick={() => { setHistory([]); sim.reset(); }}>محادثة تجريبية جديدة</Button>}
       {r && (
         <div className="grid gap-3 md:grid-cols-2">
           <div className="space-y-2">

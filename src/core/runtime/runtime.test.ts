@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SAFE_PRICE, verifyClaims } from "./claims";
 import { actionKey, AUTO_REPLY_MAX_AGE_MS, auditForPublish, autoReplyGate, canSendAutomatic, canStillSend, planDataSteps } from "./guards";
-import { parseIntent } from "./intent";
+import { guardConversationalIntent, isConversationalObjection, parseIntent } from "./intent";
 import { A02_CONTRACT, FACTS_GUARD, resolveInstructions } from "./instructions";
 import { DEFAULT_INSTRUCTIONS } from "@/core/architecture/content";
 
@@ -34,6 +34,17 @@ describe("guards", () => {
 
 describe("intent", () => {
   it("unknown intent falls back to other", () => expect(parseIntent({ intent: "hack", confidence: 2 })).toEqual({ intent: "other", confidence: 1, product: null }));
+  it("does not turn an objection to the bot's product answer into a complaint handover", () => {
+    const message = "ازاى يا عم بتقوللى مش عارف المنتج وهو عندك";
+    expect(isConversationalObjection(message)).toBe(true);
+    expect(guardConversationalIntent({ intent: "complaint", confidence: 0.9, product: null }, message))
+      .toEqual({ intent: "product_inquiry", confidence: 0.9, product: null });
+  });
+  it("keeps a genuine complaint about a received product on the human path", () => {
+    const message = "ازاي بتقوللى كده والمنتج اللي استلمته تالف";
+    expect(isConversationalObjection(message)).toBe(false);
+    expect(guardConversationalIntent({ intent: "complaint", confidence: 0.9, product: null }, message).intent).toBe("complaint");
+  });
 });
 
 describe("instructions from the running version", () => {

@@ -6,7 +6,8 @@ import { verifyClaims, type FactPack } from "@/core/runtime/claims";
 import { canSendAutomatic, isBlocker, LIVE_STATUS, planDataSteps } from "@/core/runtime/guards";
 import { resolveInstructions, RUNTIME_NODES } from "@/core/runtime/instructions";
 import { askVariant, C15_INSTRUCTIONS, catalogForMatching, decidePricing, HANDOVER_PRICE, parseMatch, pricedFacts, type CatalogProduct } from "@/core/runtime/catalog";
-import { HUMAN_INTENTS, INTENT_LABEL, MIN_CONFIDENCE, parseIntent, type Intent } from "@/core/runtime/intent";
+import { guardConversationalIntent, HUMAN_INTENTS, INTENT_LABEL, MIN_CONFIDENCE, parseIntent, type Intent } from "@/core/runtime/intent";
+import { conversationPrompt, type ConversationMessage } from "@/core/runtime/context";
 
 export interface TraceStep { code: string; label: string; status: "ok" | "skipped" | "warning" | "failed"; ms: number; detail?: string }
 export interface RunResult {
@@ -33,8 +34,9 @@ async function ai(instructions: string, prompt: string, scope: { workspace_id: s
   }, (x) => x.usage);
 }
 
-export async function runArchitecture(db: any, workspaceId: string, message: string, mode: "sandbox" | "live"): Promise<RunResult> {
+export async function runArchitecture(db: any, workspaceId: string, message: string, mode: "sandbox" | "live", options: { recentMessages?: ConversationMessage[] } = {}): Promise<RunResult> {
   const t0 = Date.now(); const trace: TraceStep[] = [];
+  const customerPrompt = conversationPrompt(message, options.recentMessages);
   const step = async <T>(code: string, label: string, f: () => Promise<T>): Promise<T | null> => {
     const s = Date.now();
     try { const v = await f(); trace.push({ code, label, status: "ok", ms: Date.now() - s }); return v; }
@@ -61,8 +63,8 @@ export async function runArchitecture(db: any, workspaceId: string, message: str
 
   try {
     const cls = await step("A02", "تحديد النية", async () => {
-      const r = await ai(ins.text.A02, message, scope, `arch:${runId}:A02`);
-      return parseIntent(extractJson(r.text));
+      const r = await ai(ins.text.A02, customerPrompt, scope, `arch:${runId}:A02`);
+      return guardConversationalIntent(parseIntent(extractJson(r.text)), message);
     });
     trace[trace.length - 1]!.detail = from("A02");
     const { intent, confidence, product } = cls!;
@@ -73,7 +75,7 @@ export async function runArchitecture(db: any, workspaceId: string, message: str
     }
     if (confidence < MIN_CONFIDENCE) {
       // F03 is not a blocker: if it fails, the fixed safe question is used. With no facts, any price/phone/promise is stripped.
-      const q = await step("F03", "سؤال استيضاحي", async () => (await ai(ins.text.F03, `رسالة العميل: ${message}`, scope, `arch:${runId}:F03`)).text);
+      const q = await step("F03", "سؤال استيضاحي", async () => (await ai(ins.text.F03, customerPrompt, scope, `arch:${runId}:F03`)).text);
       if (q) trace[trace.length - 1]!.detail = from("F03");
       const cv = q ? verifyClaims(q, { prices: [], numbers: [], phones: [], deliveryPromise: null }) : null;
       return done({ ...meta, outcome: "clarify", reply: cv?.text.trim() || CLARIFY, draftBeforeCheck: cv && !cv.ok ? q : null, issues: cv?.issues ?? [] });
@@ -90,7 +92,7 @@ export async function runArchitecture(db: any, workspaceId: string, message: str
       })) ?? [];
       // C15: the AI maps colloquial wording onto a real catalog id (names only, no prices); code validates the id.
       const m = all.length ? await step("C15", "مطابقة المنتج بالذكاء الاصطناعي", async () => {
-        const r = await ai(C15_INSTRUCTIONS, `المنتجات (JSON): ${JSON.stringify(catalogForMatching(all))}\nرسالة العميل: ${message}`, scope, `arch:${runId}:C15`);
+        const r = await ai(C15_INSTRUCTIONS, `المنتجات (JSON): ${JSON.stringify(catalogForMatching(all))}\n${customerPrompt}`, scope, `arch:${runId}:C15`);
         return parseMatch(extractJson(r.text), all);
       }) : null;
       if (m?.product) {
@@ -116,7 +118,7 @@ export async function runArchitecture(db: any, workspaceId: string, message: str
       numbers: [], phones: [], deliveryPromise: null,
     };
     const draft = await step("K17", "صياغة الرد النهائي", async () => (await ai(ins.text.K17,
-      `نية العميل: ${INTENT_LABEL[intent]}\nالحقائق (JSON): ${JSON.stringify(items)}\nرسالة العميل: ${message}`, scope, `arch:${runId}:K17`)).text);
+      `نية العميل: ${INTENT_LABEL[intent]}\nالحقائق (JSON): ${JSON.stringify(items)}\n${customerPrompt}`, scope, `arch:${runId}:K17`)).text);
     trace[trace.length - 1]!.detail = from("K17");
     const s = Date.now(); const v = verifyClaims(draft!, facts);
     trace.push({ code: "H", label: "تدقيق الادعاءات", status: v.ok ? "ok" : "warning", ms: Date.now() - s, ...(v.ok ? {} : { detail: `${v.issues.length} ادعاء غير مُسند تم تصحيحه` }) });

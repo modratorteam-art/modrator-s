@@ -9,8 +9,13 @@ type Row = Record<string, any>;
 /** Tiny in-memory stand-in for the tables the automatic reply touches. */
 function fakeDb(t: Record<string, Row[]>) {
   const from = (name: string) => {
-    const rows = (t[name] ??= []); const f: ((r: Row) => boolean)[] = []; let op: "select" | "insert" | "update" = "select"; let payload: Row = {};
-    const hit = () => rows.filter((r) => f.every((x) => x(r)));
+    const rows = (t[name] ??= []); const f: ((r: Row) => boolean)[] = []; let op: "select" | "insert" | "update" = "select"; let payload: Row = {}; let order: { key: string; ascending: boolean } | null = null; let maxRows: number | null = null;
+    const hit = () => {
+      const out = rows.filter((r) => f.every((x) => x(r)));
+      const o = order;
+      if (o) out.sort((a, b) => (String(a[o.key]).localeCompare(String(b[o.key]))) * (o.ascending ? 1 : -1));
+      return maxRows === null ? out : out.slice(0, maxRows);
+    };
     const exec = () => {
       if (op === "insert") {
         if (name === "architecture_action_executions" && rows.some((r) => r["idempotency_key"] === payload["idempotency_key"])) return { data: null, error: { code: "23505", message: "dup" } };
@@ -22,7 +27,8 @@ function fakeDb(t: Record<string, Row[]>) {
     const q: any = {
       select: () => q, insert: (p: Row) => { op = "insert"; payload = p; return q; }, update: (p: Row) => { op = "update"; payload = p; return q; },
       eq: (k: string, v: unknown) => { f.push((r) => r[k] === v); return q; }, in: (k: string, v: unknown[]) => { f.push((r) => v.includes(r[k])); return q; },
-      gt: (k: string, v: any) => { f.push((r) => r[k] > v); return q; }, limit: () => q,
+      gt: (k: string, v: any) => { f.push((r) => r[k] > v); return q; }, lt: (k: string, v: any) => { f.push((r) => r[k] < v); return q; },
+      order: (key: string, opts: { ascending: boolean }) => { order = { key, ascending: opts.ascending }; return q; }, limit: (n: number) => { maxRows = n; return q; },
       maybeSingle: async () => { const r = exec(); return { ...r, data: Array.isArray(r.data) ? r.data[0] ?? null : r.data }; },
       single: async () => { const r = exec(); return { ...r, data: Array.isArray(r.data) ? r.data[0] ?? null : r.data }; },
       then: (res: (v: unknown) => unknown) => Promise.resolve(exec()).then(res),
@@ -50,10 +56,25 @@ describe("automatic reply to real customers", () => {
   it("sends the checked reply once when a version is live", async () => {
     const t = base("active"); run.mockResolvedValue(result("reply")); const db = fakeDb(t);
     expect((await autoReply(db, input())).status).toBe("sent");
-    expect(run).toHaveBeenCalledWith(expect.anything(), "w1", "بكام التيشيرت؟", "live");
+    expect(run).toHaveBeenCalledWith(expect.anything(), "w1", "بكام التيشيرت؟", "live", { recentMessages: [] });
     expect(t["manual_outbox"]?.[0]).toMatchObject({ body: "السعر 500 ج.م", status: "approved", conversation_id: "c1" });
     expect((await autoReply(db, input())).status).toBe("duplicate");
     expect(deliver).toHaveBeenCalledTimes(1);
+  });
+  it("passes the latest 10 customer and system messages in chronological order", async () => {
+    const t = base("active");
+    const history = Array.from({ length: 12 }, (_, i) => ({
+      id: `old-${i}`, conversation_id: "c1", direction: i % 2 ? "outbound" : "inbound", body: `رسالة ${i + 1}`,
+      created_at: `2026-11-30T09:${String(40 + i).padStart(2, "0")}:00Z`,
+    }));
+    t["messages"] = [...history, ...t["messages"]!];
+    run.mockResolvedValue(result("reply"));
+    await autoReply(fakeDb(t), input());
+    const recentMessages = run.mock.calls[0]?.[4]?.recentMessages;
+    expect(recentMessages).toHaveLength(10);
+    expect(recentMessages[0]).toMatchObject({ body: "رسالة 3", direction: "inbound" });
+    expect(recentMessages[9]).toMatchObject({ body: "رسالة 12", direction: "outbound" });
+    expect(recentMessages.some((m: Row) => m["body"] === "بكام التيشيرت؟")).toBe(false);
   });
   it("never answers a conversation a staff member holds", async () => {
     expect((await autoReply(fakeDb(base("active", "needs_human")), input())).status).toBe("skipped");

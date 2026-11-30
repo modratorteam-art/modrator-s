@@ -7,7 +7,11 @@ export interface CatalogProduct { id: string; name: string; price: number | null
 /** Fixed C15 instruction: the AI only maps the customer's words onto real catalog ids, never invents one. */
 export const C15_INSTRUCTIONS = `أنت تطابق كلام العميل (قد يكون بالعامية أو به أخطاء إملائية) مع منتج من القائمة المعطاة فقط.
 أعد JSON فقط: {"productId":"<id من القائمة>"|null,"variant":"<اسم المتغير كما في القائمة>"|null}.
-اختر variant فقط إن ذكر العميل المتغير صراحة (مثل جملة/قطاعي/مقاس). إن لم يطابق أي منتج أعد productId null.`;
+اقرأ رسالة العميل الحالية مع سياق آخر 10 رسائل من العميل وردود النظام.
+إذا كان العميل يجيب على سؤال سابق من النظام عن خيارات منتج محدد، اعتمد productId لهذا المنتج حتى لو لم يكرر العميل اسمه.
+اختر variant إن ذكره العميل صراحة في رسالته الحالية (مثل جملة/قطاعي/مقاس)، وطابقه باسم المتغير في القائمة.
+مثال: إذا سأل النظام عن «جملة أو قطاعي» لشنطة محددة ورد العميل «جملة»، أعد productId للشنطة وvariant باسم «جملة» من القائمة.
+إن لم يطابق أي منتج أعد productId null ولا تخترع منتجًا أو متغيرًا.`;
 
 const norm = (s: string) => s.trim().toLowerCase()
   .replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[\u064B-\u0652ـ]/g, "").replace(/\s+/g, " ");

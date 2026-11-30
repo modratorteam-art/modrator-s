@@ -97,12 +97,15 @@ async function assertMember(db: any, ws: string, user: string) {
 /** Sandbox: runs the same runtime pipeline as live, without sending or writing orders. */
 export const simulateMessage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(ws.extend({ message: z.string().trim().min(1).max(2000) }))
+  .inputValidator(ws.extend({
+    message: z.string().trim().min(1).max(2000),
+    recentMessages: z.array(z.object({ direction: z.enum(["inbound", "outbound"]), body: z.string().trim().min(1).max(2000) })).max(10).default([]),
+  }))
   .handler(async ({ data, context }) => {
     await assertMember(context.supabase, data.workspaceId, context.userId);
     const { runArchitecture } = await import("./runtime.server");
     try {
-      return JSON.parse(JSON.stringify(await runArchitecture(context.supabase, data.workspaceId, data.message, "sandbox"))) as import("./runtime.server").RunResult;
+      return JSON.parse(JSON.stringify(await runArchitecture(context.supabase, data.workspaceId, data.message, "sandbox", { recentMessages: data.recentMessages }))) as import("./runtime.server").RunResult;
     } catch (e) {
       const { InsufficientBalanceError } = await import("./billing.server");
       if (e instanceof InsufficientBalanceError) throw new Error(e.message);

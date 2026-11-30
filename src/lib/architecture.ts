@@ -26,7 +26,7 @@ import { publishArchitecture, simulateMessage, stopArchitecture } from "./archit
 export function useSimulate() {
   const s = useScope();
   const run = useServerFn(simulateMessage);
-  return useMutation({ mutationFn: (message: string) => run({ data: { workspaceId: s.workspaceId, message } }) });
+  return useMutation({ mutationFn: (input: { message: string; recentMessages: { direction: "inbound" | "outbound"; body: string }[] }) => run({ data: { workspaceId: s.workspaceId, ...input } }) });
 }
 
 export function usePublishArchitecture() {
