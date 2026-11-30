@@ -22,6 +22,12 @@ describe("pricing tree", () => {
     expect(v.ok).toBe(true);
     expect(verifyClaims("قطاعي 150 ج.م", { prices: [120], numbers: [], phones: [], deliveryPromise: null }).ok).toBe(false);
   });
+  it("chosen variant price wins over the product base price and reaches product-level facts", () => {
+    const both: CatalogProduct = { id: "x", name: "شنطة", price: 200, variants: [{ name: "جملة", price: 120, stock: 5 }] };
+    const d = decidePricing(both, both.variants[0]!);
+    expect(d).toMatchObject({ path: "C09", price: 120 });
+    expect(pricedFacts(both, d).price).toBe(120);
+  });
   it("direct price answers directly", () => {
     expect(decidePricing(direct, null)).toEqual({ path: "C03", price: 90, variant: null });
   });

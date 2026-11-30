@@ -9,7 +9,7 @@ export const C15_INSTRUCTIONS = `أنت تطابق كلام العميل (قد �
 أعد JSON فقط: {"productId":"<id من القائمة>"|null,"variant":"<اسم المتغير كما في القائمة>"|null}.
 اقرأ رسالة العميل الحالية مع سياق آخر 10 رسائل من العميل وردود النظام.
 إذا كان العميل يجيب على سؤال سابق من النظام عن خيارات منتج محدد، اعتمد productId لهذا المنتج حتى لو لم يكرر العميل اسمه.
-اختر variant إن ذكره العميل صراحة في رسالته الحالية (مثل جملة/قطاعي/مقاس)، وطابقه باسم المتغير في القائمة.
+اختر variant إن ذكره العميل في رسالته الحالية أو في سياق المحادثة السابق لنفس المنتج (مثل جملة/قطاعي/مقاس)، واحتفظ به في رسائل المتابعة مثل «بكام» أو «ليه مش عارف السعر» ما لم يغيّره العميل صراحة، وطابقه باسم المتغير في القائمة.
 مثال: إذا سأل النظام عن «جملة أو قطاعي» لشنطة محددة ورد العميل «جملة»، أعد productId للشنطة وvariant باسم «جملة» من القائمة.
 إن لم يطابق أي منتج أعد productId null ولا تخترع منتجًا أو متغيرًا.`;
 
@@ -42,8 +42,8 @@ export type PricingDecision =
   | { path: "K11" };
 
 export function decidePricing(p: CatalogProduct, chosen: CatalogVariant | null): PricingDecision {
-  if (typeof p.price === "number") return { path: "C03", price: p.price, variant: null };
   if (chosen && typeof chosen.price === "number") return { path: "C09", price: chosen.price, variant: chosen };
+  if (typeof p.price === "number") return { path: "C03", price: p.price, variant: null };
   const priced = p.variants.filter((v) => typeof v.price === "number");
   if (priced.length === 1) return { path: "C09", price: priced[0]!.price as number, variant: priced[0]! };
   if (priced.length > 1) return { path: "C08", options: priced.map((v) => v.name) };
@@ -53,7 +53,7 @@ export function decidePricing(p: CatalogProduct, chosen: CatalogVariant | null):
 /** Facts the reply may cite: only the approved price for this decision (none when asking or handing over). */
 export function pricedFacts(p: CatalogProduct, d: PricingDecision) {
   if (d.path === "C03") return { name: p.name, price: d.price, variants: [] };
-  if (d.path === "C09") return { name: p.name, price: null, variants: [{ name: d.variant.name, price: d.price, stock: d.variant.stock }] };
+  if (d.path === "C09") return { name: `${p.name} (${d.variant.name})`, price: d.price, variants: [{ name: d.variant.name, price: d.price, stock: d.variant.stock }] };
   return { name: p.name, price: null, variants: [] };
 }
 
