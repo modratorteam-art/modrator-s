@@ -5,6 +5,7 @@ import { extractJson } from "@/core/ai/json";
 import { verifyClaims, type FactPack } from "@/core/runtime/claims";
 import { canSendAutomatic, isBlocker, LIVE_STATUS, planDataSteps } from "@/core/runtime/guards";
 import { resolveInstructions, RUNTIME_NODES } from "@/core/runtime/instructions";
+import { askVariant, C15_INSTRUCTIONS, catalogForMatching, decidePricing, HANDOVER_PRICE, parseMatch, pricedFacts, type CatalogProduct } from "@/core/runtime/catalog";
 import { HUMAN_INTENTS, INTENT_LABEL, MIN_CONFIDENCE, parseIntent, type Intent } from "@/core/runtime/intent";
 
 export interface TraceStep { code: string; label: string; status: "ok" | "skipped" | "warning" | "failed"; ms: number; detail?: string }
@@ -82,16 +83,32 @@ export async function runArchitecture(db: any, workspaceId: string, message: str
     for (const p of plan.filter((x) => !x.run)) trace.push({ code: p.code, label: p.why, status: "skipped", ms: 0 });
     let items: RunResult["facts"] = [];
     if (plan.find((p) => p.code === "G07")?.run) {
-      items = (await step("G07", "استخراج بيانات المنتجات", async () => {
-        let q = db.from("catalog_items").select("id, name, price, item_variants(name, price, stock, status)").eq("workspace_id", workspaceId).eq("status", "active").limit(5);
-        const term = (product ?? "").replace(/[%,()]/g, " ").trim();
-        if (term) q = q.ilike("name", `%${term}%`);
-        const r = await q; if (r.error) throw new Error(r.error.message);
-        return (r.data ?? []).map((i: any) => ({ name: i.name, price: i.price, variants: (i.item_variants ?? []).filter((v: any) => v.status !== "archived").map((v: any) => ({ name: v.name, price: v.price, stock: v.stock })) }));
+      const all: CatalogProduct[] = (await step("G07", "استخراج بيانات المنتجات", async () => {
+        const r = await db.from("catalog_items").select("id, name, price, item_variants(name, price, stock, status)").eq("workspace_id", workspaceId).eq("status", "active").limit(200);
+        if (r.error) throw new Error(r.error.message);
+        return (r.data ?? []).map((i: any) => ({ id: i.id, name: i.name, price: i.price, variants: (i.item_variants ?? []).filter((v: any) => v.status !== "archived").map((v: any) => ({ name: v.name, price: v.price, stock: v.stock })) }));
       })) ?? [];
-      if (product && !items.length) {
+      // C15: the AI maps colloquial wording onto a real catalog id (names only, no prices); code validates the id.
+      const m = all.length ? await step("C15", "مطابقة المنتج بالذكاء الاصطناعي", async () => {
+        const r = await ai(C15_INSTRUCTIONS, `المنتجات (JSON): ${JSON.stringify(catalogForMatching(all))}\nرسالة العميل: ${message}`, scope, `arch:${runId}:C15`);
+        return parseMatch(extractJson(r.text), all);
+      }) : null;
+      if (m?.product) {
+        trace[trace.length - 1]!.detail = m.product.name + (m.variant ? ` — ${m.variant.name}` : "");
+        const d = decidePricing(m.product, m.variant);
+        if (d.path === "C08") {
+          trace.push({ code: "C08", label: "طلب تحديد المتغير", status: "ok", ms: 0, detail: d.options.join(" / ") });
+          return done({ ...meta, outcome: "clarify", reply: askVariant(m.product.name, d.options), facts: [pricedFacts(m.product, d)] });
+        }
+        if (d.path === "K11") {
+          trace.push({ code: "K11", label: "إحالة لموظف (لا يوجد سعر مسجل)", status: "ok", ms: 0 });
+          return done({ ...meta, outcome: "human", reply: HANDOVER_PRICE, facts: [pricedFacts(m.product, d)] });
+        }
+        trace.push({ code: d.path, label: d.path === "C03" ? "سعر مباشر للمنتج" : "اعتماد سعر المتغير", status: "ok", ms: 0, detail: `${d.variant ? d.variant.name + ": " : ""}${d.price} ج.م` });
+        items = [pricedFacts(m.product, d)];
+      } else if (product || intent === "product_inquiry" || intent === "purchase") {
         trace.push({ code: "H", label: "حزمة الحقائق", status: "warning", ms: 0, detail: "المنتج غير موجود في الكتالوج" });
-        return done({ ...meta, outcome: "reply", reply: `للأسف مش لاقي "${product}" عندنا حاليًا. تحب أرشح لك منتجات متاحة؟` });
+        return done({ ...meta, outcome: "reply", reply: product ? `للأسف مش لاقي "${product}" عندنا حاليًا. تحب أرشح لك منتجات متاحة؟` : CLARIFY });
       }
     }
     const facts: FactPack = {
