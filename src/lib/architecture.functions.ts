@@ -88,3 +88,47 @@ export const saveArchitecture = createServerFn({ method: "POST" })
     if (logs.length) { const r = await db.from("architecture_change_logs").insert(logs); if (r.error) throw new Error(r.error.message); }
     return { ok: true as const, conflicts: [] as { id: string; code: string }[] };
   });
+
+async function assertMember(db: any, ws: string, user: string) {
+  const ok = await db.rpc("is_workspace_member", { _ws: ws, _user: user });
+  if (ok.error || !ok.data) throw new Error("ليست لديك صلاحية على هذه المساحة");
+}
+
+/** Sandbox: runs the same runtime pipeline as live, without sending or writing orders. */
+export const simulateMessage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(ws.extend({ message: z.string().trim().min(1).max(2000) }))
+  .handler(async ({ data, context }) => {
+    await assertMember(context.supabase, data.workspaceId, context.userId);
+    const { runArchitecture } = await import("./runtime.server");
+    try {
+      return JSON.parse(JSON.stringify(await runArchitecture(context.supabase, data.workspaceId, data.message, "sandbox"))) as import("./runtime.server").RunResult;
+    } catch (e) {
+      const { InsufficientBalanceError } = await import("./billing.server");
+      if (e instanceof InsufficientBalanceError) throw new Error(e.message);
+      throw e;
+    }
+  });
+
+/** Publish gate: audits blocker nodes and links, then makes this version the only published one (previous → archived). */
+export const publishArchitecture = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(ws.extend({ versionId: z.string().uuid() }))
+  .handler(async ({ data, context }) => {
+    const db = context.supabase as any;
+    await assertMember(db, data.workspaceId, context.userId);
+    const v = (await db.from("architecture_versions").select("id, status").eq("id", data.versionId).eq("workspace_id", data.workspaceId).maybeSingle()).data;
+    if (!v) throw new Error("النسخة غير موجودة");
+    const nodes = (await db.from("architecture_nodes").select("id, node_code").eq("architecture_version_id", v.id)).data ?? [];
+    const code = new Map<string, string>(nodes.map((n: any) => [n.id, n.node_code]));
+    const conns = (await db.from("architecture_connections").select("source_node_id, target_node_id").eq("architecture_version_id", v.id)).data ?? [];
+    const { auditForPublish } = await import("@/core/runtime/guards");
+    const problems = auditForPublish(nodes.map((n: any) => ({ code: n.node_code })), conns.map((c: any) => ({ from: code.get(c.source_node_id) ?? "?", to: code.get(c.target_node_id) ?? "?" })));
+    if (problems.length) return { ok: false as const, problems };
+    const prev = await db.from("architecture_versions").update({ status: "archived" }).eq("workspace_id", data.workspaceId).eq("status", "published").neq("id", v.id);
+    if (prev.error) throw new Error(prev.error.message);
+    const r = await db.from("architecture_versions").update({ status: "published" }).eq("id", v.id);
+    if (r.error) throw new Error(r.error.message);
+    await db.from("architecture_change_logs").insert({ architecture_version_id: v.id, entity_type: "version", entity_id: v.id, operation: "publish", new_value: { status: "published" }, changed_by: context.userId });
+    return { ok: true as const, problems: [] as string[] };
+  });

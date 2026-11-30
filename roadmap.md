@@ -1,9 +1,8 @@
 # Roadmap
-## Current request: remove the current customer-reply architecture completely
-- [ ] Remove its pages, navigation entries and components
-- [ ] Remove engine code (eleven-stage engine, guidance cards, reply conditions, record actions, queue/debounce) and unlink channels/chat from it
-- [ ] Drop its tables, functions and settings columns (needs owner approval of the destructive migration)
-- [ ] Delete the store-owner assistant page, code and conversation tables (owner confirmed)
-- [ ] Delete test conversations, their messages and test customers (owner confirmed)
-- [ ] Preserve standalone Facebook comment welcome replies; remove their engine dependencies
-- [ ] Verify build, tests and that inbound storage + manual reply still work; update AGENTS.md and memory
+## Architecture → live reply engine (phased, gated)
+- [x] Phase 1: deterministic claim verifier, intent validation, blocker/non-blocker nodes (src/core/runtime)
+- [x] Phase 2: G-stage dependency plan, pre-send human lock, action idempotency (architecture_action_executions)
+- [x] Phase 3: publish gate (one published version, audit) + sandbox simulator on the architecture page
+- [x] Phase 4: unit tests for the critical rules
+- [ ] Phase 5: pilot gate — wire runtime into the live webhook worker (waits on owner sandbox testing + approval)
+- [ ] Customer profile (G08), shipping/policy facts and order actions (K08–K10) in the runtime

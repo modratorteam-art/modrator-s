@@ -527,6 +527,53 @@ export type Database = {
           },
         ]
       }
+      architecture_action_executions: {
+        Row: {
+          action_type: string
+          conversation_id: string | null
+          created_at: string
+          id: string
+          idempotency_key: string
+          mode: string
+          result: Json
+          status: string
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          action_type: string
+          conversation_id?: string | null
+          created_at?: string
+          id?: string
+          idempotency_key: string
+          mode?: string
+          result?: Json
+          status?: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          action_type?: string
+          conversation_id?: string | null
+          created_at?: string
+          id?: string
+          idempotency_key?: string
+          mode?: string
+          result?: Json
+          status?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "architecture_action_executions_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       architecture_change_logs: {
         Row: {
           architecture_version_id: string

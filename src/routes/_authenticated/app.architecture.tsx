@@ -9,6 +9,7 @@ import { useScope } from "@/lib/scope";
 type ArchRow = any;
 type ArchitectureData = { version: any; stages: any[]; paths: any[]; lines: any[]; nodes: any[]; fields: any[]; sources: any[]; connections: any[]; inputs: any[]; outputs: any[]; nodeSources: any[] };
 import { emptyEdits, initHistory, pendingCount, pushHistory, redo, undo, type EditState, type History, type NodePatch } from "@/core/architecture/history";
+import { PublishButton, SandboxPanel } from "@/components/app/architecture-sandbox";
 import { LoadingState, ErrorState, PageHeader } from "@/components/app/states";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -108,7 +109,7 @@ function Editor({ data }: { data: ArchitectureData }) {
   };
 
   const sel = selected ? byId.get(selected) : undefined;
-  const statusLabel = data.version.status === "draft" ? "مسودة غير معتمدة" : data.version.status === "active" ? "معتمدة" : "مؤرشفة";
+  const statusLabel = data.version.status === "draft" ? "مسودة غير معتمدة" : data.version.status === "published" ? "معتمدة للتشغيل" : "مؤرشفة";
 
   return (
     <div className="space-y-4 p-4 md:p-6">
@@ -122,9 +123,12 @@ function Editor({ data }: { data: ArchitectureData }) {
           <Button size="sm" variant="outline" onClick={() => setHist(undo)} disabled={!hist.past.length} aria-label="تراجع"><Undo2 className="size-4" /></Button>
           <Button size="sm" variant="outline" onClick={() => setHist(redo)} disabled={!hist.future.length} aria-label="إعادة"><Redo2 className="size-4" /></Button>
           {dirty > 0 && <Button size="sm" variant="outline" onClick={exportDraft}><Download className="size-4" />تصدير احتياطي</Button>}
+          <PublishButton versionId={data.version.id} status={data.version.status} />
           <Button size="sm" onClick={() => doSave()} disabled={!dirty || save.isPending || data.version.is_locked}><Save className="size-4" />{save.isPending ? "جارٍ الحفظ…" : "حفظ التعديلات"}</Button>
         </div>
       </div>
+
+      <SandboxPanel />
 
       <div className="hidden md:block">
         <Canvas nodes={nodes} connections={connections} byId={byId} stageCode={stageCode} linkFrom={linkFrom}

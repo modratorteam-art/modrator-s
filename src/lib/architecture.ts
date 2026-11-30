@@ -20,3 +20,21 @@ export function useSaveArchitecture() {
     onSuccess: (r) => { if (r.ok) qc.invalidateQueries({ queryKey: architectureKey(s.workspaceId) }); },
   });
 }
+
+import { publishArchitecture, simulateMessage } from "./architecture.functions";
+
+export function useSimulate() {
+  const s = useScope();
+  const run = useServerFn(simulateMessage);
+  return useMutation({ mutationFn: (message: string) => run({ data: { workspaceId: s.workspaceId, message } }) });
+}
+
+export function usePublishArchitecture() {
+  const s = useScope();
+  const qc = useQueryClient();
+  const pub = useServerFn(publishArchitecture);
+  return useMutation({
+    mutationFn: (versionId: string) => pub({ data: { workspaceId: s.workspaceId, versionId } }),
+    onSuccess: (r) => { if (r.ok) qc.invalidateQueries({ queryKey: architectureKey(s.workspaceId) }); },
+  });
+}
