@@ -83,7 +83,6 @@ function Orders() {
                   <p className="text-sm text-muted-foreground"><span dir="ltr">{o.phone ?? "—"}</span> · {fmtMoney(o.total, o.currency)}</p>
                 </div>
                 <span className="flex flex-wrap justify-end items-center gap-1">
-                  {o.is_test && <Badge variant="outline">تجريبي</Badge>}
                   <Badge variant="secondary">{ORDER_STATUS[o.status]}</Badge>
                   <Badge variant="outline">{orderLifecycle(o.status) === 'closed' ? 'مغلق' : 'نشط'}</Badge>
                   <ActiveSwitch scope={s} source="orders" id={o.id} active={o.is_active} />

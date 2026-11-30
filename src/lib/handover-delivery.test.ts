@@ -87,7 +87,7 @@ function seed(channel: "messenger" | "whatsapp") {
         workspace_id: "wA",
         system: "services",
         conversation_id: "c1",
-        reply_draft_id: "d1",
+        manual_reply_id: "d1",
         channel,
         status: "pending",
         attempts: 0,
@@ -98,19 +98,16 @@ function seed(channel: "messenger" | "whatsapp") {
         last_error: null,
       },
     ],
-    reply_drafts: [
+    manual_outbox: [
       {
         id: "d1",
         workspace_id: "wA",
         system: "services",
-        node_id: "engine2:run1",
-        sources: { engine: "engine2", run_id: "run1", revision: "rev1" },
-        origin: "engine",
         status: "approved",
         body: "أهلًا بك",
         attachments: [],
         conversation_id: "c1",
-        conversations: { auto_reply_paused: false, customer_id: "cu1" },
+        conversations: { customer_id: "cu1" },
       },
     ],
     customer_channels: [
@@ -120,10 +117,6 @@ function seed(channel: "messenger" | "whatsapp") {
       { conversation_id: "c1", direction: "inbound", created_at: new Date().toISOString() },
     ],
     channel_connections: [{ workspace_id: "wA", system: "services", channel, last_error: null }],
-    // The delivery gate only sends drafts written by the currently selected engine revision.
-    system_settings: [
-      { workspace_id: "wA", system: "services", active_reply_engine: "engine2", reply_engine_revision: "rev1" },
-    ],
   };
 }
 const respond = (status: number, body: string) =>
@@ -150,7 +143,7 @@ describe("Messenger delivery on a handover conflict", () => {
       outcome: "failed_permanent",
       http_status: 400,
     });
-    expect(tables["reply_drafts"]![0]!["status"]).toBe("send_failed");
+    expect(tables["manual_outbox"]![0]!["status"]).toBe("send_failed");
     expect(tables["messages"]!.filter((m) => m["direction"] === "outbound")).toHaveLength(0);
     expect(tables["audit_logs"]![0]).toMatchObject({
       action: "delivery.failed",

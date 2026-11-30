@@ -101,7 +101,7 @@ export const sendReplyDraft = createServerFn({ method: "POST" })
   .inputValidator(z.object({ draftId: z.string().uuid() }))
   .handler(async ({ data, context }) => {
     // RLS read proves the caller is a member of the draft's workspace.
-    const d = (await context.supabase.from("reply_drafts").select("id, status").eq("id", data.draftId).maybeSingle()).data;
+    const d = (await context.supabase.from("manual_outbox").select("id, status").eq("id", data.draftId).maybeSingle()).data;
     if (!d) throw new Error("الرد غير موجود");
     if (d.status !== "approved") throw new Error("يجب اعتماد الرد قبل إرساله");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -114,7 +114,7 @@ export const resolveDelivery = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(z.object({ deliveryId: z.string().uuid(), action: z.enum(["resend", "mark_failed"]) }))
   .handler(async ({ data, context }) => {
-    const del = (await context.supabase.from("outbound_deliveries").select("id, workspace_id, system, status, reply_draft_id").eq("id", data.deliveryId).maybeSingle()).data;
+    const del = (await context.supabase.from("outbound_deliveries").select("id, workspace_id, system, status, manual_reply_id").eq("id", data.deliveryId).maybeSingle()).data;
     if (!del) throw new Error("العملية غير موجودة");
     await requireAdmin(context.supabase, del.workspace_id, context.userId);
     if (!["unknown", "exhausted", "failed"].includes(del.status)) throw new Error("هذه العملية لا تحتاج مراجعة");
@@ -123,12 +123,12 @@ export const resolveDelivery = createServerFn({ method: "POST" })
     await audit(supabaseAdmin, { workspace_id: del.workspace_id, system: del.system, actor_id: context.userId, action: `delivery.review.${data.action}`, target: del.id, details: { from: del.status } });
     if (data.action === "mark_failed") {
       await supabaseAdmin.from("outbound_deliveries").update({ status: "failed" }).eq("id", del.id);
-      await supabaseAdmin.from("reply_drafts").update({ status: "send_failed" }).eq("id", del.reply_draft_id);
+      await supabaseAdmin.from("manual_outbox").update({ status: "send_failed" }).eq("id", del.manual_reply_id);
       return { status: "failed" };
     }
     // Explicit human decision to resend (operator accepts duplicate risk for "unknown").
     await supabaseAdmin.from("outbound_deliveries").update({ status: "retry", next_attempt_at: new Date().toISOString(), max_attempts: 99 }).eq("id", del.id).eq("status", del.status);
-    await supabaseAdmin.from("reply_drafts").update({ status: "approved" }).eq("id", del.reply_draft_id);
+    await supabaseAdmin.from("manual_outbox").update({ status: "approved" }).eq("id", del.manual_reply_id);
     return attemptDelivery(supabaseAdmin, del.id);
   });
 

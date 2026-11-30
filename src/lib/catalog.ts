@@ -82,7 +82,7 @@ export function useSaveItem(s: Scope) {
   });
 }
 
-/** Permanent delete (owner/admin): variants, FAQs and fields go with it; guidance cards drop it from their scope. */
+/** Permanent delete (owner/admin): variants, FAQs and fields go with it. */
 export function useDeleteItem(s: Scope) {
   const qc = useQueryClient();
   return useMutation({
@@ -90,7 +90,7 @@ export function useDeleteItem(s: Scope) {
       const rows = must(await supabase.from("catalog_items").delete().eq("id", id).eq("workspace_id", s.workspaceId).select("id"));
       if (!rows?.length) throw new Error("لا تملك صلاحية الحذف");
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["catalog", ...scopeKey(s)] }); qc.invalidateQueries({ queryKey: ["guidance", ...scopeKey(s)] }); qc.invalidateQueries({ queryKey: ["dashboard", ...scopeKey(s)] }); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["catalog", ...scopeKey(s)] }); qc.invalidateQueries({ queryKey: ["dashboard", ...scopeKey(s)] }); },
   });
 }
 

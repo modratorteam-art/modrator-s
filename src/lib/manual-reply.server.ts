@@ -9,9 +9,9 @@ export async function manualReply(db: DB, userId: string, a: { conversationId: s
   if (conv.error) throw new Error(conv.error.message);
   if (!conv.data) throw new Error("المحادثة غير موجودة");
   const lastIn = await db.from("messages").select("id").eq("conversation_id", conv.data.id).eq("direction", "inbound").order("created_at", { ascending: false }).limit(1).maybeSingle();
-  const draft = await db.from("reply_drafts").insert({
+  const draft = await db.from("manual_outbox").insert({
     workspace_id: conv.data.workspace_id, system: conv.data.system, conversation_id: conv.data.id, message_id: lastIn.data?.id ?? null,
-    origin: "manual", mode: "human", body: a.body, status: "approved", created_by: userId, attachments: a.attachments ?? [],
+    body: a.body, status: "approved", created_by: userId, attachments: a.attachments ?? [],
   }).select("id").single();
   if (draft.error) throw new Error(draft.error.message);
   return { draftId: draft.data.id };

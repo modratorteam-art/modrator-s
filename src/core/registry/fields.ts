@@ -1,11 +1,11 @@
 // Pure rules for account-defined data fields (mirrors the validate_data_field trigger).
-export type FieldScope = "item" | "variant" | "customer" | "order" | "guidance" | "offer" | "faq";
+export type FieldScope = "item" | "variant" | "customer" | "order";
 
 export const FIELD_TYPES = ["text", "long_text", "number", "money", "list", "boolean", "date"] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 export const FIELD_TYPE_LABELS: Record<FieldType, string> = { text: "نص قصير", long_text: "نص طويل", number: "رقم", money: "مبلغ", list: "قائمة (مفصولة بفواصل)", boolean: "نعم / لا", date: "تاريخ" };
-export const FIELD_SCOPES: FieldScope[] = ["item", "variant", "customer", "order", "guidance", "offer", "faq"];
-export const FIELD_SCOPE_LABELS: Record<FieldScope, string> = { item: "المنتج / الخدمة", variant: "المتغير / الباقة", customer: "العميل", order: "الطلب / الحجز", guidance: "بطاقة التوجيه", offer: "العرض", faq: "السؤال الشائع" };
+export const FIELD_SCOPES: FieldScope[] = ["item", "variant", "customer", "order"];
+export const FIELD_SCOPE_LABELS: Record<FieldScope, string> = { item: "المنتج / الخدمة", variant: "المتغير / الباقة", customer: "العميل", order: "الطلب / الحجز" };
 /** Field keys are always generated (never typed) so two fields can never collide. */
 export function generateFieldKey(rand: () => number = Math.random): string {
   let out = "f_";

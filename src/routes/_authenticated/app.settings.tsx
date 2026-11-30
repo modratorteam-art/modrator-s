@@ -21,9 +21,9 @@ export const Route = createFileRoute("/_authenticated/app/settings")({
   head: () => ({
     meta: [
       { title: "الإعدادات — Modrator" },
-      { name: "description", content: "إعدادات الحساب والرد الآلي والقنوات والصلاحيات" },
+      { name: "description", content: "إعدادات الحساب والقنوات والصلاحيات" },
       { property: "og:title", content: "الإعدادات — Modrator" },
-      { property: "og:description", content: "إعدادات الحساب والرد الآلي والقنوات والصلاحيات" },
+      { property: "og:description", content: "إعدادات الحساب والقنوات والصلاحيات" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],

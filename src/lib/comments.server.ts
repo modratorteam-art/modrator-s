@@ -5,8 +5,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { PUBLIC_COMMENT_REPLY, clampMessengerText, parseFeedComments, welcomeReply, type FeedComment } from "@/core/channels/comments";
 import { healMessenger, isPlaceholderName } from "@/core/channels/identity";
-import { selectedEngine } from '@/core/engine2/selection';
-import { assertEngineCurrent } from './reply-engine-selection.server';
 
 type DB = SupabaseClient<Database>;
 type Scope = { workspace_id: string; system: Database["public"]["Enums"]["business_system"] };
@@ -25,7 +23,7 @@ export async function handlePageComments(db: DB, payload: unknown): Promise<{ co
 class Transient extends Error {}
 
 export async function handleComment(db: DB, c: FeedComment): Promise<CommentResult> {
-  const conn = (await db.from("channel_connections").select("id, workspace_id, system, external_id").eq("channel", "messenger").eq("external_id", c.pageId).maybeSingle()).data;
+  const conn = (await db.from("channel_connections").select("id, workspace_id, system, external_id, comment_auto_reply_enabled").eq("channel", "messenger").eq("external_id", c.pageId).maybeSingle()).data;
   if (!conn) return "unrouted";
   if (c.fromId === c.pageId) return "skipped";
   const scope: Scope = { workspace_id: conn.workspace_id, system: conn.system };
@@ -48,12 +46,8 @@ export async function handleComment(db: DB, c: FeedComment): Promise<CommentResu
   await update({ attempts: row.attempts + 1, status: "processing" });
 
   try {
-    const settingsResult = await db.from("system_settings").select("auto_reply_enabled,active_reply_engine,reply_engine_revision").eq("workspace_id", scope.workspace_id).eq("system", scope.system).maybeSingle();
-    if (settingsResult.error) throw new Error(settingsResult.error.message);
-    const settings = settingsResult.data;
-    const activeEngine = selectedEngine(settings?.active_reply_engine);
-    if (activeEngine === 'off' || (settings && settings.auto_reply_enabled === false)) {
-      await update({ status: "skipped", error: "الرد الآلي متوقف من الإعدادات" });
+    if (!conn.comment_auto_reply_enabled) {
+      await update({ status: "skipped", error: "الرد على التعليقات متوقف" });
       return "skipped";
     }
     const { pageTokenFor, graphVersionCached, graphSend } = await import("./meta.server");
@@ -64,23 +58,20 @@ export async function handleComment(db: DB, c: FeedComment): Promise<CommentResu
     // 1) Customer (real name from the comment) + Messenger conversation tied to this page and workspace.
     const customerId = await upsertCustomer(db, scope, c);
     const conv = await openConversation(db, scope, customerId);
-    const messageId = await logInbound(db, scope, conv.id, c);
+    await logInbound(db, scope, conv.id, c);
     await update({ customer_id: customerId, conversation_id: conv.id });
 
     // 2) Public reply under the comment (once).
     let publicError: string | null = null;
     if (!row.public_reply_id) {
-      await assertEngineCurrent(db, scope, 'engine2', settings?.reply_engine_revision ?? null);
       const pub = await graphSend("POST", `${G}/${c.commentId}/comments`, token, { message: PUBLIC_COMMENT_REPLY }).catch((e) => ({ ok: false, status: 0, json: null, text: String(e) }));
       if (pub.ok && pub.json?.id) await update({ public_reply_id: String(pub.json.id) });
       else { publicError = `الرد العام: ${metaErr(pub)}`; if (pub.status === 0 || pub.status >= 500) throw new Transient(publicError); }
     }
 
-    // 3) Private reply text: the AI's own reply to the comment when one is ready to send, else welcome + products.
+    // 3) Standalone private welcome reply, independent of customer reply engines.
     if (!row.private_reply_id) {
-      const smart = conv.paused ? null : await smartReply(db, conv.id, messageId, c);
-      const text = clampMessengerText(smart?.body.trim() || await fallbackText(db, scope, c));
-      await assertEngineCurrent(db, scope, 'engine2', settings?.reply_engine_revision ?? null);
+      const text = clampMessengerText(await fallbackText(db, scope, c));
       const priv = await graphSend("POST", `${G}/me/messages`, token, { recipient: { comment_id: c.commentId }, message: { text } }).catch((e) => ({ ok: false, status: 0, json: null, text: String(e) }));
       if (!priv.ok || !priv.json?.message_id) {
         const err = `الرد الخاص: ${metaErr(priv)}`;
@@ -89,8 +80,8 @@ export async function handleComment(db: DB, c: FeedComment): Promise<CommentResu
         return "failed";
       }
       const mid = String(priv.json.message_id), rid = priv.json.recipient_id ? String(priv.json.recipient_id) : null;
-      await recordPrivateReply(db, scope, conv.id, customerId, mid, rid, c.fromId, text, smart?.draftId ?? null);
-      await update({ private_reply_id: mid, recipient_id: rid, reply_source: smart ? "ai" : "welcome" });
+      await recordPrivateReply(db, scope, conv.id, customerId, mid, rid, c.fromId, text);
+      await update({ private_reply_id: mid, recipient_id: rid, reply_source: "welcome" });
     }
     await update({ status: publicError ? "partial" : "replied", error: publicError });
     return publicError ? "partial" : "replied";
@@ -124,15 +115,15 @@ async function upsertCustomer(db: DB, scope: Scope, c: FeedComment): Promise<str
   return cust.data.id;
 }
 
-async function openConversation(db: DB, scope: Scope, customerId: string): Promise<{ id: string; paused: boolean }> {
-  const latest = (await db.from("conversations").select("id, status, auto_reply_paused").eq("workspace_id", scope.workspace_id).eq("system", scope.system).eq("customer_id", customerId).eq("channel", "messenger").eq("is_test", false).order("created_at", { ascending: false }).limit(1)).data?.[0];
+async function openConversation(db: DB, scope: Scope, customerId: string): Promise<{ id: string }> {
+  const latest = (await db.from("conversations").select("id, status").eq("workspace_id", scope.workspace_id).eq("system", scope.system).eq("customer_id", customerId).eq("channel", "messenger").order("created_at", { ascending: false }).limit(1)).data?.[0];
   if (latest) {
     if (latest.status === "closed") await db.from("conversations").update({ status: "open" }).eq("id", latest.id);
-    return { id: latest.id, paused: latest.auto_reply_paused };
+    return { id: latest.id };
   }
   const r = await db.from("conversations").insert({ ...scope, customer_id: customerId, channel: "messenger", status: "open", subject: "تعليق على منشور" }).select("id").single();
   if (r.error) throw new Error(r.error.message);
-  return { id: r.data.id, paused: false };
+  return { id: r.data.id };
 }
 
 async function logInbound(db: DB, scope: Scope, conversationId: string, c: FeedComment): Promise<string> {
@@ -150,38 +141,15 @@ async function logInbound(db: DB, scope: Scope, conversationId: string, c: FeedC
   return ex.data.id;
 }
 
-/** Run the approved eleven-stage reply engine on the comment (same rules, cards and products as a chat message) and take its auto reply. */
-async function smartReply(db: DB, conversationId: string, messageId: string, c: FeedComment): Promise<{ draftId: string; body: string } | null> {
-  if (!c.message.trim()) return null;
-  try {
-    const { processEvent } = await import("./engine.server");
-    const { withConversationLease } = await import("./lease.server");
-    await withConversationLease(conversationId, (lease) =>
-      processEvent(db, null, { conversationId, eventType: "customer_message", text: c.message, messageId, dedupeKey: `comment:${c.commentId}` }, undefined, { lease }));
-  } catch (e) {
-    console.error("comment smart reply failed", e instanceof Error ? e.message : e);
-  }
-  // Also covers retries: the engine dedupes the event, so read the draft it already wrote for this message.
-  const d = (await db.from("reply_drafts").select("id, body, status, origin, mode").eq("conversation_id", conversationId).eq("message_id", messageId).order("created_at", { ascending: false }).limit(1)).data?.[0];
-  if (!d || d.origin !== "engine" || d.mode !== "auto" || d.status !== "approved" || !d.body.trim()) return null;
-  return { draftId: d.id, body: d.body };
-}
-
 async function fallbackText(db: DB, scope: Scope, c: FeedComment) {
   const items = (await db.from("catalog_items").select("name, price, currency").eq("workspace_id", scope.workspace_id).eq("system", scope.system).eq("status", "active").order("created_at", { ascending: true }).limit(5)).data ?? [];
   return welcomeReply(c.fromName, items);
 }
 
-async function recordPrivateReply(db: DB, scope: Scope, conversationId: string, customerId: string, mid: string, rid: string | null, fromId: string, text: string, draftId: string | null) {
+async function recordPrivateReply(db: DB, scope: Scope, conversationId: string, customerId: string, mid: string, rid: string | null, fromId: string, text: string) {
   const ts = new Date().toISOString();
   const m = await db.from("messages").insert({ ...scope, conversation_id: conversationId, direction: "outbound", body: text, external_id: mid });
   if (m.error && m.error.code !== "23505") console.error("private reply log failed", m.error.message);
-  if (draftId) {
-    // Same idempotency key deliverDraft uses, so the draft can never be sent a second time.
-    const del = await db.from("outbound_deliveries").insert({ ...scope, conversation_id: conversationId, reply_draft_id: draftId, channel: "messenger", idempotency_key: `draft:${draftId}`, status: "accepted", attempts: 1, external_message_id: mid });
-    if (del.error && del.error.code !== "23505") console.error("private reply delivery row failed", del.error.message);
-    await db.from("reply_drafts").update({ status: "sent", sent_at: ts }).eq("id", draftId).eq("status", "approved");
-  }
   await db.from("conversations").update({ last_message_at: ts }).eq("id", conversationId);
   await db.from("channel_connections").update({ last_outbound_at: ts }).eq("workspace_id", scope.workspace_id).eq("system", scope.system).eq("channel", "messenger");
   // Meta returns the customer's Messenger id for the private reply; link it when it differs from the comment author id.

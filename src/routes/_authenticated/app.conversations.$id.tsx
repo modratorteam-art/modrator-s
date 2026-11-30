@@ -72,7 +72,7 @@ function ConversationPage() {
           onSend={async (body, attachments) => {
             const r = await manual.mutateAsync({ body, attachments });
             const out = await sendDraft.mutateAsync(r.draftId) as { status?: string; error?: string | null } | undefined;
-            if (out?.status && !["accepted", "sent", "simulated"].includes(out.status)) toast.warning(`لم يُرسل الرد: ${out.error ?? out.status}`);
+            if (out?.status && !["accepted", "sent"].includes(out.status)) toast.warning(`لم يُرسل الرد: ${out.error ?? out.status}`);
           }} />
       }
     >

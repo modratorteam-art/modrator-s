@@ -9,7 +9,7 @@ describe("data field definitions", () => {
   });
   it("rejects unknown scope", () => expect(validateFieldDef({ key: "x_1", label: "خانة", scope: "booking_x", data_type: "text" })).toBe("نطاق الخانة غير صالح"));
   it("rejects unknown type", () => expect(validateFieldDef({ key: "x_1", label: "خانة", scope: "variant", data_type: "json" })).toBe("نوع الخانة غير صالح"));
-  it("requires a label", () => expect(validateFieldDef({ key: "x_1", label: " ", scope: "offer", data_type: "text" })).toBe("اسم الخانة مطلوب"));
+  it("requires a label", () => expect(validateFieldDef({ key: "x_1", label: " ", scope: "item", data_type: "text" })).toBe("اسم الخانة مطلوب"));
 });
 
 describe("field values", () => {

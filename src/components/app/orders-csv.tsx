@@ -21,7 +21,7 @@ function downloadBlob(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-export function OrdersCsvBar({ orders }: { orders: (CsvOrder & { is_test: boolean })[] }) {
+export function OrdersCsvBar({ orders }: { orders: CsvOrder[] }) {
   const s = useScope();
   const canEdit = s.role === "owner" || s.role === "admin";
   const input = useRef<HTMLInputElement>(null);
@@ -30,7 +30,7 @@ export function OrdersCsvBar({ orders }: { orders: (CsvOrder & { is_test: boolea
   const pixel = useFlushPixel(s);
 
   const download = () => {
-    const real = orders.filter((o) => !o.is_test);
+    const real = orders;
     if (!real.length) { toast.info("لا توجد طلبات للتنزيل"); return; }
     const day = new Date().toISOString().slice(0, 10);
     downloadBlob(new Blob([ordersToCsv(real, ORDER_STATUS)], { type: "text/csv;charset=utf-8" }), `orders-${day}.csv`);

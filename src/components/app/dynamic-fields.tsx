@@ -5,7 +5,9 @@ import { toast } from "sonner";
 import { useScope } from "@/lib/scope";
 import { dataFieldsQuery, recordValuesQuery, useDeleteDataField, useSaveDataField, useSaveFieldValue, useSaveRecordValues, useSetDataFieldActive, type DataField, type FieldValue } from "@/lib/fields";
 import { FIELD_SCOPE_LABELS, FIELD_TYPES, FIELD_TYPE_LABELS, generateFieldKey, type FieldType } from "@/core/registry/fields";
-type FieldScope = "item" | "variant" | "customer" | "order" | "guidance" | "offer" | "faq";
+import type { FieldScope as BaseScope } from "@/core/registry/fields";
+type FieldScope = BaseScope | "faq";
+const scopeLabel = (s: FieldScope) => s === "faq" ? "السؤال الشائع" : FIELD_SCOPE_LABELS[s];
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -44,10 +46,10 @@ export function ScopedFieldsManager({ scope, defaultOpen = false }: { scope: Fie
   const fields = (q.data ?? []).filter((f) => f.scope === scope);
   return (
     <div className="space-y-2 rounded-md border border-dashed p-3">
-      <button type="button" className="text-sm font-medium text-primary" onClick={() => setOpen((o) => !o)}>{open ? "إخفاء تخصيص النموذج" : `تخصيص خانات نموذج ${FIELD_SCOPE_LABELS[scope]} (${fields.length})`}</button>
+      <button type="button" className="text-sm font-medium text-primary" onClick={() => setOpen((o) => !o)}>{open ? "إخفاء تخصيص النموذج" : `تخصيص خانات نموذج ${scopeLabel(scope)} (${fields.length})`}</button>
       {open && (
         <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">أي خانة تضيفها هنا تظهر في نموذج كل {FIELD_SCOPE_LABELS[scope]} (الجديد والحالي)، وحذفها يزيلها من النموذج للجميع.</p>
+          <p className="text-xs text-muted-foreground">أي خانة تضيفها هنا تظهر في نموذج كل {scopeLabel(scope)} (الجديد والحالي)، وحذفها يزيلها من النموذج للجميع.</p>
           {fields.map((f) => edit?.id === f.id ? (
             <div key={f.id} className="grid gap-2 sm:grid-cols-[1fr_1fr_9rem_auto_auto]" onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); saveEdit(f); } }}>
               <Input value={edit.label} onChange={(e) => setEdit({ ...edit, label: e.target.value })} />
@@ -94,10 +96,10 @@ export function useCustomFields(scope: FieldScope, recordId?: string | null) {
     setDraft({});
   };
   const reset = () => setDraft({});
-  const inputs = !fields.length && scope === "guidance" ? null : (
+  const inputs = (
     <div className="space-y-2">
       {fields.map((f) => <CustomInput key={f.id} f={f} value={values[f.id] ?? ""} onChange={(x) => setDraft((d) => ({ ...d, [f.id]: x }))} />)}
-      {scope !== "guidance" && <ScopedFieldsManager scope={scope} />}
+      <ScopedFieldsManager scope={scope} />
     </div>
   );
   return { inputs, persist, reset, busy: save.isPending };
@@ -156,7 +158,7 @@ export function FieldsTemplateButton({ scope }: { scope: FieldScope }) {
     <Dialog>
       <DialogTrigger asChild><Button size="sm" type="button" variant="outline" className="gap-1.5"><Settings2 className="size-4" />تخصيص النموذج</Button></DialogTrigger>
       <DialogContent dir="rtl" className="max-h-[90vh] max-w-2xl overflow-y-auto">
-        <DialogHeader><DialogTitle>تخصيص خانات نموذج {FIELD_SCOPE_LABELS[scope]}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>تخصيص خانات نموذج {scopeLabel(scope)}</DialogTitle></DialogHeader>
         <ScopedFieldsManager scope={scope} defaultOpen />
       </DialogContent>
     </Dialog>

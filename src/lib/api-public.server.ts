@@ -28,12 +28,12 @@ export async function handleApi(request: Request, workspaceId: string, path: str
   const ORDER_COLS = "id, reference, status, total, subtotal, shipping_amount, currency, recipient_name, phone, shipping_address, shipping_city, notes, created_at, updated_at, order_items(item_name, quantity, unit_price, total_price)";
   try {
     if (route.kind === "orders.list") {
-      const r = await db.from("orders").select(ORDER_COLS).eq("workspace_id", workspaceId).eq("is_test", false).order("created_at", { ascending: false }).limit(limit);
+      const r = await db.from("orders").select(ORDER_COLS).eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(limit);
       if (r.error) throw new Error(r.error.message);
       return done(200, { data: r.data });
     }
     if (route.kind === "orders.get") {
-      const r = await db.from("orders").select(ORDER_COLS).eq("workspace_id", workspaceId).eq("is_test", false).eq("id", route.id).maybeSingle();
+      const r = await db.from("orders").select(ORDER_COLS).eq("workspace_id", workspaceId).eq("id", route.id).maybeSingle();
       if (!r.data) return done(404, { error: "order_not_found" });
       return done(200, { data: r.data });
     }
@@ -41,7 +41,7 @@ export async function handleApi(request: Request, workspaceId: string, path: str
       const status = (body as any)?.status;
       if (!(ORDER_STATUSES as readonly string[]).includes(status)) return done(422, { error: "invalid_status", allowed: ORDER_STATUSES });
       const r = await db.from("orders").update({ status, status_source: "api", status_updated_at: new Date().toISOString() })
-        .eq("workspace_id", workspaceId).eq("is_test", false).eq("id", route.id).select("id, reference, status").maybeSingle();
+        .eq("workspace_id", workspaceId).eq("id", route.id).select("id, reference, status").maybeSingle();
       if (r.error) throw new Error(r.error.message);
       if (!r.data) return done(404, { error: "order_not_found" });
       await notifyExternal(db, workspaceId, "order.status_changed", r.data);
@@ -52,7 +52,7 @@ export async function handleApi(request: Request, workspaceId: string, path: str
       if (r.error) throw new Error(r.error.message);
       return done(200, { data: r.data });
     }
-    const r = await db.from("customers").select("id, name, phone, email, address, governorate, status, created_at").eq("workspace_id", workspaceId).eq("is_test", false).order("created_at", { ascending: false }).limit(limit);
+    const r = await db.from("customers").select("id, name, phone, email, address, governorate, status, created_at").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(limit);
     if (r.error) throw new Error(r.error.message);
     return done(200, { data: r.data });
   } catch (e) {

@@ -85,7 +85,7 @@ export function useSaveFieldValue(s: Scope) {
 }
 
 // ---------- Generic per-form values (every form scope) ----------
-type AnyScope = "item" | "variant" | "customer" | "order" | "guidance" | "offer" | "faq";
+type AnyScope = "item" | "variant" | "customer" | "order" | "faq";
 const target = (scope: AnyScope) => scope === "item" ? { table: "item_field_values", col: "item_id" }
   : scope === "variant" ? { table: "variant_field_values", col: "variant_id" }
   : { table: "record_field_values", col: "record_id" };

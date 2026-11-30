@@ -9,6 +9,6 @@ describe("generated field keys", () => {
     expect(new Set(Array.from({ length: 500 }, () => generateFieldKey())).size).toBe(500);
   });
   it("every form in the system accepts custom fields", () => {
-    expect(FIELD_SCOPES).toEqual(["item", "variant", "customer", "order", "guidance", "offer", "faq"]);
+    expect(FIELD_SCOPES).toEqual(["item", "variant", "customer", "order"]);
   });
 });

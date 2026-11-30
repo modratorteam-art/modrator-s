@@ -28,7 +28,6 @@ import { Route as AuthenticatedAppApiRouteImport } from './routes/_authenticated
 import { Route as AuthenticatedAppHealthRouteImport } from './routes/_authenticated/app.health'
 import { Route as AuthenticatedAppOperationsRouteImport } from './routes/_authenticated/app.operations'
 import { Route as AuthenticatedAppSettingsRouteImport } from './routes/_authenticated/app.settings'
-import { Route as AuthenticatedAppSystemChatRouteImport } from './routes/_authenticated/app.system-chat'
 import { Route as AuthenticatedAppWalletRouteImport } from './routes/_authenticated/app.wallet'
 import { Route as AuthenticatedAppCatalogIndexRouteImport } from './routes/_authenticated/app.catalog.index'
 import { Route as AuthenticatedAppCatalogIdRouteImport } from './routes/_authenticated/app.catalog.$id'
@@ -149,12 +148,6 @@ const AuthenticatedAppSettingsRoute =
     path: '/settings',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
-const AuthenticatedAppSystemChatRoute =
-  AuthenticatedAppSystemChatRouteImport.update({
-    id: '/system-chat',
-    path: '/system-chat',
-    getParentRoute: () => AuthenticatedAppRoute,
-  } as any)
 const AuthenticatedAppWalletRoute = AuthenticatedAppWalletRouteImport.update({
   id: '/wallet',
   path: '/wallet',
@@ -267,7 +260,6 @@ export interface FileRoutesByFullPath {
   '/app/health': typeof AuthenticatedAppHealthRoute
   '/app/operations': typeof AuthenticatedAppOperationsRoute
   '/app/settings': typeof AuthenticatedAppSettingsRoute
-  '/app/system-chat': typeof AuthenticatedAppSystemChatRoute
   '/app/wallet': typeof AuthenticatedAppWalletRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/app/': typeof AuthenticatedAppIndexRoute
@@ -302,7 +294,6 @@ export interface FileRoutesByTo {
   '/app/health': typeof AuthenticatedAppHealthRoute
   '/app/operations': typeof AuthenticatedAppOperationsRoute
   '/app/settings': typeof AuthenticatedAppSettingsRoute
-  '/app/system-chat': typeof AuthenticatedAppSystemChatRoute
   '/app/wallet': typeof AuthenticatedAppWalletRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/app': typeof AuthenticatedAppIndexRoute
@@ -341,7 +332,6 @@ export interface FileRoutesById {
   '/_authenticated/app/health': typeof AuthenticatedAppHealthRoute
   '/_authenticated/app/operations': typeof AuthenticatedAppOperationsRoute
   '/_authenticated/app/settings': typeof AuthenticatedAppSettingsRoute
-  '/_authenticated/app/system-chat': typeof AuthenticatedAppSystemChatRoute
   '/_authenticated/app/wallet': typeof AuthenticatedAppWalletRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/_authenticated/app/': typeof AuthenticatedAppIndexRoute
@@ -380,7 +370,6 @@ export interface FileRouteTypes {
     | '/app/health'
     | '/app/operations'
     | '/app/settings'
-    | '/app/system-chat'
     | '/app/wallet'
     | '/admin/'
     | '/app/'
@@ -415,7 +404,6 @@ export interface FileRouteTypes {
     | '/app/health'
     | '/app/operations'
     | '/app/settings'
-    | '/app/system-chat'
     | '/app/wallet'
     | '/admin'
     | '/app'
@@ -453,7 +441,6 @@ export interface FileRouteTypes {
     | '/_authenticated/app/health'
     | '/_authenticated/app/operations'
     | '/_authenticated/app/settings'
-    | '/_authenticated/app/system-chat'
     | '/_authenticated/app/wallet'
     | '/_authenticated/admin/'
     | '/_authenticated/app/'
@@ -624,13 +611,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppSettingsRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
-    '/_authenticated/app/system-chat': {
-      id: '/_authenticated/app/system-chat'
-      path: '/system-chat'
-      fullPath: '/app/system-chat'
-      preLoaderRoute: typeof AuthenticatedAppSystemChatRouteImport
-      parentRoute: typeof AuthenticatedAppRoute
-    }
     '/_authenticated/app/wallet': {
       id: '/_authenticated/app/wallet'
       path: '/wallet'
@@ -778,7 +758,6 @@ interface AuthenticatedAppRouteChildren {
   AuthenticatedAppHealthRoute: typeof AuthenticatedAppHealthRoute
   AuthenticatedAppOperationsRoute: typeof AuthenticatedAppOperationsRoute
   AuthenticatedAppSettingsRoute: typeof AuthenticatedAppSettingsRoute
-  AuthenticatedAppSystemChatRoute: typeof AuthenticatedAppSystemChatRoute
   AuthenticatedAppWalletRoute: typeof AuthenticatedAppWalletRoute
   AuthenticatedAppIndexRoute: typeof AuthenticatedAppIndexRoute
   AuthenticatedAppCatalogIdRoute: typeof AuthenticatedAppCatalogIdRoute
@@ -794,7 +773,6 @@ const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
   AuthenticatedAppHealthRoute: AuthenticatedAppHealthRoute,
   AuthenticatedAppOperationsRoute: AuthenticatedAppOperationsRoute,
   AuthenticatedAppSettingsRoute: AuthenticatedAppSettingsRoute,
-  AuthenticatedAppSystemChatRoute: AuthenticatedAppSystemChatRoute,
   AuthenticatedAppWalletRoute: AuthenticatedAppWalletRoute,
   AuthenticatedAppIndexRoute: AuthenticatedAppIndexRoute,
   AuthenticatedAppCatalogIdRoute: AuthenticatedAppCatalogIdRoute,

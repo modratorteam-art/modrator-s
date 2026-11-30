@@ -141,7 +141,6 @@ export function useSaveDisplayName(userId: string) {
 
 async function count(table: "conversations" | "orders" | "bookings" | "customers" | "catalog_items", s: Scope, f?: (q: any) => any) {
   let q = supabase.from(table).select("id", { count: "exact", head: true }).eq("workspace_id", s.workspaceId).eq("system", s.system);
-  if (table === "conversations" || table === "customers" || table === "orders") q = (q as any).eq("is_test", false); // test data never counts
   if (f) q = f(q);
   const { count: c, error } = await q;
   if (error) throw new Error(error.message);

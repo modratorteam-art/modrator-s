@@ -24,7 +24,7 @@ export const customersQuery = (s: Scope) =>
         await supabase
           .from("customers")
           .select("*, customer_channels(channel)")
-          .eq("is_test", false)
+          
           .eq("workspace_id", s.workspaceId)
           .eq("system", s.system)
           .order("updated_at", { ascending: false }),
@@ -107,7 +107,7 @@ export const conversationsQuery = (s: Scope) =>
         await supabase
           .from("conversations")
           .select("*, customers(name)")
-          .eq("is_test", false)
+          
           .eq("workspace_id", s.workspaceId)
           .eq("system", s.system)
           .order("last_message_at", { ascending: false, nullsFirst: false }),
@@ -119,7 +119,7 @@ export const conversationQuery = (s: Scope, id: string) =>
     queryKey: ["conversations", ...scopeKey(s), id],
     queryFn: async () => {
       const [c, m, e] = await Promise.all([
-        supabase.from("conversations").select("*, customers(id, name)").eq("id", id).eq("is_test", false).eq("workspace_id", s.workspaceId).eq("system", s.system).maybeSingle(),
+        supabase.from("conversations").select("*, customers(id, name)").eq("id", id).eq("workspace_id", s.workspaceId).eq("system", s.system).maybeSingle(),
         supabase.from("messages").select("*").eq("conversation_id", id).order("created_at"),
         supabase.from("conversation_events").select("*").eq("conversation_id", id).order("created_at"),
       ]);

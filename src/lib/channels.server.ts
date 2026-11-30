@@ -93,7 +93,7 @@ export async function ingestEchoes(db: DB, payload: any) {
       if (!conn) continue;
       const cc = (await db.from("customer_channels").select("customer_id").eq("workspace_id", conn.workspace_id).eq("system", conn.system).eq("channel", "whatsapp").eq("handle", String(m.to)).maybeSingle()).data;
       if (!cc) continue;
-      const conv = (await db.from("conversations").select("id").eq("workspace_id", conn.workspace_id).eq("customer_id", cc.customer_id).eq("channel", "whatsapp").eq("is_test", false).order("created_at", { ascending: false }).limit(1)).data?.[0];
+      const conv = (await db.from("conversations").select("id").eq("workspace_id", conn.workspace_id).eq("customer_id", cc.customer_id).eq("channel", "whatsapp").order("created_at", { ascending: false }).limit(1)).data?.[0];
       if (!conv) continue;
       const ins = await db.from("messages").insert({ workspace_id: conn.workspace_id, system: conn.system, conversation_id: conv.id, direction: "outbound", body: m.type === "text" ? String(m.text?.body ?? "") : `[${m.type}]`, external_id: String(m.id) });
       if (ins.error && ins.error.code !== "23505") throw new Error(ins.error.message);
@@ -165,7 +165,7 @@ export async function ingestInbound(db: DB, m: InboundMessage): Promise<{ result
       await healCustomerIdentity(db, scope, cc.customer_id, m);
     }
     // Reuse the customer's latest conversation; an auto-closed one reopens on the new message.
-    const latest = must(await db.from("conversations").select("id, unread_count, status").eq("workspace_id", scope.workspace_id).eq("system", scope.system).eq("customer_id", cc.customer_id).eq("channel", m.channel).eq("is_test", false).order("created_at", { ascending: false }).limit(1))[0];
+    const latest = must(await db.from("conversations").select("id, unread_count, status").eq("workspace_id", scope.workspace_id).eq("system", scope.system).eq("customer_id", cc.customer_id).eq("channel", m.channel).order("created_at", { ascending: false }).limit(1))[0];
     if (latest?.status === "closed") must(await db.from("conversations").update({ status: "open" }).eq("id", latest.id).select("id"));
     const conv = latest ?? must(await db.from("conversations").insert({ ...scope, customer_id: cc.customer_id, channel: m.channel, status: "open" }).select("id, unread_count, status").single());
     conversationId = conv.id;
@@ -191,10 +191,7 @@ export async function ingestInbound(db: DB, m: InboundMessage): Promise<{ result
     const ins = await db.from("messages").insert({ ...scope, conversation_id: conv.id, direction: "inbound", body: m.text.slice(0, 4000), external_id: m.externalId, attachments: atts as unknown as Json }).select("id").single();
     if (ins.error) {
       if (ins.error.code !== "23505") throw new Error(ins.error.message);
-      const ex = must(await db.from("messages").select("id").eq("workspace_id", scope.workspace_id).eq("external_id", m.externalId).single());
-      messageId = ex.id;
     } else {
-      messageId = ins.data.id;
       must(await db.from("conversations").update({ last_message_at: new Date().toISOString(), unread_count: (conv.unread_count ?? 0) + 1 }).eq("id", conv.id).select("id"));
     }
     must(await db.from("channel_connections").update({ last_inbound_at: new Date().toISOString() }).eq("id", conn.id).select("id"));
@@ -206,24 +203,14 @@ export async function ingestInbound(db: DB, m: InboundMessage): Promise<{ result
 // ---------------- Outbound ----------------
 /** Create (once) and attempt the delivery of an approved reply. Never marks sent without a platform message id. */
 export async function deliverDraft(db: DB, draftId: string, opts: { actorId?: string | null } = {}) {
-  const d = must(await db.from("reply_drafts").select("*, conversations(channel, is_test)").eq("id", draftId).maybeSingle());
+  const d = must(await db.from("manual_outbox").select("*, conversations(channel)").eq("id", draftId).maybeSingle());
   if (!d) throw new Error("الرد غير موجود");
-  const conv = d.conversations as { channel: Database["public"]["Enums"]["channel_kind"]; is_test: boolean } | null;
-  // Test conversations: local simulation only — never call Meta, never create a delivery row (DB trigger also blocks it).
-  if (conv?.is_test) {
-    if (d.status !== "approved") return { status: "not_approved" as const };
-    const ts = new Date().toISOString();
-    must(await db.from("messages").insert({ workspace_id: d.workspace_id, system: d.system, conversation_id: d.conversation_id, direction: "outbound", body: d.body, simulated: true, external_id: `sim:${d.id}`, attachments: d.attachments }).select("id"));
-    must(await db.from("reply_drafts").update({ status: "simulated_sent", sent_at: ts }).eq("id", d.id).select("id"));
-    await db.from("conversations").update({ last_message_at: ts }).eq("id", d.conversation_id);
-    await audit(db, { workspace_id: d.workspace_id, system: d.system, actor_id: opts.actorId ?? null, action: "delivery.simulated", target: d.id, details: { channel: conv.channel } });
-    return { status: "simulated" as const };
-  }
+  const conv = d.conversations as { channel: Database["public"]["Enums"]["channel_kind"] } | null;
   if (!conv || (conv.channel !== "messenger" && conv.channel !== "whatsapp")) return { status: "no_channel" as const };
   if (d.status !== "approved") return { status: "not_approved" as const };
-  const ins = await db.from("outbound_deliveries").insert({ workspace_id: d.workspace_id, system: d.system, conversation_id: d.conversation_id, reply_draft_id: d.id, channel: conv.channel, idempotency_key: `draft:${d.id}` }).select("id").maybeSingle();
+  const ins = await db.from("outbound_deliveries").insert({ workspace_id: d.workspace_id, system: d.system, conversation_id: d.conversation_id, manual_reply_id: d.id, channel: conv.channel, idempotency_key: `draft:${d.id}` }).select("id").maybeSingle();
   if (ins.error && ins.error.code !== "23505") throw new Error(ins.error.message);
-  const del = must(await db.from("outbound_deliveries").select("id").eq("reply_draft_id", d.id).single());
+  const del = must(await db.from("outbound_deliveries").select("id").eq("manual_reply_id", d.id).single());
   if (ins.data) await audit(db, { workspace_id: d.workspace_id, system: d.system, actor_id: opts.actorId ?? null, action: "delivery.created", target: del.id, details: { draft: d.id, channel: conv.channel } });
   return attemptDelivery(db, del.id);
 }
@@ -235,9 +222,10 @@ export async function attemptDelivery(db: DB, deliveryId: string) {
   const claim = must(await db.from("outbound_deliveries").update({ status: "sending", attempts: cur.attempts + 1 })
     .eq("id", deliveryId).in("status", ["pending", "retry"]).lte("next_attempt_at", now).eq("attempts", cur.attempts).select("*"));
   if (!claim.length) return { status: cur.status as DeliveryState };
-  const del = claim[0]!;
+  const del = claim[0];
+  if (!del) return { status: cur.status as DeliveryState };
   const attempt = del.attempts;
-  const draft = must(await db.from("reply_drafts").select("body, attachments, conversation_id, conversations(customer_id)").eq("id", del.reply_draft_id).single());
+  const draft = must(await db.from("manual_outbox").select("body, attachments, conversation_id, conversations(customer_id)").eq("id", del.manual_reply_id).single());
   const customerId = (draft.conversations as { customer_id: string | null } | null)?.customer_id;
   const handle = customerId ? must(await db.from("customer_channels").select("handle").eq("customer_id", customerId).eq("channel", del.channel).limit(1))[0]?.handle : undefined;
 
@@ -311,13 +299,13 @@ export async function attemptDelivery(db: DB, deliveryId: string) {
   if (outcome.kind === "accepted") {
     const m = await db.from("messages").insert({ workspace_id: del.workspace_id, system: del.system, conversation_id: del.conversation_id, direction: "outbound", body: draft.body, external_id: outcome.externalId, attachments: draft.attachments });
     if (m.error && m.error.code !== "23505") console.error("outbound message log failed", m.error.message);
-    must(await db.from("reply_drafts").update({ status: "sent", sent_at: ts }).eq("id", del.reply_draft_id).select("id"));
+    must(await db.from("manual_outbox").update({ status: "sent", sent_at: ts }).eq("id", del.manual_reply_id).select("id"));
     await db.from("conversations").update({ last_message_at: ts }).eq("id", del.conversation_id);
     await db.from("channel_connections").update({ last_outbound_at: ts, last_error: null }).eq("workspace_id", del.workspace_id).eq("system", del.system).eq("channel", del.channel);
     await recordUsage({ workspace_id: del.workspace_id, system: del.system, metric: `${del.channel}_message_sent`, provider: del.channel, reference: del.id, key: `delivery:${del.id}` });
     await reconcilePendingStatuses(db, del.channel as ChannelKind);
   } else if (next.state === "failed" || next.state === "exhausted") {
-    must(await db.from("reply_drafts").update({ status: "send_failed" }).eq("id", del.reply_draft_id).select("id"));
+    must(await db.from("manual_outbox").update({ status: "send_failed" }).eq("id", del.manual_reply_id).select("id"));
     await db.from("channel_connections").update({ last_error: err?.slice(0, 300) ?? null }).eq("workspace_id", del.workspace_id).eq("system", del.system).eq("channel", del.channel);
   }
   // Messenger thread owned by another app (Meta 2018300): keep the original error, add a separate classification.
@@ -343,7 +331,7 @@ export async function messengerHandoverAlert(db: DB, workspaceId: string, system
 
 /** Apply a platform status callback. Returns false if the outbound row is not known yet (keep pending). */
 export async function applyStatus(db: DB, s: StatusUpdate): Promise<boolean> {
-  const del = must(await db.from("outbound_deliveries").select("id, status, workspace_id, system, reply_draft_id").eq("channel", s.channel).eq("external_message_id", s.externalId).maybeSingle());
+  const del = must(await db.from("outbound_deliveries").select("id, status, workspace_id, system, manual_reply_id").eq("channel", s.channel).eq("external_message_id", s.externalId).maybeSingle());
   if (!del) return false;
   const merged = mergeStatus(del.status as DeliveryState, s.status);
   if (merged !== del.status) {
@@ -432,7 +420,7 @@ export async function sweepIdleThrottled(db: DB, now = Date.now()) {
 export const AUTO_CLOSE_MS = 15 * 60_000;
 export async function closeIdleConversations(db: DB, limit = 100) {
   const cutoff = new Date(Date.now() - AUTO_CLOSE_MS).toISOString();
-  const convs = must(await db.from("conversations").select("id").eq("status", "open").eq("is_test", false).lte("last_message_at", cutoff).limit(limit));
+  const convs = must(await db.from("conversations").select("id").eq("status", "open").lte("last_message_at", cutoff).limit(limit));
   let n = 0;
   for (const c of convs) {
     const last = must(await db.from("messages").select("direction").eq("conversation_id", c.id).order("created_at", { ascending: false }).limit(1))[0];

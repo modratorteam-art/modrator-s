@@ -842,6 +842,7 @@ export type Database = {
       channel_connections: {
         Row: {
           channel: Database["public"]["Enums"]["channel_kind"]
+          comment_auto_reply_enabled: boolean
           connected_at: string | null
           connected_by: string | null
           created_at: string
@@ -863,6 +864,7 @@ export type Database = {
         }
         Insert: {
           channel: Database["public"]["Enums"]["channel_kind"]
+          comment_auto_reply_enabled?: boolean
           connected_at?: string | null
           connected_by?: string | null
           created_at?: string
@@ -884,6 +886,7 @@ export type Database = {
         }
         Update: {
           channel?: Database["public"]["Enums"]["channel_kind"]
+          comment_auto_reply_enabled?: boolean
           connected_at?: string | null
           connected_by?: string | null
           created_at?: string
@@ -1062,60 +1065,15 @@ export type Database = {
           },
         ]
       }
-      conversation_leases: {
-        Row: {
-          conversation_id: string
-          created_at: string
-          fencing_token: number
-          heartbeat_at: string | null
-          locked_by: string | null
-          locked_until: string
-          updated_at: string
-          workspace_id: string
-        }
-        Insert: {
-          conversation_id: string
-          created_at?: string
-          fencing_token?: number
-          heartbeat_at?: string | null
-          locked_by?: string | null
-          locked_until?: string
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          conversation_id?: string
-          created_at?: string
-          fencing_token?: number
-          heartbeat_at?: string | null
-          locked_by?: string | null
-          locked_until?: string
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "conversation_leases_conversation_id_fkey"
-            columns: ["conversation_id"]
-            isOneToOne: true
-            referencedRelation: "conversations"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       conversations: {
         Row: {
-          auto_reply_paused: boolean
           channel: Database["public"]["Enums"]["channel_kind"]
           created_at: string
           customer_id: string | null
           id: string
-          is_test: boolean
           item_id: string | null
           last_message_at: string | null
-          order_draft: Json
           order_id: string | null
-          pause_reason: string | null
           status: Database["public"]["Enums"]["conversation_status"]
           subject: string | null
           system: Database["public"]["Enums"]["business_system"]
@@ -1124,17 +1082,13 @@ export type Database = {
           workspace_id: string
         }
         Insert: {
-          auto_reply_paused?: boolean
           channel?: Database["public"]["Enums"]["channel_kind"]
           created_at?: string
           customer_id?: string | null
           id?: string
-          is_test?: boolean
           item_id?: string | null
           last_message_at?: string | null
-          order_draft?: Json
           order_id?: string | null
-          pause_reason?: string | null
           status?: Database["public"]["Enums"]["conversation_status"]
           subject?: string | null
           system: Database["public"]["Enums"]["business_system"]
@@ -1143,17 +1097,13 @@ export type Database = {
           workspace_id: string
         }
         Update: {
-          auto_reply_paused?: boolean
           channel?: Database["public"]["Enums"]["channel_kind"]
           created_at?: string
           customer_id?: string | null
           id?: string
-          is_test?: boolean
           item_id?: string | null
           last_message_at?: string | null
-          order_draft?: Json
           order_id?: string | null
-          pause_reason?: string | null
           status?: Database["public"]["Enums"]["conversation_status"]
           subject?: string | null
           system?: Database["public"]["Enums"]["business_system"]
@@ -1244,7 +1194,6 @@ export type Database = {
           email: string | null
           governorate: string | null
           id: string
-          is_test: boolean
           name: string
           notes: string | null
           phone: string | null
@@ -1259,7 +1208,6 @@ export type Database = {
           email?: string | null
           governorate?: string | null
           id?: string
-          is_test?: boolean
           name: string
           notes?: string | null
           phone?: string | null
@@ -1274,7 +1222,6 @@ export type Database = {
           email?: string | null
           governorate?: string | null
           id?: string
-          is_test?: boolean
           name?: string
           notes?: string | null
           phone?: string | null
@@ -1464,309 +1411,6 @@ export type Database = {
           },
         ]
       }
-      engine_events: {
-        Row: {
-          actor_id: string | null
-          attempts: number
-          conversation_id: string
-          created_at: string
-          dedupe_key: string
-          error: string | null
-          event_type: string
-          id: string
-          payload: Json
-          status: string
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at: string
-          workspace_id: string
-        }
-        Insert: {
-          actor_id?: string | null
-          attempts?: number
-          conversation_id: string
-          created_at?: string
-          dedupe_key: string
-          error?: string | null
-          event_type: string
-          id?: string
-          payload?: Json
-          status?: string
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          actor_id?: string | null
-          attempts?: number
-          conversation_id?: string
-          created_at?: string
-          dedupe_key?: string
-          error?: string | null
-          event_type?: string
-          id?: string
-          payload?: Json
-          status?: string
-          system?: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "engine_events_conversation_id_fkey"
-            columns: ["conversation_id"]
-            isOneToOne: false
-            referencedRelation: "conversations"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "engine_events_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      engine2_media: {
-        Row: {
-          created_at: string
-          kind: string
-          mime: string
-          path: string
-          system: Database["public"]["Enums"]["business_system"]
-          understood: string
-          updated_at: string
-          workspace_id: string
-        }
-        Insert: {
-          created_at?: string
-          kind: string
-          mime: string
-          path: string
-          system: Database["public"]["Enums"]["business_system"]
-          understood: string
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          created_at?: string
-          kind?: string
-          mime?: string
-          path?: string
-          system?: Database["public"]["Enums"]["business_system"]
-          understood?: string
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "engine2_media_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      engine2_prompts: {
-        Row: {
-          attachments: Json
-          component: string
-          created_at: string
-          id: string
-          prompt: string
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at: string
-          workspace_id: string
-        }
-        Insert: {
-          attachments?: Json
-          component: string
-          created_at?: string
-          id?: string
-          prompt: string
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          attachments?: Json
-          component?: string
-          created_at?: string
-          id?: string
-          prompt?: string
-          system?: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "engine2_prompts_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      engine2_runs: {
-        Row: {
-          attachments: Json
-          context: string
-          context_attachments: Json
-          conversation_id: string | null
-          created_at: string
-          created_by: string
-          engine_revision: string | null
-          error: string | null
-          event_id: string | null
-          final_attachments: Json
-          final_reply: string | null
-          id: string
-          message: string
-          message_id: string | null
-          status: string
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at: string
-          version: string
-          workspace_id: string
-        }
-        Insert: {
-          attachments?: Json
-          context?: string
-          context_attachments?: Json
-          conversation_id?: string | null
-          created_at?: string
-          created_by: string
-          engine_revision?: string | null
-          error?: string | null
-          event_id?: string | null
-          final_attachments?: Json
-          final_reply?: string | null
-          id?: string
-          message: string
-          message_id?: string | null
-          status?: string
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          version: string
-          workspace_id: string
-        }
-        Update: {
-          attachments?: Json
-          context?: string
-          context_attachments?: Json
-          conversation_id?: string | null
-          created_at?: string
-          created_by?: string
-          engine_revision?: string | null
-          error?: string | null
-          event_id?: string | null
-          final_attachments?: Json
-          final_reply?: string | null
-          id?: string
-          message?: string
-          message_id?: string | null
-          status?: string
-          system?: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          version?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "engine2_runs_conversation_id_fkey"
-            columns: ["conversation_id"]
-            isOneToOne: false
-            referencedRelation: "conversations"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "engine2_runs_event_id_fkey"
-            columns: ["event_id"]
-            isOneToOne: false
-            referencedRelation: "engine_events"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "engine2_runs_message_id_fkey"
-            columns: ["message_id"]
-            isOneToOne: false
-            referencedRelation: "messages"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "engine2_runs_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      engine2_steps: {
-        Row: {
-          component: string
-          created_at: string
-          duration_ms: number | null
-          error: string | null
-          id: string
-          inputs: Json
-          outputs: Json | null
-          run_id: string
-          stage: number
-          status: string
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at: string
-          workspace_id: string
-        }
-        Insert: {
-          component: string
-          created_at?: string
-          duration_ms?: number | null
-          error?: string | null
-          id?: string
-          inputs?: Json
-          outputs?: Json | null
-          run_id: string
-          stage: number
-          status: string
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          component?: string
-          created_at?: string
-          duration_ms?: number | null
-          error?: string | null
-          id?: string
-          inputs?: Json
-          outputs?: Json | null
-          run_id?: string
-          stage?: number
-          status?: string
-          system?: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "engine2_steps_run_id_fkey"
-            columns: ["run_id"]
-            isOneToOne: false
-            referencedRelation: "engine2_runs"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "engine2_steps_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       facebook_comment_events: {
         Row: {
           attempts: number
@@ -1854,482 +1498,6 @@ export type Database = {
           },
           {
             foreignKeyName: "facebook_comment_events_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      flow_versions: {
-        Row: {
-          created_at: string
-          created_by: string | null
-          definition: Json
-          flow_id: string
-          id: string
-          system: Database["public"]["Enums"]["business_system"]
-          version: number
-          workspace_id: string
-        }
-        Insert: {
-          created_at?: string
-          created_by?: string | null
-          definition: Json
-          flow_id: string
-          id?: string
-          system: Database["public"]["Enums"]["business_system"]
-          version: number
-          workspace_id: string
-        }
-        Update: {
-          created_at?: string
-          created_by?: string | null
-          definition?: Json
-          flow_id?: string
-          id?: string
-          system?: Database["public"]["Enums"]["business_system"]
-          version?: number
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "flow_versions_flow_id_fkey"
-            columns: ["flow_id"]
-            isOneToOne: false
-            referencedRelation: "flows"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "flow_versions_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      flows: {
-        Row: {
-          created_at: string
-          current_version_id: string | null
-          description: string | null
-          id: string
-          item_id: string | null
-          managed: boolean
-          migrated_at: string | null
-          name: string
-          status: Database["public"]["Enums"]["flow_status"]
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at: string
-          workspace_id: string
-        }
-        Insert: {
-          created_at?: string
-          current_version_id?: string | null
-          description?: string | null
-          id?: string
-          item_id?: string | null
-          managed?: boolean
-          migrated_at?: string | null
-          name: string
-          status?: Database["public"]["Enums"]["flow_status"]
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          created_at?: string
-          current_version_id?: string | null
-          description?: string | null
-          id?: string
-          item_id?: string | null
-          managed?: boolean
-          migrated_at?: string | null
-          name?: string
-          status?: Database["public"]["Enums"]["flow_status"]
-          system?: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "flows_current_version_id_fkey"
-            columns: ["current_version_id"]
-            isOneToOne: false
-            referencedRelation: "flow_versions"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "flows_item_id_fkey"
-            columns: ["item_id"]
-            isOneToOne: false
-            referencedRelation: "catalog_items"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "flows_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      guidance_cards_v2: {
-        Row: {
-          action_attachments: Json
-          action_text: string
-          condition_ids: string[]
-          created_at: string
-          customer_trigger: string
-          id: string
-          item_id: string | null
-          reply_attachments: Json
-          reply_text: string
-          system: Database["public"]["Enums"]["business_system"]
-          trigger_attachments: Json
-          updated_at: string
-          workspace_id: string
-        }
-        Insert: {
-          action_attachments?: Json
-          action_text?: string
-          condition_ids: string[]
-          created_at?: string
-          customer_trigger: string
-          id?: string
-          item_id?: string | null
-          reply_attachments?: Json
-          reply_text: string
-          system: Database["public"]["Enums"]["business_system"]
-          trigger_attachments?: Json
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          action_attachments?: Json
-          action_text?: string
-          condition_ids?: string[]
-          created_at?: string
-          customer_trigger?: string
-          id?: string
-          item_id?: string | null
-          reply_attachments?: Json
-          reply_text?: string
-          system?: Database["public"]["Enums"]["business_system"]
-          trigger_attachments?: Json
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "guidance_cards_v2_item_id_fkey"
-            columns: ["item_id"]
-            isOneToOne: false
-            referencedRelation: "catalog_items"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "guidance_cards_v2_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      guidance_decisions: {
-        Row: {
-          card_ids: string[]
-          conversation_id: string
-          created_at: string
-          data_needed: Json
-          data_status: Json
-          decision: Json
-          event_id: string | null
-          general_intent: string | null
-          id: string
-          message_intent: string | null
-          path: string
-          path_reason: string | null
-          system: Database["public"]["Enums"]["business_system"]
-          workspace_id: string
-        }
-        Insert: {
-          card_ids?: string[]
-          conversation_id: string
-          created_at?: string
-          data_needed?: Json
-          data_status?: Json
-          decision?: Json
-          event_id?: string | null
-          general_intent?: string | null
-          id?: string
-          message_intent?: string | null
-          path: string
-          path_reason?: string | null
-          system: Database["public"]["Enums"]["business_system"]
-          workspace_id: string
-        }
-        Update: {
-          card_ids?: string[]
-          conversation_id?: string
-          created_at?: string
-          data_needed?: Json
-          data_status?: Json
-          decision?: Json
-          event_id?: string | null
-          general_intent?: string | null
-          id?: string
-          message_intent?: string | null
-          path?: string
-          path_reason?: string | null
-          system?: Database["public"]["Enums"]["business_system"]
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "guidance_decisions_conversation_id_fkey"
-            columns: ["conversation_id"]
-            isOneToOne: false
-            referencedRelation: "conversations"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "guidance_decisions_event_id_fkey"
-            columns: ["event_id"]
-            isOneToOne: false
-            referencedRelation: "engine_events"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "guidance_decisions_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      intent_evaluations: {
-        Row: {
-          alternatives: Json
-          booking_id: string | null
-          change_reason: string | null
-          changed: boolean
-          confidence: number
-          conflicts: Json
-          contradicting_evidence: Json
-          conversation_id: string
-          created_at: string
-          customer_id: string | null
-          event_id: string | null
-          evidence: Json
-          general_intent: string | null
-          id: string
-          input_hash: string | null
-          item_id: string | null
-          message_intent: string | null
-          missing_info: Json
-          model: string | null
-          needs: Json
-          needs_human: boolean
-          next_intent: string | null
-          order_id: string | null
-          previous_intent: string | null
-          primary_intent: string | null
-          provider: string
-          recommended_action: string | null
-          rules_version: string
-          signals: Json
-          state: string
-          sub_intents: Json
-          system: Database["public"]["Enums"]["business_system"]
-          topic_changed: boolean
-          workspace_id: string
-        }
-        Insert: {
-          alternatives?: Json
-          booking_id?: string | null
-          change_reason?: string | null
-          changed?: boolean
-          confidence?: number
-          conflicts?: Json
-          contradicting_evidence?: Json
-          conversation_id: string
-          created_at?: string
-          customer_id?: string | null
-          event_id?: string | null
-          evidence?: Json
-          general_intent?: string | null
-          id?: string
-          input_hash?: string | null
-          item_id?: string | null
-          message_intent?: string | null
-          missing_info?: Json
-          model?: string | null
-          needs?: Json
-          needs_human?: boolean
-          next_intent?: string | null
-          order_id?: string | null
-          previous_intent?: string | null
-          primary_intent?: string | null
-          provider: string
-          recommended_action?: string | null
-          rules_version?: string
-          signals?: Json
-          state: string
-          sub_intents?: Json
-          system: Database["public"]["Enums"]["business_system"]
-          topic_changed?: boolean
-          workspace_id: string
-        }
-        Update: {
-          alternatives?: Json
-          booking_id?: string | null
-          change_reason?: string | null
-          changed?: boolean
-          confidence?: number
-          conflicts?: Json
-          contradicting_evidence?: Json
-          conversation_id?: string
-          created_at?: string
-          customer_id?: string | null
-          event_id?: string | null
-          evidence?: Json
-          general_intent?: string | null
-          id?: string
-          input_hash?: string | null
-          item_id?: string | null
-          message_intent?: string | null
-          missing_info?: Json
-          model?: string | null
-          needs?: Json
-          needs_human?: boolean
-          next_intent?: string | null
-          order_id?: string | null
-          previous_intent?: string | null
-          primary_intent?: string | null
-          provider?: string
-          recommended_action?: string | null
-          rules_version?: string
-          signals?: Json
-          state?: string
-          sub_intents?: Json
-          system?: Database["public"]["Enums"]["business_system"]
-          topic_changed?: boolean
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "intent_evaluations_booking_id_fkey"
-            columns: ["booking_id"]
-            isOneToOne: false
-            referencedRelation: "bookings"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "intent_evaluations_conversation_id_fkey"
-            columns: ["conversation_id"]
-            isOneToOne: false
-            referencedRelation: "conversations"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "intent_evaluations_customer_id_fkey"
-            columns: ["customer_id"]
-            isOneToOne: false
-            referencedRelation: "customers"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "intent_evaluations_event_id_fkey"
-            columns: ["event_id"]
-            isOneToOne: false
-            referencedRelation: "engine_events"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "intent_evaluations_item_id_fkey"
-            columns: ["item_id"]
-            isOneToOne: false
-            referencedRelation: "catalog_items"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "intent_evaluations_order_id_fkey"
-            columns: ["order_id"]
-            isOneToOne: false
-            referencedRelation: "orders"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "intent_evaluations_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      intent_reviews: {
-        Row: {
-          conversation_id: string
-          corrected_intent: string
-          created_at: string
-          estimated_intent: string | null
-          evaluation_id: string
-          id: string
-          note: string | null
-          reviewer_id: string
-          source: string
-          system: Database["public"]["Enums"]["business_system"]
-          workspace_id: string
-        }
-        Insert: {
-          conversation_id: string
-          corrected_intent: string
-          created_at?: string
-          estimated_intent?: string | null
-          evaluation_id: string
-          id?: string
-          note?: string | null
-          reviewer_id?: string
-          source?: string
-          system: Database["public"]["Enums"]["business_system"]
-          workspace_id: string
-        }
-        Update: {
-          conversation_id?: string
-          corrected_intent?: string
-          created_at?: string
-          estimated_intent?: string | null
-          evaluation_id?: string
-          id?: string
-          note?: string | null
-          reviewer_id?: string
-          source?: string
-          system?: Database["public"]["Enums"]["business_system"]
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "intent_reviews_conversation_id_fkey"
-            columns: ["conversation_id"]
-            isOneToOne: false
-            referencedRelation: "conversations"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "intent_reviews_evaluation_id_fkey"
-            columns: ["evaluation_id"]
-            isOneToOne: false
-            referencedRelation: "intent_evaluations"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "intent_reviews_workspace_id_fkey"
             columns: ["workspace_id"]
             isOneToOne: false
             referencedRelation: "workspaces"
@@ -2563,6 +1731,79 @@ export type Database = {
           },
         ]
       }
+      manual_outbox: {
+        Row: {
+          approved_at: string | null
+          approved_by: string | null
+          attachments: Json
+          body: string
+          conversation_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          message_id: string | null
+          sent_at: string | null
+          status: string
+          system: Database["public"]["Enums"]["business_system"]
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          approved_at?: string | null
+          approved_by?: string | null
+          attachments?: Json
+          body?: string
+          conversation_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          message_id?: string | null
+          sent_at?: string | null
+          status: string
+          system: Database["public"]["Enums"]["business_system"]
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          approved_at?: string | null
+          approved_by?: string | null
+          attachments?: Json
+          body?: string
+          conversation_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          message_id?: string | null
+          sent_at?: string | null
+          status?: string
+          system?: Database["public"]["Enums"]["business_system"]
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reply_drafts_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reply_drafts_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reply_drafts_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       messages: {
         Row: {
           attachments: Json
@@ -2573,7 +1814,6 @@ export type Database = {
           direction: Database["public"]["Enums"]["message_direction"]
           external_id: string | null
           id: string
-          simulated: boolean
           system: Database["public"]["Enums"]["business_system"]
           workspace_id: string
         }
@@ -2586,7 +1826,6 @@ export type Database = {
           direction: Database["public"]["Enums"]["message_direction"]
           external_id?: string | null
           id?: string
-          simulated?: boolean
           system: Database["public"]["Enums"]["business_system"]
           workspace_id: string
         }
@@ -2599,7 +1838,6 @@ export type Database = {
           direction?: Database["public"]["Enums"]["message_direction"]
           external_id?: string | null
           id?: string
-          simulated?: boolean
           system?: Database["public"]["Enums"]["business_system"]
           workspace_id?: string
         }
@@ -3038,7 +2276,6 @@ export type Database = {
           customer_id: string | null
           id: string
           is_active: boolean
-          is_test: boolean
           lifecycle: string
           notes: string | null
           phone: string | null
@@ -3063,7 +2300,6 @@ export type Database = {
           customer_id?: string | null
           id?: string
           is_active?: boolean
-          is_test?: boolean
           lifecycle?: string
           notes?: string | null
           phone?: string | null
@@ -3088,7 +2324,6 @@ export type Database = {
           customer_id?: string | null
           id?: string
           is_active?: boolean
-          is_test?: boolean
           lifecycle?: string
           notes?: string | null
           phone?: string | null
@@ -3140,9 +2375,9 @@ export type Database = {
           id: string
           idempotency_key: string
           last_error: string | null
+          manual_reply_id: string
           max_attempts: number
           next_attempt_at: string
-          reply_draft_id: string
           status: string
           system: Database["public"]["Enums"]["business_system"]
           updated_at: string
@@ -3157,9 +2392,9 @@ export type Database = {
           id?: string
           idempotency_key: string
           last_error?: string | null
+          manual_reply_id: string
           max_attempts?: number
           next_attempt_at?: string
-          reply_draft_id: string
           status?: string
           system: Database["public"]["Enums"]["business_system"]
           updated_at?: string
@@ -3174,9 +2409,9 @@ export type Database = {
           id?: string
           idempotency_key?: string
           last_error?: string | null
+          manual_reply_id?: string
           max_attempts?: number
           next_attempt_at?: string
-          reply_draft_id?: string
           status?: string
           system?: Database["public"]["Enums"]["business_system"]
           updated_at?: string
@@ -3192,9 +2427,9 @@ export type Database = {
           },
           {
             foreignKeyName: "outbound_deliveries_reply_draft_id_fkey"
-            columns: ["reply_draft_id"]
+            columns: ["manual_reply_id"]
             isOneToOne: true
-            referencedRelation: "reply_drafts"
+            referencedRelation: "manual_outbox"
             referencedColumns: ["id"]
           },
           {
@@ -3223,63 +2458,6 @@ export type Database = {
           master_key?: string
         }
         Relationships: []
-      }
-      product_recommendations: {
-        Row: {
-          active: boolean
-          created_at: string
-          description: string
-          id: string
-          item_id: string | null
-          name: string
-          offer_type: string
-          system: Database["public"]["Enums"]["business_system"]
-          terms: string
-          updated_at: string
-          workspace_id: string
-        }
-        Insert: {
-          active?: boolean
-          created_at?: string
-          description?: string
-          id?: string
-          item_id?: string | null
-          name: string
-          offer_type?: string
-          system: Database["public"]["Enums"]["business_system"]
-          terms?: string
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          active?: boolean
-          created_at?: string
-          description?: string
-          id?: string
-          item_id?: string | null
-          name?: string
-          offer_type?: string
-          system?: Database["public"]["Enums"]["business_system"]
-          terms?: string
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "product_recommendations_base_item_id_fkey"
-            columns: ["item_id"]
-            isOneToOne: false
-            referencedRelation: "catalog_items"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "product_recommendations_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
       }
       profiles: {
         Row: {
@@ -3405,450 +2583,6 @@ export type Database = {
           },
           {
             foreignKeyName: "record_field_values_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      reply_conditions: {
-        Row: {
-          attachments: Json
-          category: string
-          created_at: string
-          criterion: string
-          id: string
-          is_default: boolean
-          label: string
-          sort_order: number
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at: string
-          workspace_id: string
-        }
-        Insert: {
-          attachments?: Json
-          category: string
-          created_at?: string
-          criterion?: string
-          id?: string
-          is_default?: boolean
-          label: string
-          sort_order?: number
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          attachments?: Json
-          category?: string
-          created_at?: string
-          criterion?: string
-          id?: string
-          is_default?: boolean
-          label?: string
-          sort_order?: number
-          system?: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "reply_conditions_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      reply_conditions_seeded: {
-        Row: {
-          seeded_at: string
-          system: Database["public"]["Enums"]["business_system"]
-          workspace_id: string
-        }
-        Insert: {
-          seeded_at?: string
-          system: Database["public"]["Enums"]["business_system"]
-          workspace_id: string
-        }
-        Update: {
-          seeded_at?: string
-          system?: Database["public"]["Enums"]["business_system"]
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "reply_conditions_seeded_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      reply_drafts: {
-        Row: {
-          approved_at: string | null
-          approved_by: string | null
-          attachments: Json
-          body: string
-          conversation_id: string
-          created_at: string
-          created_by: string | null
-          event_id: string | null
-          execution_id: string | null
-          hold_reason: string | null
-          id: string
-          intent_evaluation_id: string | null
-          message_id: string | null
-          mode: string
-          node_id: string | null
-          origin: string
-          sent_at: string | null
-          sources: Json
-          status: string
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at: string
-          workspace_id: string
-        }
-        Insert: {
-          approved_at?: string | null
-          approved_by?: string | null
-          attachments?: Json
-          body?: string
-          conversation_id: string
-          created_at?: string
-          created_by?: string | null
-          event_id?: string | null
-          execution_id?: string | null
-          hold_reason?: string | null
-          id?: string
-          intent_evaluation_id?: string | null
-          message_id?: string | null
-          mode: string
-          node_id?: string | null
-          origin: string
-          sent_at?: string | null
-          sources?: Json
-          status: string
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          approved_at?: string | null
-          approved_by?: string | null
-          attachments?: Json
-          body?: string
-          conversation_id?: string
-          created_at?: string
-          created_by?: string | null
-          event_id?: string | null
-          execution_id?: string | null
-          hold_reason?: string | null
-          id?: string
-          intent_evaluation_id?: string | null
-          message_id?: string | null
-          mode?: string
-          node_id?: string | null
-          origin?: string
-          sent_at?: string | null
-          sources?: Json
-          status?: string
-          system?: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "reply_drafts_conversation_id_fkey"
-            columns: ["conversation_id"]
-            isOneToOne: false
-            referencedRelation: "conversations"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "reply_drafts_event_id_fkey"
-            columns: ["event_id"]
-            isOneToOne: false
-            referencedRelation: "engine_events"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "reply_drafts_execution_id_fkey"
-            columns: ["execution_id"]
-            isOneToOne: false
-            referencedRelation: "workflow_executions"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "reply_drafts_intent_evaluation_id_fkey"
-            columns: ["intent_evaluation_id"]
-            isOneToOne: false
-            referencedRelation: "intent_evaluations"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "reply_drafts_message_id_fkey"
-            columns: ["message_id"]
-            isOneToOne: false
-            referencedRelation: "messages"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "reply_drafts_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      shipping_rates: {
-        Row: {
-          created_at: string
-          id: string
-          price: number
-          region: string
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at: string
-          workspace_id: string
-        }
-        Insert: {
-          created_at?: string
-          id?: string
-          price: number
-          region: string
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          created_at?: string
-          id?: string
-          price?: number
-          region?: string
-          system?: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "shipping_rates_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      system_inquiry_messages: {
-        Row: {
-          created_at: string
-          diagnosis: Json | null
-          id: string
-          image_url: string | null
-          role: string
-          system: Database["public"]["Enums"]["business_system"]
-          text: string
-          thread_id: string
-          workspace_id: string
-        }
-        Insert: {
-          created_at?: string
-          diagnosis?: Json | null
-          id?: string
-          image_url?: string | null
-          role: string
-          system: Database["public"]["Enums"]["business_system"]
-          text: string
-          thread_id: string
-          workspace_id: string
-        }
-        Update: {
-          created_at?: string
-          diagnosis?: Json | null
-          id?: string
-          image_url?: string | null
-          role?: string
-          system?: Database["public"]["Enums"]["business_system"]
-          text?: string
-          thread_id?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "system_inquiry_messages_thread_id_fkey"
-            columns: ["thread_id"]
-            isOneToOne: false
-            referencedRelation: "system_inquiry_threads"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "system_inquiry_messages_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      system_inquiry_threads: {
-        Row: {
-          created_at: string
-          created_by: string | null
-          focus_conversation_id: string | null
-          id: string
-          system: Database["public"]["Enums"]["business_system"]
-          title: string
-          updated_at: string
-          workspace_id: string
-        }
-        Insert: {
-          created_at?: string
-          created_by?: string | null
-          focus_conversation_id?: string | null
-          id?: string
-          system: Database["public"]["Enums"]["business_system"]
-          title?: string
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          created_at?: string
-          created_by?: string | null
-          focus_conversation_id?: string | null
-          id?: string
-          system?: Database["public"]["Enums"]["business_system"]
-          title?: string
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "system_inquiry_threads_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      system_settings: {
-        Row: {
-          active_reply_engine: string
-          ai_instructions: string | null
-          ai_language: string
-          ai_tone: string
-          auto_reply_enabled: boolean
-          created_at: string
-          default_shipping_fee: number | null
-          followup_settings: Json
-          handoff_rules: string | null
-          id: string
-          reply_debounce_ms: number
-          reply_engine_revision: string
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at: string
-          workspace_id: string
-        }
-        Insert: {
-          active_reply_engine?: string
-          ai_instructions?: string | null
-          ai_language?: string
-          ai_tone?: string
-          auto_reply_enabled?: boolean
-          created_at?: string
-          default_shipping_fee?: number | null
-          followup_settings?: Json
-          handoff_rules?: string | null
-          id?: string
-          reply_debounce_ms?: number
-          reply_engine_revision?: string
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          active_reply_engine?: string
-          ai_instructions?: string | null
-          ai_language?: string
-          ai_tone?: string
-          auto_reply_enabled?: boolean
-          created_at?: string
-          default_shipping_fee?: number | null
-          followup_settings?: Json
-          handoff_rules?: string | null
-          id?: string
-          reply_debounce_ms?: number
-          reply_engine_revision?: string
-          system?: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "system_settings_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      test_reply_reviews: {
-        Row: {
-          conversation_id: string
-          created_at: string
-          id: string
-          message_id: string
-          reviewed_by: string
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at: string
-          verdict: string
-          workspace_id: string
-        }
-        Insert: {
-          conversation_id: string
-          created_at?: string
-          id?: string
-          message_id: string
-          reviewed_by?: string
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          verdict: string
-          workspace_id: string
-        }
-        Update: {
-          conversation_id?: string
-          created_at?: string
-          id?: string
-          message_id?: string
-          reviewed_by?: string
-          system?: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          verdict?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "test_reply_reviews_conversation_id_fkey"
-            columns: ["conversation_id"]
-            isOneToOne: false
-            referencedRelation: "conversations"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "test_reply_reviews_message_id_fkey"
-            columns: ["message_id"]
-            isOneToOne: true
-            referencedRelation: "messages"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "test_reply_reviews_workspace_id_fkey"
             columns: ["workspace_id"]
             isOneToOne: false
             referencedRelation: "workspaces"
@@ -4064,200 +2798,6 @@ export type Database = {
           },
         ]
       }
-      workflow_execution_steps: {
-        Row: {
-          created_at: string
-          event_id: string | null
-          execution_id: string
-          id: string
-          node_id: string
-          node_type: string
-          outcome: string
-          reason: string | null
-          result: Json
-          system: Database["public"]["Enums"]["business_system"]
-          workspace_id: string
-        }
-        Insert: {
-          created_at?: string
-          event_id?: string | null
-          execution_id: string
-          id?: string
-          node_id: string
-          node_type: string
-          outcome: string
-          reason?: string | null
-          result?: Json
-          system: Database["public"]["Enums"]["business_system"]
-          workspace_id: string
-        }
-        Update: {
-          created_at?: string
-          event_id?: string | null
-          execution_id?: string
-          id?: string
-          node_id?: string
-          node_type?: string
-          outcome?: string
-          reason?: string | null
-          result?: Json
-          system?: Database["public"]["Enums"]["business_system"]
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "workflow_execution_steps_event_id_fkey"
-            columns: ["event_id"]
-            isOneToOne: false
-            referencedRelation: "engine_events"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "workflow_execution_steps_execution_id_fkey"
-            columns: ["execution_id"]
-            isOneToOne: false
-            referencedRelation: "workflow_executions"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "workflow_execution_steps_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      workflow_executions: {
-        Row: {
-          context: Json
-          conversation_id: string
-          created_at: string
-          current_node: string | null
-          error: string | null
-          flow_id: string
-          flow_version_id: string
-          id: string
-          status: string
-          step_budget: number
-          step_count: number
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at: string
-          workspace_id: string
-        }
-        Insert: {
-          context?: Json
-          conversation_id: string
-          created_at?: string
-          current_node?: string | null
-          error?: string | null
-          flow_id: string
-          flow_version_id: string
-          id?: string
-          status: string
-          step_budget?: number
-          step_count?: number
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          context?: Json
-          conversation_id?: string
-          created_at?: string
-          current_node?: string | null
-          error?: string | null
-          flow_id?: string
-          flow_version_id?: string
-          id?: string
-          status?: string
-          step_budget?: number
-          step_count?: number
-          system?: Database["public"]["Enums"]["business_system"]
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "workflow_executions_conversation_id_fkey"
-            columns: ["conversation_id"]
-            isOneToOne: false
-            referencedRelation: "conversations"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "workflow_executions_flow_id_fkey"
-            columns: ["flow_id"]
-            isOneToOne: false
-            referencedRelation: "flows"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "workflow_executions_flow_version_id_fkey"
-            columns: ["flow_version_id"]
-            isOneToOne: false
-            referencedRelation: "flow_versions"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "workflow_executions_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      workspace_knowledge: {
-        Row: {
-          active: boolean
-          body: string
-          created_at: string
-          created_by: string | null
-          id: string
-          keywords: string[]
-          kind: Database["public"]["Enums"]["knowledge_kind"]
-          system: Database["public"]["Enums"]["business_system"]
-          title: string
-          updated_at: string
-          workspace_id: string
-        }
-        Insert: {
-          active?: boolean
-          body: string
-          created_at?: string
-          created_by?: string | null
-          id?: string
-          keywords?: string[]
-          kind: Database["public"]["Enums"]["knowledge_kind"]
-          system: Database["public"]["Enums"]["business_system"]
-          title: string
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          active?: boolean
-          body?: string
-          created_at?: string
-          created_by?: string | null
-          id?: string
-          keywords?: string[]
-          kind?: Database["public"]["Enums"]["knowledge_kind"]
-          system?: Database["public"]["Enums"]["business_system"]
-          title?: string
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "workspace_knowledge_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       workspace_members: {
         Row: {
           created_at: string
@@ -4388,10 +2928,6 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      acquire_conversation_lease: {
-        Args: { _conv: string; _owner: string; _ttl_seconds?: number }
-        Returns: number
-      }
       activate_support_code: {
         Args: { _code: string; _ws: string }
         Returns: {
@@ -4696,7 +3232,6 @@ export type Database = {
         Args: { _user: string; _ws: string }
         Returns: boolean
       }
-      lease_caller_allowed: { Args: { _conv: string }; Returns: string }
       pricing_cron_status: { Args: never; Returns: Json }
       reject_payment_request: {
         Args: { _id: string; _reason: string }
@@ -4722,74 +3257,12 @@ export type Database = {
           isSetofReturn: false
         }
       }
-      release_conversation_lease: {
-        Args: { _conv: string; _owner: string; _token: number }
-        Returns: boolean
-      }
       release_stale_ai_holds: { Args: { _limit?: number }; Returns: number }
-      renew_conversation_lease: {
-        Args: {
-          _conv: string
-          _owner: string
-          _token: number
-          _ttl_seconds?: number
-        }
-        Returns: boolean
-      }
-      resolve_reply_conflict: {
-        Args: {
-          _body: string
-          _choice: string
-          _expected_a?: string
-          _expected_b?: string
-          _item?: string
-          _note?: string
-          _source_a: string
-          _source_b: string
-          _system: Database["public"]["Enums"]["business_system"]
-          _title: string
-          _workspace: string
-        }
-        Returns: string
-      }
       revoke_workspace_support: {
         Args: { _reason: string; _ws: string }
         Returns: undefined
       }
-      seed_reply_conditions: {
-        Args: {
-          _system: Database["public"]["Enums"]["business_system"]
-          _ws: string
-        }
-        Returns: undefined
-      }
       set_active_workspace: { Args: { _ws: string }; Returns: undefined }
-      set_reply_engine: {
-        Args: { _enabled: boolean; _engine: string; _ws: string }
-        Returns: {
-          active_reply_engine: string
-          ai_instructions: string | null
-          ai_language: string
-          ai_tone: string
-          auto_reply_enabled: boolean
-          created_at: string
-          default_shipping_fee: number | null
-          followup_settings: Json
-          handoff_rules: string | null
-          id: string
-          reply_debounce_ms: number
-          reply_engine_revision: string
-          system: Database["public"]["Enums"]["business_system"]
-          updated_at: string
-          workspace_id: string
-        }
-        SetofOptions: {
-          from: "*"
-          to: "system_settings"
-          isOneToOne: true
-          isSetofReturn: false
-        }
-      }
       verify_pricing_cron_token: { Args: { _token: string }; Returns: boolean }
       wallet_post: {
         Args: {

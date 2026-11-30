@@ -2,7 +2,7 @@ import { useState } from "react";
 import { BRAND } from "@/lib/brand";
 import { createFileRoute, Link, Outlet, useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, Sparkles } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { accountQuery, useSetActiveWorkspace } from "@/lib/account";
@@ -84,7 +84,6 @@ function AppLayout() {
   const navigate = useNavigate();
   const match = useMatchRoute();
   const role = usePlatformRole();
-  const assistantPage = !!match({ to: "/app/system-chat" });
 
   async function signOut() {
     await supabase.auth.signOut();
@@ -122,7 +121,6 @@ function AppLayout() {
   const nav = [
     { to: "/app", label: "الرئيسية", exact: true },
     { to: "/app/conversations", label: "المحادثات" },
-    { to: "/app/system-chat", label: "المساعد الذكي" },
   ];
 
   return (
@@ -189,13 +187,10 @@ function AppLayout() {
           <header className="sticky top-0 z-20 flex h-12 items-center gap-2 border-b bg-card/95 px-3 backdrop-blur">
             <SidebarTrigger aria-label="فتح القائمة" />
             <img src={BRAND.logo} alt="Modrator" className="h-7 w-auto" />
-            <Button asChild variant="outline" size="sm" className="mr-auto gap-1.5">
-              <Link to="/app/system-chat" aria-label="المساعد الذكي"><Sparkles className="size-4" />المساعد الذكي</Link>
-            </Button>
           </header>
-          <main className={assistantPage ? "flex h-[calc(100dvh-3rem)] min-h-0 flex-col overflow-hidden p-2" : "mx-auto w-full max-w-3xl p-4 pb-16"}>
-            <div className={assistantPage ? "shrink-0" : undefined}><HandoverAlert /></div>
-            <div className={assistantPage ? "min-h-0 flex-1" : undefined}><Outlet /></div>
+          <main className="mx-auto w-full max-w-3xl p-4 pb-16">
+            <HandoverAlert />
+            <Outlet />
           </main>
         </SidebarInset>
       </SidebarProvider>
