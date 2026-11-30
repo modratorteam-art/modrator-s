@@ -1,0 +1,22 @@
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { getArchitecture, saveArchitecture } from "./architecture.functions";
+import { useScope } from "./scope";
+
+export const architectureKey = (ws: string) => ["architecture", ws] as const;
+
+export function useArchitecture() {
+  const s = useScope();
+  const load = useServerFn(getArchitecture);
+  return useQuery({ queryKey: architectureKey(s.workspaceId), queryFn: () => load({ data: { workspaceId: s.workspaceId } }), staleTime: 60_000 });
+}
+
+export function useSaveArchitecture() {
+  const s = useScope();
+  const qc = useQueryClient();
+  const save = useServerFn(saveArchitecture);
+  return useMutation({
+    mutationFn: (d: Omit<Parameters<typeof save>[0]["data"], "workspaceId">) => save({ data: { ...d, workspaceId: s.workspaceId } }),
+    onSuccess: (r) => { if (r.ok) qc.invalidateQueries({ queryKey: architectureKey(s.workspaceId) }); },
+  });
+}

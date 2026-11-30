@@ -121,6 +121,7 @@ function AppLayout() {
   const nav = [
     { to: "/app", label: "الرئيسية", exact: true },
     { to: "/app/conversations", label: "المحادثات" },
+    { to: "/app/architecture", label: "معمارية الرد الآلي" },
   ];
 
   return (
