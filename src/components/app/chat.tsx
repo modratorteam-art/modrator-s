@@ -59,16 +59,6 @@ export function ChatScreen({ header, children, composer, scrollKey }: { header: 
   );
 }
 
-/** Per-conversation auto-reply switch. */
-export function AutoReplySwitch({ on, busy, onChange }: { on: boolean; busy: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <label className="flex shrink-0 items-center gap-2 text-xs">
-      <span className="text-muted-foreground">الرد الآلي</span>
-      <Switch checked={on} disabled={busy} onCheckedChange={onChange} aria-label="تشغيل أو إيقاف الرد الآلي لهذه المحادثة" />
-    </label>
-  );
-}
-
 function MediaItem({ a }: { a: Attachment }) {
   const q = useQuery(mediaUrlQuery(a.path));
   if (a.kind === "image")

@@ -25,14 +25,10 @@ import { Route as AuthenticatedAdminPricingRouteImport } from './routes/_authent
 import { Route as AuthenticatedAdminSupportCodesRouteImport } from './routes/_authenticated/admin.support-codes'
 import { Route as AuthenticatedAppIndexRouteImport } from './routes/_authenticated/app.index'
 import { Route as AuthenticatedAppApiRouteImport } from './routes/_authenticated/app.api'
-import { Route as AuthenticatedAppGuidance2RouteImport } from './routes/_authenticated/app.guidance2'
 import { Route as AuthenticatedAppHealthRouteImport } from './routes/_authenticated/app.health'
 import { Route as AuthenticatedAppOperationsRouteImport } from './routes/_authenticated/app.operations'
-import { Route as AuthenticatedAppReplyConditionsRouteImport } from './routes/_authenticated/app.reply-conditions'
-import { Route as AuthenticatedAppReplyEngineRouteImport } from './routes/_authenticated/app.reply-engine'
 import { Route as AuthenticatedAppSettingsRouteImport } from './routes/_authenticated/app.settings'
 import { Route as AuthenticatedAppSystemChatRouteImport } from './routes/_authenticated/app.system-chat'
-import { Route as AuthenticatedAppUnansweredRouteImport } from './routes/_authenticated/app.unanswered'
 import { Route as AuthenticatedAppWalletRouteImport } from './routes/_authenticated/app.wallet'
 import { Route as AuthenticatedAppCatalogIndexRouteImport } from './routes/_authenticated/app.catalog.index'
 import { Route as AuthenticatedAppCatalogIdRouteImport } from './routes/_authenticated/app.catalog.$id'
@@ -136,12 +132,6 @@ const AuthenticatedAppApiRoute = AuthenticatedAppApiRouteImport.update({
   path: '/api',
   getParentRoute: () => AuthenticatedAppRoute,
 } as any)
-const AuthenticatedAppGuidance2Route =
-  AuthenticatedAppGuidance2RouteImport.update({
-    id: '/guidance2',
-    path: '/guidance2',
-    getParentRoute: () => AuthenticatedAppRoute,
-  } as any)
 const AuthenticatedAppHealthRoute = AuthenticatedAppHealthRouteImport.update({
   id: '/health',
   path: '/health',
@@ -151,18 +141,6 @@ const AuthenticatedAppOperationsRoute =
   AuthenticatedAppOperationsRouteImport.update({
     id: '/operations',
     path: '/operations',
-    getParentRoute: () => AuthenticatedAppRoute,
-  } as any)
-const AuthenticatedAppReplyConditionsRoute =
-  AuthenticatedAppReplyConditionsRouteImport.update({
-    id: '/reply-conditions',
-    path: '/reply-conditions',
-    getParentRoute: () => AuthenticatedAppRoute,
-  } as any)
-const AuthenticatedAppReplyEngineRoute =
-  AuthenticatedAppReplyEngineRouteImport.update({
-    id: '/reply-engine',
-    path: '/reply-engine',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
 const AuthenticatedAppSettingsRoute =
@@ -175,12 +153,6 @@ const AuthenticatedAppSystemChatRoute =
   AuthenticatedAppSystemChatRouteImport.update({
     id: '/system-chat',
     path: '/system-chat',
-    getParentRoute: () => AuthenticatedAppRoute,
-  } as any)
-const AuthenticatedAppUnansweredRoute =
-  AuthenticatedAppUnansweredRouteImport.update({
-    id: '/unanswered',
-    path: '/unanswered',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
 const AuthenticatedAppWalletRoute = AuthenticatedAppWalletRouteImport.update({
@@ -292,14 +264,10 @@ export interface FileRoutesByFullPath {
   '/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
   '/app/api': typeof AuthenticatedAppApiRoute
-  '/app/guidance2': typeof AuthenticatedAppGuidance2Route
   '/app/health': typeof AuthenticatedAppHealthRoute
   '/app/operations': typeof AuthenticatedAppOperationsRoute
-  '/app/reply-conditions': typeof AuthenticatedAppReplyConditionsRoute
-  '/app/reply-engine': typeof AuthenticatedAppReplyEngineRoute
   '/app/settings': typeof AuthenticatedAppSettingsRoute
   '/app/system-chat': typeof AuthenticatedAppSystemChatRoute
-  '/app/unanswered': typeof AuthenticatedAppUnansweredRoute
   '/app/wallet': typeof AuthenticatedAppWalletRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/app/': typeof AuthenticatedAppIndexRoute
@@ -331,14 +299,10 @@ export interface FileRoutesByTo {
   '/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
   '/app/api': typeof AuthenticatedAppApiRoute
-  '/app/guidance2': typeof AuthenticatedAppGuidance2Route
   '/app/health': typeof AuthenticatedAppHealthRoute
   '/app/operations': typeof AuthenticatedAppOperationsRoute
-  '/app/reply-conditions': typeof AuthenticatedAppReplyConditionsRoute
-  '/app/reply-engine': typeof AuthenticatedAppReplyEngineRoute
   '/app/settings': typeof AuthenticatedAppSettingsRoute
   '/app/system-chat': typeof AuthenticatedAppSystemChatRoute
-  '/app/unanswered': typeof AuthenticatedAppUnansweredRoute
   '/app/wallet': typeof AuthenticatedAppWalletRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/app': typeof AuthenticatedAppIndexRoute
@@ -374,14 +338,10 @@ export interface FileRoutesById {
   '/_authenticated/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/_authenticated/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
   '/_authenticated/app/api': typeof AuthenticatedAppApiRoute
-  '/_authenticated/app/guidance2': typeof AuthenticatedAppGuidance2Route
   '/_authenticated/app/health': typeof AuthenticatedAppHealthRoute
   '/_authenticated/app/operations': typeof AuthenticatedAppOperationsRoute
-  '/_authenticated/app/reply-conditions': typeof AuthenticatedAppReplyConditionsRoute
-  '/_authenticated/app/reply-engine': typeof AuthenticatedAppReplyEngineRoute
   '/_authenticated/app/settings': typeof AuthenticatedAppSettingsRoute
   '/_authenticated/app/system-chat': typeof AuthenticatedAppSystemChatRoute
-  '/_authenticated/app/unanswered': typeof AuthenticatedAppUnansweredRoute
   '/_authenticated/app/wallet': typeof AuthenticatedAppWalletRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/_authenticated/app/': typeof AuthenticatedAppIndexRoute
@@ -417,14 +377,10 @@ export interface FileRouteTypes {
     | '/admin/pricing'
     | '/admin/support-codes'
     | '/app/api'
-    | '/app/guidance2'
     | '/app/health'
     | '/app/operations'
-    | '/app/reply-conditions'
-    | '/app/reply-engine'
     | '/app/settings'
     | '/app/system-chat'
-    | '/app/unanswered'
     | '/app/wallet'
     | '/admin/'
     | '/app/'
@@ -456,14 +412,10 @@ export interface FileRouteTypes {
     | '/admin/pricing'
     | '/admin/support-codes'
     | '/app/api'
-    | '/app/guidance2'
     | '/app/health'
     | '/app/operations'
-    | '/app/reply-conditions'
-    | '/app/reply-engine'
     | '/app/settings'
     | '/app/system-chat'
-    | '/app/unanswered'
     | '/app/wallet'
     | '/admin'
     | '/app'
@@ -498,14 +450,10 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/pricing'
     | '/_authenticated/admin/support-codes'
     | '/_authenticated/app/api'
-    | '/_authenticated/app/guidance2'
     | '/_authenticated/app/health'
     | '/_authenticated/app/operations'
-    | '/_authenticated/app/reply-conditions'
-    | '/_authenticated/app/reply-engine'
     | '/_authenticated/app/settings'
     | '/_authenticated/app/system-chat'
-    | '/_authenticated/app/unanswered'
     | '/_authenticated/app/wallet'
     | '/_authenticated/admin/'
     | '/_authenticated/app/'
@@ -655,13 +603,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppApiRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
-    '/_authenticated/app/guidance2': {
-      id: '/_authenticated/app/guidance2'
-      path: '/guidance2'
-      fullPath: '/app/guidance2'
-      preLoaderRoute: typeof AuthenticatedAppGuidance2RouteImport
-      parentRoute: typeof AuthenticatedAppRoute
-    }
     '/_authenticated/app/health': {
       id: '/_authenticated/app/health'
       path: '/health'
@@ -676,20 +617,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppOperationsRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
-    '/_authenticated/app/reply-conditions': {
-      id: '/_authenticated/app/reply-conditions'
-      path: '/reply-conditions'
-      fullPath: '/app/reply-conditions'
-      preLoaderRoute: typeof AuthenticatedAppReplyConditionsRouteImport
-      parentRoute: typeof AuthenticatedAppRoute
-    }
-    '/_authenticated/app/reply-engine': {
-      id: '/_authenticated/app/reply-engine'
-      path: '/reply-engine'
-      fullPath: '/app/reply-engine'
-      preLoaderRoute: typeof AuthenticatedAppReplyEngineRouteImport
-      parentRoute: typeof AuthenticatedAppRoute
-    }
     '/_authenticated/app/settings': {
       id: '/_authenticated/app/settings'
       path: '/settings'
@@ -702,13 +629,6 @@ declare module '@tanstack/react-router' {
       path: '/system-chat'
       fullPath: '/app/system-chat'
       preLoaderRoute: typeof AuthenticatedAppSystemChatRouteImport
-      parentRoute: typeof AuthenticatedAppRoute
-    }
-    '/_authenticated/app/unanswered': {
-      id: '/_authenticated/app/unanswered'
-      path: '/unanswered'
-      fullPath: '/app/unanswered'
-      preLoaderRoute: typeof AuthenticatedAppUnansweredRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
     '/_authenticated/app/wallet': {
@@ -855,14 +775,10 @@ const AuthenticatedAdminRouteWithChildren =
 
 interface AuthenticatedAppRouteChildren {
   AuthenticatedAppApiRoute: typeof AuthenticatedAppApiRoute
-  AuthenticatedAppGuidance2Route: typeof AuthenticatedAppGuidance2Route
   AuthenticatedAppHealthRoute: typeof AuthenticatedAppHealthRoute
   AuthenticatedAppOperationsRoute: typeof AuthenticatedAppOperationsRoute
-  AuthenticatedAppReplyConditionsRoute: typeof AuthenticatedAppReplyConditionsRoute
-  AuthenticatedAppReplyEngineRoute: typeof AuthenticatedAppReplyEngineRoute
   AuthenticatedAppSettingsRoute: typeof AuthenticatedAppSettingsRoute
   AuthenticatedAppSystemChatRoute: typeof AuthenticatedAppSystemChatRoute
-  AuthenticatedAppUnansweredRoute: typeof AuthenticatedAppUnansweredRoute
   AuthenticatedAppWalletRoute: typeof AuthenticatedAppWalletRoute
   AuthenticatedAppIndexRoute: typeof AuthenticatedAppIndexRoute
   AuthenticatedAppCatalogIdRoute: typeof AuthenticatedAppCatalogIdRoute
@@ -875,14 +791,10 @@ interface AuthenticatedAppRouteChildren {
 
 const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
   AuthenticatedAppApiRoute: AuthenticatedAppApiRoute,
-  AuthenticatedAppGuidance2Route: AuthenticatedAppGuidance2Route,
   AuthenticatedAppHealthRoute: AuthenticatedAppHealthRoute,
   AuthenticatedAppOperationsRoute: AuthenticatedAppOperationsRoute,
-  AuthenticatedAppReplyConditionsRoute: AuthenticatedAppReplyConditionsRoute,
-  AuthenticatedAppReplyEngineRoute: AuthenticatedAppReplyEngineRoute,
   AuthenticatedAppSettingsRoute: AuthenticatedAppSettingsRoute,
   AuthenticatedAppSystemChatRoute: AuthenticatedAppSystemChatRoute,
-  AuthenticatedAppUnansweredRoute: AuthenticatedAppUnansweredRoute,
   AuthenticatedAppWalletRoute: AuthenticatedAppWalletRoute,
   AuthenticatedAppIndexRoute: AuthenticatedAppIndexRoute,
   AuthenticatedAppCatalogIdRoute: AuthenticatedAppCatalogIdRoute,

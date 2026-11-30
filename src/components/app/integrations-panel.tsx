@@ -59,7 +59,7 @@ export function IntegrationSections() {
                 {!status.data.ai.configured ? "غير مُعدّ" : status.data.ai.lastSuccessAt ? "متصل وتم اختباره" : "مُعدّ — لم يُختبر بعد"}
               </Badge>
             </div>
-            {status.data.ai.lastSuccessAt && <p className="text-xs text-muted-foreground">آخر تحليل ناجح: {fmtDate(status.data.ai.lastSuccessAt)}</p>}
+            {status.data.ai.lastSuccessAt && <p className="text-xs text-muted-foreground">آخر استخدام ناجح: {fmtDate(status.data.ai.lastSuccessAt)}</p>}
             <div className="flex items-center justify-between text-sm"><span>بوابة الدفع</span><Badge variant="secondary">غير مُعدّة</Badge></div>
             <NotActiveNote>شحن الرصيد مؤجل حتى اختيار مزود الدفع وتوفير بيانات الربط. لا يتم أي شحن مالي حاليًا.</NotActiveNote>
           </>
@@ -137,7 +137,7 @@ function Wallet() {
   );
 }
 
-const METRIC: Record<string, string> = { ai_intent_call: "تحليل نية (ذكاء اصطناعي)", ai_reply_call: "توليد رد (ذكاء اصطناعي)", messenger_message_sent: "رسالة Messenger مُرسلة", whatsapp_message_sent: "رسالة WhatsApp مُرسلة" };
+const METRIC: Record<string, string> = { messenger_message_sent: "رسالة Messenger مُرسلة", whatsapp_message_sent: "رسالة WhatsApp مُرسلة" };
 
 function Usage() {
   const s = useScope();

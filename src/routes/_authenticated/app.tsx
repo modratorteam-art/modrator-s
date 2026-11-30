@@ -79,14 +79,12 @@ function LastUpdate() {
 function AppLayout() {
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [archOpen, setArchOpen] = useState(false);
   const { data, isLoading, error, refetch } = useQuery(accountQuery);
   const setWorkspace = useSetActiveWorkspace();
   const navigate = useNavigate();
   const match = useMatchRoute();
   const role = usePlatformRole();
   const assistantPage = !!match({ to: "/app/system-chat" });
-  const enginePage = !!match({ to: '/app/reply-engine' });
 
   async function signOut() {
     await supabase.auth.signOut();
@@ -112,13 +110,8 @@ function AppLayout() {
   const t = SYSTEMS[scope.system].terms;
   const sourceNav = [
     { to: "/app/catalog", label: t.items },
-    { to: '/app/guidance2', label: 'بطاقات التوجيه' },
-    { to: '/app/reply-conditions', label: 'ضوابط وشروط الرد' },
     { to: "/app/operations", label: t.orders },
     { to: "/app/customers", label: "العملاء" },
-  ];
-  const archNav = [
-    { to: '/app/reply-engine', label: 'معمارية الرد الآلي' },
   ];
   const settingsNav = [
     { to: "/app/wallet", label: "المحفظة" },
@@ -157,29 +150,14 @@ function AppLayout() {
               <SidebarMenuItem>
                 <Collapsible open={sourcesOpen} onOpenChange={setSourcesOpen}>
                   <CollapsibleTrigger asChild>
-                    <SidebarMenuButton className="h-12 px-4 text-base" aria-label="مصادر التوجيه">
-                      <span>مصادر التوجيه</span>
+                    <SidebarMenuButton className="h-12 px-4 text-base" aria-label="البيانات">
+                      <span>البيانات</span>
                       <ChevronDown aria-hidden="true" className={`mr-auto size-4 shrink-0 transition-transform ${sourcesOpen ? "rotate-180" : ""}`} />
                     </SidebarMenuButton>
                   </CollapsibleTrigger>
                   <CollapsibleContent>
                     <SidebarMenuSub className="mx-2 my-1 translate-x-0 border-r border-l-0 px-2">
                       {sourceNav.map((n) => <SourceNavLink key={n.to} {...n} />)}
-                    </SidebarMenuSub>
-                  </CollapsibleContent>
-                </Collapsible>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <Collapsible open={archOpen} onOpenChange={setArchOpen}>
-                  <CollapsibleTrigger asChild>
-                    <SidebarMenuButton className="h-12 px-4 text-base" aria-label="المعماريات">
-                      <span>المعماريات</span>
-                      <ChevronDown aria-hidden="true" className={`mr-auto size-4 shrink-0 transition-transform ${archOpen ? "rotate-180" : ""}`} />
-                    </SidebarMenuButton>
-                  </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <SidebarMenuSub className="mx-2 my-1 translate-x-0 border-r border-l-0 px-2">
-                      {archNav.map((n) => <SourceNavLink key={n.to} {...n} />)}
                     </SidebarMenuSub>
                   </CollapsibleContent>
                 </Collapsible>
@@ -215,7 +193,7 @@ function AppLayout() {
               <Link to="/app/system-chat" aria-label="المساعد الذكي"><Sparkles className="size-4" />المساعد الذكي</Link>
             </Button>
           </header>
-          <main className={assistantPage ? "flex h-[calc(100dvh-3rem)] min-h-0 flex-col overflow-hidden p-2" : enginePage ? 'mx-auto w-full max-w-6xl p-4 pb-16' : "mx-auto w-full max-w-3xl p-4 pb-16"}>
+          <main className={assistantPage ? "flex h-[calc(100dvh-3rem)] min-h-0 flex-col overflow-hidden p-2" : "mx-auto w-full max-w-3xl p-4 pb-16"}>
             <div className={assistantPage ? "shrink-0" : undefined}><HandoverAlert /></div>
             <div className={assistantPage ? "min-h-0 flex-1" : undefined}><Outlet /></div>
           </main>

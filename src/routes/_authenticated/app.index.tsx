@@ -57,7 +57,6 @@ function Dashboard() {
             <Stat featured label="كل المحادثات" value={data.conversations} to="/app/conversations" />
             <Stat label="محادثات بها رسائل جديدة" value={data.unread} to="/app/conversations" />
             <Stat label="تحتاج تدخلًا بشريًا" value={data.needsHuman} to="/app/conversations" />
-            <Stat label="أسئلة ليس لها رد" value={data.unanswered} to="/app/unanswered" />
             <Stat label="محادثات مفتوحة" value={data.open} to="/app/conversations" />
             <Stat label={sys.terms.orders} value={data.ops} to="/app/operations" />
             <Stat label={`${sys.terms.orders} قيد الانتظار`} value={data.opsPending} to="/app/operations" />

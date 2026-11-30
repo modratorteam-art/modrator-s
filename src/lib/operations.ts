@@ -6,7 +6,6 @@ import { scopeKey, type Scope } from "./scope";
 import { manualStatusPatch } from "./manual-edit";
 
 type T = Database["public"]["Tables"];
-export type SystemSettings = T["system_settings"]["Row"];
 
 function must<D>(r: { data: D; error: { message: string } | null }): D {
   if (r.error) throw new Error(r.error.message);
@@ -113,23 +112,6 @@ export function useUpdateBooking(s: Scope) {
   });
 }
 
-/** After a manual order delete, clear the order from the conversation's memory so the AI can't "remember" it. Best effort. */
-async function forgetDeletedOrder(s: Scope, o: { conversation_id: string | null; customer_id: string | null }) {
-  try {
-    let convIds = o.conversation_id ? [o.conversation_id] : [];
-    if (o.customer_id) {
-      const c = await supabase.from("conversations").select("id").eq("workspace_id", s.workspaceId).eq("customer_id", o.customer_id);
-      convIds = [...new Set([...convIds, ...(c.data ?? []).map((r) => r.id)])];
-    }
-    for (const cid of convIds) {
-      await supabase.from("conversations").update({ order_draft: {} }).eq("id", cid).eq("workspace_id", s.workspaceId);
-
-    }
-  } catch (e) {
-    console.error("forgetDeletedOrder failed", e);
-  }
-}
-
 export function useDeleteOperation(s: Scope) {
   const qc = useQueryClient();
   return useMutation({
@@ -137,27 +119,8 @@ export function useDeleteOperation(s: Scope) {
       const table = s.system === "ecommerce" ? "orders" : "bookings";
       const rows = must(await supabase.from(table).delete().eq("id", id).eq("workspace_id", s.workspaceId).select("id, conversation_id, customer_id"));
       if (!rows?.length) throw new Error("لا تملك صلاحية الحذف");
-      if (s.system === "ecommerce") await forgetDeletedOrder(s, rows[0] as { conversation_id: string | null; customer_id: string | null });
     },
     onSuccess: () => invalidateOps(qc, s),
-  });
-}
-
-export const settingsQuery = (s: Scope) =>
-  queryOptions({
-    queryKey: ["settings", ...scopeKey(s)],
-    queryFn: async () =>
-      must(await supabase.from("system_settings").select("*").eq("workspace_id", s.workspaceId).eq("system", s.system).maybeSingle()),
-  });
-
-export function useSaveSettings(s: Scope) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (v: Partial<Pick<SystemSettings, "ai_tone" | "ai_language" | "ai_instructions" | "auto_reply_enabled" | "handoff_rules" | "default_shipping_fee">>) =>
-      void must(
-        await supabase.from("system_settings").upsert({ ...v, workspace_id: s.workspaceId, system: s.system }, { onConflict: "workspace_id,system" }),
-      ),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["settings", ...scopeKey(s)] }),
   });
 }
 
@@ -200,39 +163,6 @@ export const dashboardQuery = (s: Scope) =>
         count("customers", s, (q) => q.eq("status", "active")),
         count("catalog_items", s, (q) => q.neq("status", "archived")),
       ]);
-      const un = await supabase.from("reply_drafts").select("id, conversations!inner(id)", { count: "exact", head: true })
-        .eq("workspace_id", s.workspaceId).eq("system", s.system).eq("origin", "engine").in("mode", ["held", "human"]).eq("status", "draft").not("message_id", "is", null);
-      if (un.error) throw new Error(un.error.message);
-      return { conversations, open, needsHuman, unread, ops, opsPending, customers, items, unanswered: un.count ?? 0 };
+      return { conversations, open, needsHuman, unread, ops, opsPending, customers, items };
     },
   });
-
-/** Questions the system held back (no reply sent) because it didn't know what to say; still awaiting a human. */
-export const unansweredQuery = (s: Scope) =>
-  queryOptions({
-    queryKey: ["unanswered", ...scopeKey(s)],
-    queryFn: async () => {
-      const rows = must(
-        await supabase.from("reply_drafts")
-          .select("id, hold_reason, created_at, conversation_id, messages(body), conversations!inner(is_test, customers(name))")
-          .eq("workspace_id", s.workspaceId).eq("system", s.system).eq("origin", "engine").in("mode", ["held", "human"]).eq("status", "draft").not("message_id", "is", null)
-          .order("created_at", { ascending: false }).limit(200),
-      );
-      // Questions being approved in the background are no longer waiting for a human.
-      const now = new Date();
-      return rows ?? [];
-    },
-  });
-
-/** Mark a held draft as resolved ("تم الحل") — cancels it so it leaves the unanswered list. */
-export function useResolveUnanswered(s: Scope) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) =>
-      void must(await supabase.from("reply_drafts").update({ status: "cancelled" }).eq("id", id).eq("status", "draft")),
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: ["unanswered", ...scopeKey(s)] });
-      qc.invalidateQueries({ queryKey: ["dashboard", ...scopeKey(s)] });
-    },
-  });
-}

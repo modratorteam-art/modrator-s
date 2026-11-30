@@ -4,8 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { ArrowRight, PanelLeft } from "lucide-react";
 import { useScope } from "@/lib/scope";
-import { conversationQuery, useAddNote, useUpdateConversation } from "@/lib/crm";
-import { useManualReply, useResumeAutomation } from "@/lib/engine";
+import { conversationQuery, useAddNote, useManualReply, useUpdateConversation } from "@/lib/crm";
 import { useSendDraft } from "@/lib/integrations";
 import { SYSTEMS } from "@/lib/systems";
 import { CHANNEL, CONV_STATUS, fmtDate } from "@/lib/format";
@@ -14,8 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { EnginePanel } from "@/components/app/engine-panel";
-import { AutoReplySwitch, ChatScreen, Composer, MessageMedia } from "@/components/app/chat";
+import { ChatScreen, Composer, MessageMedia } from "@/components/app/chat";
 import { LoadingState, ErrorState, EmptyState, Confirm } from "@/components/app/states";
 
 export const Route = createFileRoute("/_authenticated/app/conversations/$id")({
@@ -34,8 +32,6 @@ export const Route = createFileRoute("/_authenticated/app/conversations/$id")({
 
 const EVENT: Record<string, string> = {
   status_changed: "تغيير الحالة",
-  auto_reply_paused: "إيقاف الرد الآلي",
-  auto_reply_resumed: "استئناف الرد الآلي",
 };
 
 function ConversationPage() {
@@ -43,7 +39,6 @@ function ConversationPage() {
   const s = useScope();
   const { data, isLoading, error, refetch } = useQuery({ ...conversationQuery(s, id), refetchInterval: 5000 });
   const update = useUpdateConversation(s, id);
-  const resume = useResumeAutomation(s, id);
   const manual = useManualReply(s, id);
   const sendDraft = useSendDraft(s);
   const addNote = useAddNote(s, id);
@@ -57,10 +52,6 @@ function ConversationPage() {
 
   const run = (v: Parameters<typeof update.mutate>[0], msg: string) =>
     update.mutate(v, { onSuccess: () => toast.success(msg), onError: (e) => toast.error(`فشل الحفظ: ${e.message}`) });
-  const toggleAuto = (on: boolean) =>
-    on
-      ? resume.mutate(undefined, { onSuccess: () => toast.success("تم تشغيل الرد الآلي لهذه المحادثة"), onError: (e) => toast.error(e.message) })
-      : run({ auto_reply_paused: true }, "تم إيقاف الرد الآلي لهذه المحادثة");
   const messages = data.messages ?? [];
 
   return (
@@ -73,33 +64,18 @@ function ConversationPage() {
             <p className="truncate font-bold">{c.customers?.name ?? "عميل غير معروف"}</p>
             <p className="truncate text-xs text-muted-foreground">{CHANNEL[c.channel]} · {CONV_STATUS[c.status]}</p>
           </div>
-          <AutoReplySwitch on={!c.auto_reply_paused} busy={update.isPending || resume.isPending} onChange={toggleAuto} />
           <Button size="icon" variant="ghost" aria-label="تفاصيل المحادثة" onClick={() => setDetails(true)}><PanelLeft /></Button>
         </>
       }
       composer={
         <Composer workspaceId={s.workspaceId} conversationId={c.id} busy={manual.isPending || sendDraft.isPending} placeholder="اكتب ردًا للعميل…"
           onSend={async (body, attachments) => {
-            const r = await manual.mutateAsync({ body, reason: null, attachments });
+            const r = await manual.mutateAsync({ body, attachments });
             const out = await sendDraft.mutateAsync(r.draftId) as { status?: string; error?: string | null } | undefined;
             if (out?.status && !["accepted", "sent", "simulated"].includes(out.status)) toast.warning(`لم يُرسل الرد: ${out.error ?? out.status}`);
           }} />
       }
     >
-      {c.auto_reply_paused && c.pause_reason && (
-        <div role="alert" className="space-y-2 rounded-md border border-destructive/40 bg-destructive/10 p-3">
-          <p className="font-semibold text-destructive">توقف الرد الآلي · {c.customers?.name ?? 'العميل'}</p>
-          <p className="break-words text-sm">{c.pause_reason}</p>
-          <Button size="sm" variant="outline" onClick={() => setDetails(true)}>مراجعة السبب والإجراء</Button>
-        </div>
-      )}
-      {data.heldDrafts.map(draft => (
-        <div key={draft.id} role="alert" className="space-y-2 rounded-md border border-brand/40 bg-brand/10 p-3">
-          <p className="font-semibold">معلومات ناقصة · {c.customers?.name ?? 'العميل'}</p>
-          <p className="break-words text-sm">{draft.hold_reason ?? draft.body}</p>
-          <Button size="sm" variant="outline" asChild><Link to="/app/guidance2">استكمال بطاقات الرد ومرفقاتها</Link></Button>
-        </div>
-      ))}
       {messages.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">لا توجد رسائل.</p> : messages.map((m) => (
         <div key={m.id} className={`max-w-[85%] rounded-xl p-3 text-sm ${
           m.direction === "inbound" ? "self-start bg-muted" : m.direction === "note" ? "self-center border border-dashed bg-accent/40" : "self-end bg-brand/10"
@@ -128,8 +104,6 @@ function ConversationPage() {
               )}
             </div>
           </Card>
-          <EnginePanel conversationId={c.id} itemId={c.item_id} paused={c.auto_reply_paused}
-            lastInbound={[...messages].reverse().find((m) => m.direction === "inbound") ?? null} />
           <Card className="space-y-2 p-4 shadow-sm">
             <h2 className="font-semibold">ملاحظة داخلية</h2>
             <Textarea placeholder="ملاحظة داخلية (لا تُرسل للعميل)" value={note} onChange={(e) => setNote(e.target.value)} />

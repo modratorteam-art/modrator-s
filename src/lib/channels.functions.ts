@@ -38,7 +38,7 @@ export const getIntegrationStatus = createServerFn({ method: "POST" })
         status: deriveConnectionStatus({ configured, externalId: r?.external_id ?? null, credentialOk: r?.last_checked_at ? r.status !== "disconnected" : null, lastError: r?.status === "disconnected" ? null : r?.last_error ?? null, lastInboundAt: r?.last_inbound_at ?? null, lastOutboundAt: r?.last_outbound_at ?? null }),
       };
     });
-    const ai = (await db.from("intent_evaluations").select("created_at").eq("workspace_id", data.workspaceId).order("created_at", { ascending: false }).limit(1)).data?.[0];
+    const ai = (await supabaseAdmin.from("ai_usage_charges").select("created_at").eq("workspace_id", data.workspaceId).order("created_at", { ascending: false }).limit(1)).data?.[0];
     // AI is configured when the built-in gateway key exists OR an enabled OpenAI key was saved from /admin/openai.
     const openaiKey = (await supabaseAdmin.from("openai_credentials").select("kind").eq("enabled", true).limit(1)).data?.[0];
     return {

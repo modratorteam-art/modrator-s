@@ -2,7 +2,9 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
+import { useServerFn } from "@tanstack/react-start";
 import { scopeKey, type Scope } from "./scope";
+import { submitManualReply } from "./manual-reply.functions";
 
 type T = Database["public"]["Tables"];
 export type Customer = T["customers"]["Row"];
@@ -116,20 +118,19 @@ export const conversationQuery = (s: Scope, id: string) =>
   queryOptions({
     queryKey: ["conversations", ...scopeKey(s), id],
     queryFn: async () => {
-      const [c, m, e, held] = await Promise.all([
+      const [c, m, e] = await Promise.all([
         supabase.from("conversations").select("*, customers(id, name)").eq("id", id).eq("is_test", false).eq("workspace_id", s.workspaceId).eq("system", s.system).maybeSingle(),
         supabase.from("messages").select("*").eq("conversation_id", id).order("created_at"),
         supabase.from("conversation_events").select("*").eq("conversation_id", id).order("created_at"),
-        supabase.from('reply_drafts').select('id,hold_reason,body').eq('conversation_id', id).eq('workspace_id', s.workspaceId).eq('system', s.system).eq('origin', 'engine').eq('mode', 'held').eq('status', 'draft').order('created_at', { ascending: false }),
       ]);
-      return { conversation: must(c), messages: must(m), events: must(e), heldDrafts: must(held) ?? [] };
+      return { conversation: must(c), messages: must(m), events: must(e) };
     },
   });
 
 export function useUpdateConversation(s: Scope, id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: { status?: ConversationStatus; auto_reply_paused?: boolean }) =>
+    mutationFn: async (v: { status?: ConversationStatus }) =>
       void must(await supabase.from("conversations").update(v).eq("id", id)),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["conversations", ...scopeKey(s)] }),
   });
@@ -145,5 +146,15 @@ export function useAddNote(s: Scope, conversationId: string) {
         }),
       ),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["conversations", ...scopeKey(s), conversationId] }),
+  });
+}
+
+/** Team reply typed in the chat: saved as an approved reply; the caller then sends it through the channel. */
+export function useManualReply(s: Scope, conversationId: string) {
+  const qc = useQueryClient();
+  const fn = useServerFn(submitManualReply);
+  return useMutation({
+    mutationFn: (v: { body: string; attachments?: { kind: "image" | "audio"; path: string; mime: string }[] }) => fn({ data: { conversationId, ...v } }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["conversations", ...scopeKey(s)] }),
   });
 }

@@ -1,4 +1,4 @@
-// Scheduled callback: an external scheduler POSTs here (header x-cron-secret) to fire due workflow wait timeouts.
+// Scheduled callback: an external scheduler POSTs here (header x-cron-secret) to run maintenance (webhook recovery, send retries, idle auto-close, pixel events).
 import { createFileRoute } from "@tanstack/react-router";
 
 async function safeEqual(a: string, b: string) {
@@ -18,17 +18,15 @@ export const Route = createFileRoute("/api/public/cron/workflow-timeouts")({
         const got = request.headers.get("x-cron-secret") ?? "";
         if (!got || !(await safeEqual(got, secret))) return new Response("forbidden", { status: 403 });
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const { runDueTimeouts } = await import("@/lib/engine.server");
         try {
-          const r = await runDueTimeouts(supabaseAdmin, null, undefined, { limit: 100, source: "scheduler" });
           // Maintenance lives here, never on the webhook path: due webhook rows, send retries, idle auto-close.
           const { recoverDue } = await import("@/lib/channels.server");
           const rec = await recoverDue(supabaseAdmin, 25).catch((e) => { console.error("recovery sweep failed", e instanceof Error ? e.message : e); return null; });
           const { dispatchPixelEvents } = await import("@/lib/pixel.server");
           const pixel = await dispatchPixelEvents(supabaseAdmin, { limit: 100 }).catch((e) => { console.error("pixel sweep failed", e instanceof Error ? e.message : e); return null; });
-          return Response.json({ checkedAt: r.checkedAt, checked: r.checked, due: r.due, fired: r.fired, skipped: r.skipped, errors: r.errors.length, recovered: rec, pixel });
+          return Response.json({ checkedAt: new Date().toISOString(), recovered: rec, pixel });
         } catch (e) {
-          console.error("timeout sweep failed", e instanceof Error ? e.message : e);
+          console.error("maintenance sweep failed", e instanceof Error ? e.message : e);
           return new Response("error", { status: 500 });
         }
       },

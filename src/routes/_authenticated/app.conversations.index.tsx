@@ -8,7 +8,6 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { UnansweredList } from "@/components/app/unanswered-list";
 import { LoadingState, ErrorState, EmptyState, PageHeader } from "@/components/app/states";
 
 export const Route = createFileRoute("/_authenticated/app/conversations/")({
@@ -25,7 +24,7 @@ export const Route = createFileRoute("/_authenticated/app/conversations/")({
   component: Conversations,
 });
 
-const FILTERS = ["open", "needs_human", "unanswered", "closed", "all"] as const;
+const FILTERS = ["open", "needs_human", "closed", "all"] as const;
 
 function Conversations() {
   const s = useScope();
@@ -46,12 +45,12 @@ function Conversations() {
           {FILTERS.map((k) => (
             <Button type="button" size="sm" variant="outline" key={k} onClick={() => setF(k)}
               className={`h-11 shrink-0 snap-start rounded-full border-2 px-5 text-sm font-semibold ${f === k ? "border-brand bg-brand/15 text-brand" : "text-foreground/80"}`}>
-              {k === "all" ? "الكل" : k === "unanswered" ? "أسئلة ليس لها رد" : CONV_STATUS[k]}
+              {k === "all" ? "الكل" : CONV_STATUS[k]}
             </Button>
           ))}
         </div>
       </div>
-      {f === "unanswered" ? <UnansweredList /> : isLoading ? <LoadingState /> : error ? <ErrorState error={error} onRetry={() => refetch()} /> : list.length === 0 ? (
+      {isLoading ? <LoadingState /> : error ? <ErrorState error={error} onRetry={() => refetch()} /> : list.length === 0 ? (
         <EmptyState title="لا توجد محادثات" hint="ستظهر المحادثات هنا بعد ربط القنوات في المرحلة الرابعة." />
       ) : (
         <div className="space-y-2">
@@ -61,7 +60,6 @@ function Conversations() {
                 <div className="min-w-0">
                   <p className="truncate font-semibold">{c.customers?.name ?? "عميل غير معروف"}</p>
                   <p className="truncate text-sm text-muted-foreground">{c.subject ?? "بدون موضوع"} · {CHANNEL[c.channel]}</p>
-                  {f === 'needs_human' && c.pause_reason && <p className="mt-2 whitespace-pre-wrap break-words text-sm text-destructive">توقف الرد: {c.pause_reason}</p>}
                   <p className="text-xs text-muted-foreground">{fmtDate(c.last_message_at)}</p>
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
