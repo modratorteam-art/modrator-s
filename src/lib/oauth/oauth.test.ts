@@ -39,6 +39,7 @@ type Row = Record<string, any>;
 function createInMemoryOAuthDb() {
   const tables: Record<string, Row[]> = {
     workspaces: [],
+    profiles: [],
     oauth_connections: [],
     oauth_connection_secrets: [],
     oauth_client_states: [],
@@ -139,6 +140,12 @@ function createInMemoryOAuthDb() {
         filters.push((r) => parts.some((p) => p.cmp === "eq" && r[p.col] === p.val));
         return builder;
       },
+      order() {
+        return builder;
+      },
+      limit() {
+        return builder;
+      },
       maybeSingle() {
         const res = execute();
         return Promise.resolve({ data: res.data[0] ?? null, error: res.error });
@@ -159,6 +166,8 @@ function createInMemoryOAuthDb() {
 
   tables["workspaces"]!.push({ id: "workspace-a", owner_id: USER_A });
   tables["workspaces"]!.push({ id: "workspace-b", owner_id: USER_B });
+  tables["profiles"]!.push({ id: USER_A, active_workspace_id: "workspace-a" });
+  tables["profiles"]!.push({ id: USER_B, active_workspace_id: "workspace-b" });
 
   return {
     tables,

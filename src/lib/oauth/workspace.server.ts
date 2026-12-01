@@ -10,16 +10,41 @@ export async function ensureUserWorkspace(
   db: AdminDb,
   userId: string,
 ): Promise<{ id: string; owner_id: string }> {
-  const { data: inserted, error: insertError } = await db
-    .from("workspaces")
-    .upsert({ owner_id: userId }, { onConflict: "owner_id", ignoreDuplicates: true })
-    .select("id, owner_id")
+  const profile = await db
+    .from("profiles")
+    .select("active_workspace_id")
+    .eq("id", userId)
     .maybeSingle();
-  if (inserted) return inserted;
-  if (insertError && insertError.code !== "PGRST116") throw insertError;
-  const result = await db.from("workspaces").select("id, owner_id").eq("owner_id", userId).single();
-  if (result.error) throw result.error;
-  return result.data;
+  if (profile.error) throw profile.error;
+
+  if (profile.data?.active_workspace_id) {
+    const active = await db
+      .from("workspaces")
+      .select("id, owner_id")
+      .eq("id", profile.data.active_workspace_id)
+      .eq("owner_id", userId)
+      .maybeSingle();
+    if (active.error) throw active.error;
+    if (active.data) return active.data;
+  }
+
+  const existing = await db
+    .from("workspaces")
+    .select("id, owner_id")
+    .eq("owner_id", userId)
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (existing.error) throw existing.error;
+  if (existing.data) return existing.data;
+
+  const inserted = await db
+    .from("workspaces")
+    .insert({ owner_id: userId })
+    .select("id, owner_id")
+    .single();
+  if (inserted.error) throw inserted.error;
+  return inserted.data;
 }
 
 export async function logOAuthAuditEvent(
