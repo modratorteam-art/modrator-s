@@ -5,9 +5,11 @@ export interface NodeContent {
   input_format: Record<string, unknown>; output_format: Record<string, unknown>;
 }
 type Base = { code: string; name: string; type: string; exec: string };
+import { ORDER_EXTRACT } from "@/core/runtime/order";
 
 /** Instructions the runtime executes. Edit them from the UI; the JSON contract of A02 is enforced in code too. */
-export const DEFAULT_INSTRUCTIONS: Record<"A02" | "F03" | "K17", string> = {
+export const DEFAULT_INSTRUCTIONS: Record<"A02" | "F03" | "G06" | "K17", string> = {
+  G06: ORDER_EXTRACT,
   A02: [
     "صنّف رسالة العميل إلى نية واحدة فقط من:",
     "product_inquiry (سؤال عن منتج/سعر/صور/مواصفات/مقاسات/ألوان أو استفسار متابع للمنتج في السياق)",

@@ -111,6 +111,7 @@ function AppLayout() {
     { to: "/app/catalog", label: t.items },
     { to: "/app/operations", label: t.orders },
     { to: "/app/customers", label: "العملاء" },
+    { to: "/app/policies", label: "السياسات والشحن" },
   ];
   const settingsNav = [
     { to: "/app/wallet", label: "المحفظة" },

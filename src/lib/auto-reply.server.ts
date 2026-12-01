@@ -31,7 +31,7 @@ export async function autoReply(admin: DB, a: { conversationId: string; messageI
     if (history.error) throw new Error(history.error.message);
     const recentMessages = (history.data ?? []).reverse().map((m: any) => ({ direction: m.direction, body: m.body ?? "" }));
     const { runArchitecture } = await import("./runtime.server");
-    const run = await runArchitecture(db, conv.workspace_id, msg.body, "live", { recentMessages });
+    const run = await runArchitecture(db, conv.workspace_id, msg.body, "live", { recentMessages, conversationId: conv.id });
     const summary = { versionId: run.versionId, outcome: run.outcome, intent: run.intent, confidence: run.confidence, corrected: run.issues.length, ms: run.totalMs };
 
     const now = (await db.from("conversations").select("status").eq("id", conv.id).maybeSingle()).data;

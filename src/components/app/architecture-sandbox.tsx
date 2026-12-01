@@ -6,6 +6,7 @@ import { LIVE_STATUS } from "@/core/runtime/guards";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
+import { emptyOrder } from "@/core/runtime/order";
 
 const STATUS_TONE: Record<string, string> = { ok: "bg-emerald-100 text-emerald-900", skipped: "bg-muted text-muted-foreground", warning: "bg-amber-100 text-amber-900", failed: "bg-red-100 text-red-900" };
 const OUTCOME: Record<string, string> = { reply: "رد آلي", clarify: "سؤال توضيحي", human: "تحويل لموظف", fallback: "رد احتياطي آمن" };
@@ -33,13 +34,15 @@ export function PublishButton({ versionId, status }: { versionId: string; status
 export function SandboxPanel() {
   const [msg, setMsg] = useState("");
   const [history, setHistory] = useState<{ direction: "inbound" | "outbound"; body: string }[]>([]);
+  const [orderState, setOrderState] = useState(emptyOrder);
   const sim = useSimulate();
   const r = sim.data;
   const run = () => {
     const message = msg.trim();
     if (!message) return;
-    sim.mutate({ message, recentMessages: history }, {
+    sim.mutate({ message, recentMessages: history, orderState }, {
       onSuccess: (result) => {
+        if (result.orderState) setOrderState(result.orderState);
         setHistory((old) => {
           const next: { direction: "inbound" | "outbound"; body: string }[] = [...old, { direction: "inbound", body: message }, { direction: "outbound", body: result.reply }];
           return next.slice(-10);
@@ -59,7 +62,7 @@ export function SandboxPanel() {
         <Button className="sm:self-end" disabled={!msg.trim() || sim.isPending} onClick={run}>
           {sim.isPending ? "جارٍ التشغيل…" : "تشغيل"}</Button>
       </div>
-      {history.length > 0 && <Button size="sm" variant="ghost" disabled={sim.isPending} onClick={() => { setHistory([]); sim.reset(); }}>محادثة تجريبية جديدة</Button>}
+      {history.length > 0 && <Button size="sm" variant="ghost" disabled={sim.isPending} onClick={() => { setHistory([]); setOrderState(emptyOrder()); sim.reset(); }}>محادثة تجريبية جديدة</Button>}
       {r && (
         <div className="grid gap-3 md:grid-cols-2">
           <div className="space-y-2">

@@ -1,0 +1,18 @@
+CREATE TABLE public.store_policies (workspace_id uuid PRIMARY KEY REFERENCES public.workspaces(id) ON DELETE CASCADE, system public.business_system NOT NULL, shipping text NOT NULL DEFAULT '', delivery text NOT NULL DEFAULT '', exchange text NOT NULL DEFAULT '', returns text NOT NULL DEFAULT '', inspection text NOT NULL DEFAULT '', other text NOT NULL DEFAULT '', tone text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+GRANT SELECT,INSERT,UPDATE,DELETE ON public.store_policies TO authenticated; GRANT ALL ON public.store_policies TO service_role;
+ALTER TABLE public.store_policies ENABLE ROW LEVEL SECURITY;
+CREATE POLICY policies_read ON public.store_policies FOR SELECT TO authenticated USING (public.is_workspace_member(workspace_id,auth.uid()));
+CREATE POLICY policies_write ON public.store_policies FOR ALL TO authenticated USING (public.has_workspace_role(workspace_id,auth.uid(),ARRAY['owner','admin']::public.workspace_role[])) WITH CHECK (public.has_workspace_role(workspace_id,auth.uid(),ARRAY['owner','admin']::public.workspace_role[]));
+CREATE TABLE public.shipping_regions (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), workspace_id uuid NOT NULL REFERENCES public.workspaces(id) ON DELETE CASCADE, system public.business_system NOT NULL, name text NOT NULL, price numeric(12,2) NOT NULL CHECK(price >= 0), created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+GRANT SELECT,INSERT,UPDATE,DELETE ON public.shipping_regions TO authenticated; GRANT ALL ON public.shipping_regions TO service_role;
+ALTER TABLE public.shipping_regions ENABLE ROW LEVEL SECURITY;
+CREATE POLICY regions_read ON public.shipping_regions FOR SELECT TO authenticated USING (public.is_workspace_member(workspace_id,auth.uid()));
+CREATE POLICY regions_write ON public.shipping_regions FOR ALL TO authenticated USING (public.has_workspace_role(workspace_id,auth.uid(),ARRAY['owner','admin']::public.workspace_role[])) WITH CHECK (public.has_workspace_role(workspace_id,auth.uid(),ARRAY['owner','admin']::public.workspace_role[]));
+CREATE UNIQUE INDEX shipping_region_name ON public.shipping_regions(workspace_id,lower(btrim(name)));
+CREATE FUNCTION public.validate_store_scope() RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$ BEGIN IF NOT EXISTS(SELECT 1 FROM public.workspaces WHERE id=NEW.workspace_id AND system=NEW.system) THEN RAISE EXCEPTION 'Invalid workspace system'; END IF; IF TG_TABLE_NAME='shipping_regions' THEN NEW.name=btrim(NEW.name); IF NEW.name='' THEN RAISE EXCEPTION 'Region name required'; END IF; END IF; RETURN NEW; END $$;
+CREATE TRIGGER store_scope BEFORE INSERT OR UPDATE ON public.store_policies FOR EACH ROW EXECUTE FUNCTION public.validate_store_scope();
+CREATE TRIGGER regions_scope BEFORE INSERT OR UPDATE ON public.shipping_regions FOR EACH ROW EXECUTE FUNCTION public.validate_store_scope();
+CREATE TRIGGER store_scope_lock BEFORE UPDATE ON public.store_policies FOR EACH ROW EXECUTE FUNCTION public.lock_scope();
+CREATE TRIGGER regions_scope_lock BEFORE UPDATE ON public.shipping_regions FOR EACH ROW EXECUTE FUNCTION public.lock_scope();
+CREATE TRIGGER store_updated BEFORE UPDATE ON public.store_policies FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+CREATE TRIGGER regions_updated BEFORE UPDATE ON public.shipping_regions FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();

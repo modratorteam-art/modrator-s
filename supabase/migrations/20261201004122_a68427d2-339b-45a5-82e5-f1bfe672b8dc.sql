@@ -1,0 +1,7 @@
+DROP POLICY policies_write ON public.store_policies; DROP POLICY regions_write ON public.shipping_regions;
+CREATE POLICY policies_insert ON public.store_policies FOR INSERT TO authenticated WITH CHECK(public.has_workspace_role(workspace_id,auth.uid(),ARRAY['owner','admin']::public.workspace_role[]));
+CREATE POLICY policies_update ON public.store_policies FOR UPDATE TO authenticated USING(public.has_workspace_role(workspace_id,auth.uid(),ARRAY['owner','admin']::public.workspace_role[])) WITH CHECK(public.has_workspace_role(workspace_id,auth.uid(),ARRAY['owner','admin']::public.workspace_role[]));
+CREATE POLICY policies_delete ON public.store_policies FOR DELETE TO authenticated USING(public.has_workspace_role(workspace_id,auth.uid(),ARRAY['owner','admin']::public.workspace_role[]));
+CREATE POLICY regions_insert ON public.shipping_regions FOR INSERT TO authenticated WITH CHECK(public.has_workspace_role(workspace_id,auth.uid(),ARRAY['owner','admin']::public.workspace_role[]));
+CREATE POLICY regions_update ON public.shipping_regions FOR UPDATE TO authenticated USING(public.has_workspace_role(workspace_id,auth.uid(),ARRAY['owner','admin']::public.workspace_role[])) WITH CHECK(public.has_workspace_role(workspace_id,auth.uid(),ARRAY['owner','admin']::public.workspace_role[]));
+CREATE POLICY regions_delete ON public.shipping_regions FOR DELETE TO authenticated USING(public.has_workspace_role(workspace_id,auth.uid(),ARRAY['owner','admin']::public.workspace_role[]));

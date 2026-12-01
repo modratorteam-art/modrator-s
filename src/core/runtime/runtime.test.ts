@@ -56,7 +56,7 @@ describe("instructions from the running version", () => {
   });
   it("falls back to the built-in text only when the node field is empty", () => {
     const r = resolveInstructions([{ node_code: "A02", ai_instructions: "   " }, { node_code: "F03", ai_instructions: null }]);
-    expect(r.source).toEqual({ A02: "default", F03: "default", K17: "default" });
+    expect(r.source).toEqual({ A02: "default", F03: "default", G06: "default", K17: "default" });
     expect(r.text.A02).toContain(DEFAULT_INSTRUCTIONS.A02);
   });
   it("keeps the fixed contracts whatever the owner writes", () => {

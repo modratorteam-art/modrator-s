@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getArchitecture, saveArchitecture } from "./architecture.functions";
 import { useScope } from "./scope";
+import type { OrderState } from "@/core/runtime/order";
 
 export const architectureKey = (ws: string) => ["architecture", ws] as const;
 
@@ -26,7 +27,7 @@ import { publishArchitecture, simulateMessage, stopArchitecture } from "./archit
 export function useSimulate() {
   const s = useScope();
   const run = useServerFn(simulateMessage);
-  return useMutation({ mutationFn: (input: { message: string; recentMessages: { direction: "inbound" | "outbound"; body: string }[] }) => run({ data: { workspaceId: s.workspaceId, ...input } }) });
+  return useMutation({ mutationFn: (input: { message: string; recentMessages: { direction: "inbound" | "outbound"; body: string }[]; orderState?: OrderState }) => run({ data: { workspaceId: s.workspaceId, ...input } }) });
 }
 
 export function usePublishArchitecture() {

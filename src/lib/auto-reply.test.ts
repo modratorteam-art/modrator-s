@@ -56,7 +56,7 @@ describe("automatic reply to real customers", () => {
   it("sends the checked reply once when a version is live", async () => {
     const t = base("active"); run.mockResolvedValue(result("reply")); const db = fakeDb(t);
     expect((await autoReply(db, input())).status).toBe("sent");
-    expect(run).toHaveBeenCalledWith(expect.anything(), "w1", "بكام التيشيرت؟", "live", { recentMessages: [] });
+    expect(run).toHaveBeenCalledWith(expect.anything(), "w1", "بكام التيشيرت؟", "live", { recentMessages: [], conversationId: "c1" });
     expect(t["manual_outbox"]?.[0]).toMatchObject({ body: "السعر 500 ج.م", status: "approved", conversation_id: "c1" });
     expect((await autoReply(db, input())).status).toBe("duplicate");
     expect(deliver).toHaveBeenCalledTimes(1);

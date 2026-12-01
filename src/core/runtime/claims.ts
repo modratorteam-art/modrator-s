@@ -5,6 +5,7 @@ export interface FactPack {
   prices: number[];            // every price the facts contain (items + variants + shipping)
   numbers: number[];           // other allowed numbers (sizes, stock, durations stated by policy)
   phones: string[];            // allowed phone numbers
+  trustedStatements?: string[]; // literal statements saved by the owner, not model-generated
   deliveryPromise: string | null; // policy wording for delivery time, null when no policy
 }
 
@@ -39,6 +40,8 @@ export function verifyClaims(text: string, facts: FactPack): VerifyResult {
     return "";
   });
   out = out.replace(PROMISE_RE, (m) => {
+    const statement = m.trim().replace(/[.!؟?]+$/, "").trim();
+    if (facts.trustedStatements?.includes(statement)) return m;
     if (facts.deliveryPromise && m.includes(facts.deliveryPromise)) return m;
     issues.push({ kind: "promise", value: m.trim(), action: facts.deliveryPromise ? "replaced" : "removed" });
     return facts.deliveryPromise ? ` ${facts.deliveryPromise}.` : ` ${SAFE_PROMISE}.`;

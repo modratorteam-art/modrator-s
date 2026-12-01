@@ -4,7 +4,22 @@
 - [x] Phase 2: G-stage dependency plan, pre-send human lock, action idempotency (architecture_action_executions)
 - [x] Phase 3: publish gate (one published version, audit) + sandbox simulator on the architecture page
 - [x] Phase 4: unit tests for the critical rules
-- [ ] Phase 5: pilot gate — wire runtime into the live webhook worker (waits on owner sandbox testing + approval)
-- [ ] Customer profile (G08), shipping/policy facts and order actions (K08–K10) in the runtime
+- [x] Phase 5: live runtime wired into the webhook worker (owner approved)
+- Deferred outside scope: existing-order modifications/cancellations (K09–K10)
 - [x] Keep product follow-ups in product context instead of treating objections to the bot as complaints
 - [x] Carry the latest 10 customer/system messages into intent, catalog matching and reply drafting
+
+## Store policies and response style
+- [x] Free-text policies page and region shipping-price form
+- [x] Response style in settings
+- [x] Feed saved policies/prices/style into sandbox and live replies
+- [x] Regression tests: 37 passed; protected route redirects correctly
+- [ ] Authenticated save/read UI checks — blocked: external Supabase cannot mint a preview session
+
+## Conversational order creation
+- [x] Collect and validate order details across separate messages, retaining the chosen product/variant
+- [x] Save a complete order atomically with approved catalog/shipping prices and duplicate protection
+- [x] Send missing-field questions and saved-order summaries; support no-write sandbox state
+- [x] 63 regression checks; real AI sandbox conversation + temporary DB order save/read/reuse passed, test rows removed
+- [ ] Signed-in sandbox/order UI check — blocked: user-managed Supabase cannot mint a preview session
+- [ ] Owner supplies shipping region prices — none are currently saved; unknown shipping hands off without inventing fees

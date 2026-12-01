@@ -1,0 +1,2 @@
+CREATE INDEX runtime_order_drafts_workspace_idx ON public.runtime_order_drafts(workspace_id);
+CREATE INDEX runtime_order_drafts_order_idx ON public.runtime_order_drafts(order_id);

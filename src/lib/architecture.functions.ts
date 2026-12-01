@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { orderStateSchema } from "@/core/runtime/order";
 
 const ws = z.object({ workspaceId: z.string().uuid() });
 
@@ -100,12 +101,13 @@ export const simulateMessage = createServerFn({ method: "POST" })
   .inputValidator(ws.extend({
     message: z.string().trim().min(1).max(2000),
     recentMessages: z.array(z.object({ direction: z.enum(["inbound", "outbound"]), body: z.string().trim().min(1).max(2000) })).max(10).default([]),
+    orderState: orderStateSchema.optional(),
   }))
   .handler(async ({ data, context }) => {
     await assertMember(context.supabase, data.workspaceId, context.userId);
     const { runArchitecture } = await import("./runtime.server");
     try {
-      return JSON.parse(JSON.stringify(await runArchitecture(context.supabase, data.workspaceId, data.message, "sandbox", { recentMessages: data.recentMessages }))) as import("./runtime.server").RunResult;
+      return JSON.parse(JSON.stringify(await runArchitecture(context.supabase, data.workspaceId, data.message, "sandbox", { recentMessages: data.recentMessages, ...(data.orderState ? { orderState: data.orderState } : {}) }))) as import("./runtime.server").RunResult;
     } catch (e) {
       const { InsufficientBalanceError } = await import("./billing.server");
       if (e instanceof InsufficientBalanceError) throw new Error(e.message);

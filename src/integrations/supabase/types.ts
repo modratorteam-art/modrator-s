@@ -3443,6 +3443,146 @@ export type Database = {
           },
         ]
       }
+      runtime_order_drafts: {
+        Row: {
+          conversation_id: string
+          created_at: string
+          draft: Json
+          order_id: string | null
+          revision: number
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          conversation_id: string
+          created_at?: string
+          draft?: Json
+          order_id?: string | null
+          revision?: number
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          conversation_id?: string
+          created_at?: string
+          draft?: Json
+          order_id?: string | null
+          revision?: number
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "runtime_order_drafts_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: true
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "runtime_order_drafts_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "runtime_order_drafts_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      shipping_regions: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          price: number
+          system: Database["public"]["Enums"]["business_system"]
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          price: number
+          system: Database["public"]["Enums"]["business_system"]
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          price?: number
+          system?: Database["public"]["Enums"]["business_system"]
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shipping_regions_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      store_policies: {
+        Row: {
+          created_at: string
+          delivery: string
+          exchange: string
+          inspection: string
+          other: string
+          returns: string
+          shipping: string
+          system: Database["public"]["Enums"]["business_system"]
+          tone: string
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          delivery?: string
+          exchange?: string
+          inspection?: string
+          other?: string
+          returns?: string
+          shipping?: string
+          system: Database["public"]["Enums"]["business_system"]
+          tone?: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          delivery?: string
+          exchange?: string
+          inspection?: string
+          other?: string
+          returns?: string
+          shipping?: string
+          system?: Database["public"]["Enums"]["business_system"]
+          tone?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "store_policies_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: true
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       usage_records: {
         Row: {
           cost: number | null
@@ -4114,6 +4254,18 @@ export type Database = {
       revoke_workspace_support: {
         Args: { _reason: string; _ws: string }
         Returns: undefined
+      }
+      save_runtime_order: {
+        Args: {
+          _complete: boolean
+          _conversation: string
+          _draft: Json
+          _region?: string
+          _revision: number
+          _version?: string
+          _ws: string
+        }
+        Returns: Json
       }
       set_active_workspace: { Args: { _ws: string }; Returns: undefined }
       verify_pricing_cron_token: { Args: { _token: string }; Returns: boolean }

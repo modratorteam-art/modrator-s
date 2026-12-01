@@ -24,7 +24,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 const STAGE_TONE: Record<string, string> = { A: "#6366f1", B: "#0ea5e9", C: "#10b981", D: "#14b8a6", E: "#ef4444", F: "#f59e0b", G: "#8b5cf6", H: "#ec4899", K: "#f97316", U: "#64748b" };
 
 export const Route = createFileRoute("/_authenticated/app/architecture")({
-  head: () => ({ meta: [{ title: "معمارية الرد الآلي — Modrator" }, { name: "description", content: "إدارة وتوثيق معمارية الرد الآلي" }] }),
+  head: () => ({ meta: [{ title: "معمارية الرد الآلي — Modrator" }, { name: "description", content: "إدارة وتوثيق معمارية الرد الآلي" }, { property: "og:title", content: "معمارية الرد الآلي — Modrator" }, { property: "og:description", content: "إدارة وتوثيق واختبار معمارية الرد الآلي في حسابك." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary_large_image" }] }),
   component: ArchitecturePage,
 });
 
