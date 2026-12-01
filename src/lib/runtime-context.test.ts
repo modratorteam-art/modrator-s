@@ -78,3 +78,25 @@ describe("runtime conversation memory", () => {
     expect(result.trace.some((s) => s.code === "K11")).toBe(false);
   });
 });
+
+describe("runtime pictures", () => {
+  it("attaches the product pictures for a general picture request without links in the text", async () => {
+    const db = fakeDb();
+    const orig = db.from;
+    db.from = (name: string) => {
+      const q = orig(name);
+      if (name !== "catalog_items") return q;
+      const then = q.then;
+      q.then = (resolve: (v: unknown) => unknown) => then((r: any) => resolve({ ...r, data: r.data.map((i: any) => ({ ...i, image_urls: ["w1/catalog/a.jpg", "w1/catalog/b.jpg"] })) }));
+      return q;
+    };
+    stream.mockImplementation(({ instructions }: { instructions: string }) => {
+      if (instructions.includes('"intent"')) return aiReply('{"intent":"product_inquiry","confidence":0.9,"product":"شنطة باسوورد"}');
+      if (instructions.includes("productId")) return aiReply('{"productId":"b1","variant":null}');
+      return aiReply("اتفضل الصور ![x](https://x.com/a.jpg)");
+    });
+    const r = await runArchitecture(db, "w1", "ممكن تورينى صور الشنطة", "live");
+    expect(r.attachments?.map((a) => a.path)).toEqual(["w1/catalog/a.jpg", "w1/catalog/b.jpg"]);
+    expect(r.reply).not.toContain("http");
+  });
+});

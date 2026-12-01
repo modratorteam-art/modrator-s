@@ -1,8 +1,8 @@
 // Pure catalog/pricing rules for the runtime: AI product matching is validated here, and the pricing tree
 // (C03 direct price → C09 chosen variant → C08 ask which variant → K11 hand to a human) is decided in code.
 
-export interface CatalogVariant { name: string; price: number | null; stock: number | null }
-export interface CatalogProduct { id: string; name: string; price: number | null; variants: CatalogVariant[] }
+export interface CatalogVariant { name: string; price: number | null; stock: number | null; image?: string | null }
+export interface CatalogProduct { id: string; name: string; price: number | null; variants: CatalogVariant[]; images?: string[] }
 
 /** Fixed C15 instruction: the AI only maps the customer's words onto real catalog ids, never invents one. */
 export const C15_INSTRUCTIONS = `أنت تطابق كلام العميل (قد يكون بالعامية أو به أخطاء إملائية) مع منتج من القائمة المعطاة فقط.

@@ -8,6 +8,8 @@ import { resolveInstructions, RUNTIME_NODES } from "@/core/runtime/instructions"
 import { askVariant, C15_INSTRUCTIONS, catalogForMatching, decidePricing, HANDOVER_PRICE, parseMatch, pricedFacts, type CatalogProduct } from "@/core/runtime/catalog";
 import { guardConversationalIntent, HUMAN_INTENTS, INTENT_LABEL, MIN_CONFIDENCE, parseIntent, type Intent } from "@/core/runtime/intent";
 import { conversationPrompt, type ConversationMessage } from "@/core/runtime/context";
+import { imageAttachments, pickImages, stripLinks, wantsImages } from "@/core/runtime/images";
+import type { Attachment } from "@/core/media";
 
 export interface TraceStep { code: string; label: string; status: "ok" | "skipped" | "warning" | "failed"; ms: number; detail?: string }
 export interface RunResult {
@@ -15,6 +17,8 @@ export interface RunResult {
   outcome: "reply" | "clarify" | "human" | "fallback"; reply: string; draftBeforeCheck: string | null;
   issues: { kind: string; value: string; action: string }[]; facts: { name: string; price: number | null; variants: { name: string; price: number | null; stock: number | null }[] }[];
   trace: TraceStep[]; totalMs: number;
+  /** Files sent with the reply as real attachments (product/variant pictures), never as links in the text. */
+  attachments?: Attachment[];
 }
 
 const FALLBACK = "شكرًا لتواصلك! سيرد عليك أحد أفراد فريقنا خلال وقت قصير.";
@@ -84,11 +88,13 @@ export async function runArchitecture(db: any, workspaceId: string, message: str
     const plan = planDataSteps({ hasCustomer: false, productQuery: !!product || intent === "product_inquiry" || intent === "purchase", productResolved: false, needsVariant: false });
     for (const p of plan.filter((x) => !x.run)) trace.push({ code: p.code, label: p.why, status: "skipped", ms: 0 });
     let items: RunResult["facts"] = [];
+    let attachments: Attachment[] = [];
+    const asksImages = wantsImages(message);
     if (plan.find((p) => p.code === "G07")?.run) {
       const all: CatalogProduct[] = (await step("G07", "استخراج بيانات المنتجات", async () => {
-        const r = await db.from("catalog_items").select("id, name, price, item_variants(name, price, stock, status)").eq("workspace_id", workspaceId).eq("status", "active").limit(200);
+        const r = await db.from("catalog_items").select("id, name, price, image_url, image_urls, item_variants(name, price, stock, status, image_url)").eq("workspace_id", workspaceId).eq("status", "active").limit(200);
         if (r.error) throw new Error(r.error.message);
-        return (r.data ?? []).map((i: any) => ({ id: i.id, name: i.name, price: i.price, variants: (i.item_variants ?? []).filter((v: any) => v.status !== "archived").map((v: any) => ({ name: v.name, price: v.price, stock: v.stock })) }));
+        return (r.data ?? []).map((i: any) => ({ id: i.id, name: i.name, price: i.price, images: (i.image_urls?.length ? i.image_urls : [i.image_url]).filter((x: unknown): x is string => typeof x === "string" && !!x.trim()), variants: (i.item_variants ?? []).filter((v: any) => v.status !== "archived").map((v: any) => ({ name: v.name, price: v.price, stock: v.stock, image: v.image_url ?? null })) }));
       })) ?? [];
       // C15: the AI maps colloquial wording onto a real catalog id (names only, no prices); code validates the id.
       const m = all.length ? await step("C15", "مطابقة المنتج بالذكاء الاصطناعي", async () => {
@@ -98,16 +104,23 @@ export async function runArchitecture(db: any, workspaceId: string, message: str
       if (m?.product) {
         trace[trace.length - 1]!.detail = m.product.name + (m.variant ? ` — ${m.variant.name}` : "");
         const d = decidePricing(m.product, m.variant);
-        if (d.path === "C08") {
+        if (asksImages) {
+          // C04 product pictures / C07 variant pictures (product pictures when the variant has none).
+          const imgs = pickImages({ images: m.product.images ?? [] }, m.variant ? { image: m.variant.image ?? null } : null);
+          const fromVariant = !!m.variant?.image?.trim();
+          trace.push({ code: fromVariant ? "C07" : "C04", label: fromVariant ? "صور المتغير" : "صور المنتج", status: imgs.length ? "ok" : "warning", ms: 0, detail: imgs.length ? `${imgs.length} صورة` : "لا توجد صور مسجلة" });
+          attachments = imageAttachments(imgs);
+          items = [d.path === "C03" || d.path === "C09" ? pricedFacts(m.product, d) : { name: m.variant ? `${m.product.name} (${m.variant.name})` : m.product.name, price: null, variants: [] }];
+        } else if (d.path === "C08") {
           trace.push({ code: "C08", label: "طلب تحديد المتغير", status: "ok", ms: 0, detail: d.options.join(" / ") });
           return done({ ...meta, outcome: "clarify", reply: askVariant(m.product.name, d.options), facts: [pricedFacts(m.product, d)] });
-        }
-        if (d.path === "K11") {
+        } else if (d.path === "K11") {
           trace.push({ code: "K11", label: "إحالة لموظف (لا يوجد سعر مسجل)", status: "ok", ms: 0 });
           return done({ ...meta, outcome: "human", reply: HANDOVER_PRICE, facts: [pricedFacts(m.product, d)] });
-        }
+        } else {
         trace.push({ code: d.path, label: d.path === "C03" ? "سعر مباشر للمنتج" : "اعتماد سعر المتغير", status: "ok", ms: 0, detail: `${d.variant ? d.variant.name + ": " : ""}${d.price} ج.م` });
         items = [pricedFacts(m.product, d)];
+        }
       } else if (product || intent === "product_inquiry" || intent === "purchase") {
         trace.push({ code: "H", label: "حزمة الحقائق", status: "warning", ms: 0, detail: "المنتج غير موجود في الكتالوج" });
         return done({ ...meta, outcome: "reply", reply: product ? `للأسف مش لاقي "${product}" عندنا حاليًا. تحب أرشح لك منتجات متاحة؟` : CLARIFY });
@@ -118,13 +131,13 @@ export async function runArchitecture(db: any, workspaceId: string, message: str
       numbers: [], phones: [], deliveryPromise: null,
     };
     const draft = await step("K17", "صياغة الرد النهائي", async () => (await ai(ins.text.K17,
-      `نية العميل: ${INTENT_LABEL[intent]}\nالحقائق (JSON): ${JSON.stringify(items)}\n${customerPrompt}`, scope, `arch:${runId}:K17`)).text);
+      `نية العميل: ${INTENT_LABEL[intent]}\nالحقائق (JSON): ${JSON.stringify(items)}\n${asksImages ? (attachments.length ? `مرفق مع ردك تلقائيًا ${attachments.length} صورة حقيقية للمنتج تظهر للعميل كصور. قل له باختصار اتفضل الصور، ولا تكتب أي رابط أو ترقيم، ولا تقل إنه لا توجد صور.\n` : "لا توجد صور مسجلة لهذا المنتج؛ قل إنك ستبلغ الفريق بإرسالها.\n") : ""}${customerPrompt}`, scope, `arch:${runId}:K17`)).text);
     trace[trace.length - 1]!.detail = from("K17");
-    const s = Date.now(); const v = verifyClaims(draft!, facts);
+    const s = Date.now(); const v = verifyClaims(stripLinks(draft!), facts);
     trace.push({ code: "H", label: "تدقيق الادعاءات", status: v.ok ? "ok" : "warning", ms: Date.now() - s, ...(v.ok ? {} : { detail: `${v.issues.length} ادعاء غير مُسند تم تصحيحه` }) });
     const g = canSendAutomatic("open");
     trace.push({ code: "U01", label: mode === "sandbox" ? "إرسال (محاكاة — لم يُرسل)" : "فحص ما قبل الإرسال", status: g.ok ? "ok" : "skipped", ms: 0 });
-    return done({ ...meta, outcome: "reply", reply: v.text, draftBeforeCheck: v.ok ? null : draft, issues: v.issues, facts: items });
+    return done({ ...meta, outcome: "reply", reply: v.text, draftBeforeCheck: v.ok ? null : draft, issues: v.issues, facts: items, ...(attachments.length ? { attachments } : {}) });
   } catch (e: any) {
     if (e?.blocker) return done({ intent: null, intentLabel: null, confidence: 0, outcome: "fallback", reply: FALLBACK });
     throw e;

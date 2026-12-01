@@ -44,7 +44,7 @@ export async function autoReply(admin: DB, a: { conversationId: string; messageI
       return { status: "not_sent", ...(reason ? { reason } : {}) };
     }
 
-    const draft = await db.from("manual_outbox").insert({ workspace_id: conv.workspace_id, system: conv.system, conversation_id: conv.id, message_id: a.messageId, body: run.reply, status: "approved", attachments: [] }).select("id").single();
+    const draft = await db.from("manual_outbox").insert({ workspace_id: conv.workspace_id, system: conv.system, conversation_id: conv.id, message_id: a.messageId, body: run.reply, status: "approved", attachments: (run.attachments ?? []) as any }).select("id").single();
     if (draft.error) throw new Error(draft.error.message);
     const { deliverDraft } = await import("./channels.server");
     const sent = await deliverDraft(admin, draft.data.id);

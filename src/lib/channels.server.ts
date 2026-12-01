@@ -258,7 +258,7 @@ export async function attemptDelivery(db: DB, deliveryId: string) {
     if (atts.length) {
       const { signedUrl } = await import("./media.server");
       for (const a of atts) {
-        try { last = await adapter.sendMedia(to, a.kind, await signedUrl(db, a.path, 60 * 60)); }
+        try { last = await adapter.sendMedia(to, a.kind, /^https?:\/\//i.test(a.path) ? a.path : await signedUrl(db, a.path, 60 * 60)); }
         catch (e) { last = classifyThrown(e); }
         if (last.kind !== "accepted") return protectAcceptedPrefix(last, acceptedParts);
         acceptedParts++;
