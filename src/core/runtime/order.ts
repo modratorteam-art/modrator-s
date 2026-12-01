@@ -11,6 +11,10 @@ export const orderStateSchema = z.object({
   name: z.string().max(80).nullable().default(null), phone: z.string().max(30).nullable().default(null),
   region: z.string().max(160).nullable().default(null), address: z.string().max(600).nullable().default(null),
   quantity: z.number().int().min(1).max(1000).nullable().default(null), notes: z.string().max(600).nullable().default(null),
+  // After the order is saved: cancellation retention progress, accepted offer, and prices for the sandbox (no DB row there).
+  cancelAttempts: z.number().int().min(0).max(10).default(0), cancelReason: z.string().max(600).nullable().default(null),
+  offerId: z.string().max(100).nullable().default(null), discountPercent: z.number().min(0).max(90).nullable().default(null),
+  unitPrice: z.number().min(0).nullable().default(null), shippingFee: z.number().min(0).nullable().default(null),
 });
 export type OrderState = z.infer<typeof orderStateSchema>;
 export const emptyOrder = (): OrderState => orderStateSchema.parse({});

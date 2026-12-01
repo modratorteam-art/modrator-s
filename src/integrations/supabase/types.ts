@@ -3127,6 +3127,7 @@ export type Database = {
           created_at: string
           currency: string
           customer_id: string | null
+          discount_amount: number
           id: string
           is_active: boolean
           lifecycle: string
@@ -3151,6 +3152,7 @@ export type Database = {
           created_at?: string
           currency?: string
           customer_id?: string | null
+          discount_amount?: number
           id?: string
           is_active?: boolean
           lifecycle?: string
@@ -3175,6 +3177,7 @@ export type Database = {
           created_at?: string
           currency?: string
           customer_id?: string | null
+          discount_amount?: number
           id?: string
           is_active?: boolean
           lifecycle?: string
@@ -3488,6 +3491,50 @@ export type Database = {
           },
           {
             foreignKeyName: "runtime_order_drafts_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sales_offers: {
+        Row: {
+          active: boolean
+          created_at: string
+          details: string
+          discount_percent: number | null
+          id: string
+          system: Database["public"]["Enums"]["business_system"]
+          title: string
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          active?: boolean
+          created_at?: string
+          details?: string
+          discount_percent?: number | null
+          id?: string
+          system: Database["public"]["Enums"]["business_system"]
+          title: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          details?: string
+          discount_percent?: number | null
+          id?: string
+          system?: Database["public"]["Enums"]["business_system"]
+          title?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sales_offers_workspace_id_fkey"
             columns: ["workspace_id"]
             isOneToOne: false
             referencedRelation: "workspaces"
@@ -4224,6 +4271,18 @@ export type Database = {
       is_workspace_member: {
         Args: { _user: string; _ws: string }
         Returns: boolean
+      }
+      manage_runtime_order: {
+        Args: {
+          _action: string
+          _conversation: string
+          _draft: Json
+          _offer?: string
+          _patch?: Json
+          _region?: string
+          _ws: string
+        }
+        Returns: Json
       }
       pricing_cron_status: { Args: never; Returns: Json }
       reject_payment_request: {
