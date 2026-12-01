@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cancelStep, manageSchema, parseManage, savedOrderText } from "./order-manage";
+import { cancelStep, manageSchema, offerText, parseManage, roundOfferAmount, savedOrderText } from "./order-manage";
 
 describe("saved order management rules", () => {
   it("extracts a quantity and address edit without inventing other fields", () => {
@@ -42,5 +42,14 @@ describe("saved order management rules", () => {
     expect(text).toContain("ORD-42");
     expect(text).toContain("الخصم: 30 ج.م");
     expect(text).toContain("العدد: 2");
+  });
+
+  it("turns percentage discounts into a clean whole amount rounded to five", () => {
+    const text = offerText({ id: "offer", title: "عرض داخلي", details: "لا تعرض النسبة للعميل", discount_percent: 2 }, 660);
+    expect(roundOfferAmount(660 * 2 / 100)).toBe(15);
+    expect(text).toContain("15 جنيه");
+    expect(text).not.toContain("2%");
+    expect(text).not.toContain("عرض داخلي");
+    expect(text).not.toContain("لا تعرض النسبة للعميل");
   });
 });

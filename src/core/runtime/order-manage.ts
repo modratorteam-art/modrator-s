@@ -39,10 +39,16 @@ export const CLOSED_TEXT = "الطلب ده مقفول بالفعل؛ هحوّل
 export const ASK_REASON = "قبل ما نلغي الطلب، ممكن أعرف سبب الإلغاء؟ يمكن نقدر نساعدك.";
 export const HANDOVER_CANCEL = "تمام، هخلي حد من خدمة العملاء يكلمك علشان يتمم معاك عملية الإلغاء.";
 export const KEEP_TEXT = "تمام، طلبك مستمر زي ما هو.";
-export function offerText(offer: Offer | null) {
+export function roundOfferAmount(amount: number) {
+  return Math.max(5, Math.round(amount / 5) * 5);
+}
+export function offerText(offer: Offer | null, subtotal = 0) {
   if (!offer) return "طيب ممكن بدل الإلغاء نعدّل لك الطلب (الكمية أو العنوان مثلًا)؟ ولو لسه حابب تلغي قولي.";
-  const pct = offer.discount_percent ? ` (خصم ${offer.discount_percent}%)` : "";
-  return `عندنا عرض ليك: ${offer.title}${pct}${offer.details.trim() ? `\n${offer.details.trim()}` : ""}\nتحب نكمّل طلبك بالعرض ده؟`;
+  const amount = offer.discount_percent && subtotal > 0
+    ? roundOfferAmount(subtotal * offer.discount_percent / 100)
+    : null;
+  const discount = amount ? `هنخصم ${amount} جنيه من قيمة المنتجات في طلبك` : "عندنا خصم خاص على طلبك";
+  return `عندنا عرض خاص ليك: ${discount}.\nتحب نكمّل طلبك بالعرض ده؟`;
 }
 export interface SavedOrder { reference: string | null; subtotal: number; shipping_amount: number; discount_amount?: number | null; total: number; recipient_name: string | null; phone: string | null; shipping_city: string | null; shipping_address: string | null }
 export function savedOrderText(header: string, o: SavedOrder, item: string, quantity: number) {

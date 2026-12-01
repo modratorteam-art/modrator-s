@@ -299,7 +299,7 @@ export async function runArchitecture(db: any, workspaceId: string, message: str
             cancelReason: manage.reason ?? orderState.cancelReason,
           };
           await persistManagedState(next);
-          return done({ ...meta, outcome: "clarify", reply: offerText(offer), orderState: next });
+          return done({ ...meta, outcome: "clarify", reply: offerText(offer, Number(order.subtotal)), orderState: next });
         }
         return done({ ...meta, outcome: "human", reply: HANDOVER_CANCEL, orderState });
       }
