@@ -3319,6 +3319,7 @@ export type Database = {
         Row: {
           active_system: Database["public"]["Enums"]["business_system"]
           active_workspace_id: string | null
+          avatar_path: string | null
           created_at: string
           display_name: string | null
           id: string
@@ -3327,6 +3328,7 @@ export type Database = {
         Insert: {
           active_system?: Database["public"]["Enums"]["business_system"]
           active_workspace_id?: string | null
+          avatar_path?: string | null
           created_at?: string
           display_name?: string | null
           id: string
@@ -3335,6 +3337,7 @@ export type Database = {
         Update: {
           active_system?: Database["public"]["Enums"]["business_system"]
           active_workspace_id?: string | null
+          avatar_path?: string | null
           created_at?: string
           display_name?: string | null
           id?: string
