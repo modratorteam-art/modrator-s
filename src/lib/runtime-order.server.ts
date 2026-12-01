@@ -22,3 +22,31 @@ export async function saveRuntimeOrder(db: any, a: { workspaceId: string; conver
   }
   return saved as { draft: OrderState; revision: number; order: { id: string; reference: string; subtotal: number; shipping_amount: number; total: number } | null; reused: boolean };
 }
+export interface ManageRuntimeOrderInput {
+  workspaceId: string;
+  conversationId: string;
+  action: "edit" | "accept_offer" | "track";
+  draft: OrderState;
+  patch?: { quantity?: number; name?: string; phone?: string; address?: string };
+  regionId?: string | null;
+  offerId?: string | null;
+}
+
+export async function manageRuntimeOrder(db: any, a: ManageRuntimeOrderInput) {
+  const result = await db.rpc("manage_runtime_order", {
+    _ws: a.workspaceId,
+    _conversation: a.conversationId,
+    _action: a.action,
+    _draft: a.draft,
+    _patch: a.patch ?? {},
+    _region: a.regionId ?? null,
+    _offer: a.offerId ?? null,
+  });
+  if (result.error) throw new Error(result.error.message);
+  const value = result.data as { status: string; changed: boolean; order: Record<string, unknown>; item: string | null };
+  if (value.changed) {
+    const { notifyExternal } = await import("./api-connect.server");
+    await notifyExternal(db, a.workspaceId, "order.status_changed", value.order);
+  }
+  return value;
+}

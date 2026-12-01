@@ -29,6 +29,7 @@ import { Route as AuthenticatedAppArchitectureRouteImport } from './routes/_auth
 import { Route as AuthenticatedAppHealthRouteImport } from './routes/_authenticated/app.health'
 import { Route as AuthenticatedAppOperationsRouteImport } from './routes/_authenticated/app.operations'
 import { Route as AuthenticatedAppPoliciesRouteImport } from './routes/_authenticated/app.policies'
+import { Route as AuthenticatedAppSalesRouteImport } from './routes/_authenticated/app.sales'
 import { Route as AuthenticatedAppSettingsRouteImport } from './routes/_authenticated/app.settings'
 import { Route as AuthenticatedAppWalletRouteImport } from './routes/_authenticated/app.wallet'
 import { Route as AuthenticatedAppCatalogIndexRouteImport } from './routes/_authenticated/app.catalog.index'
@@ -156,6 +157,11 @@ const AuthenticatedAppPoliciesRoute =
     path: '/policies',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
+const AuthenticatedAppSalesRoute = AuthenticatedAppSalesRouteImport.update({
+  id: '/sales',
+  path: '/sales',
+  getParentRoute: () => AuthenticatedAppRoute,
+} as any)
 const AuthenticatedAppSettingsRoute =
   AuthenticatedAppSettingsRouteImport.update({
     id: '/settings',
@@ -275,6 +281,7 @@ export interface FileRoutesByFullPath {
   '/app/health': typeof AuthenticatedAppHealthRoute
   '/app/operations': typeof AuthenticatedAppOperationsRoute
   '/app/policies': typeof AuthenticatedAppPoliciesRoute
+  '/app/sales': typeof AuthenticatedAppSalesRoute
   '/app/settings': typeof AuthenticatedAppSettingsRoute
   '/app/wallet': typeof AuthenticatedAppWalletRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
@@ -311,6 +318,7 @@ export interface FileRoutesByTo {
   '/app/health': typeof AuthenticatedAppHealthRoute
   '/app/operations': typeof AuthenticatedAppOperationsRoute
   '/app/policies': typeof AuthenticatedAppPoliciesRoute
+  '/app/sales': typeof AuthenticatedAppSalesRoute
   '/app/settings': typeof AuthenticatedAppSettingsRoute
   '/app/wallet': typeof AuthenticatedAppWalletRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
@@ -351,6 +359,7 @@ export interface FileRoutesById {
   '/_authenticated/app/health': typeof AuthenticatedAppHealthRoute
   '/_authenticated/app/operations': typeof AuthenticatedAppOperationsRoute
   '/_authenticated/app/policies': typeof AuthenticatedAppPoliciesRoute
+  '/_authenticated/app/sales': typeof AuthenticatedAppSalesRoute
   '/_authenticated/app/settings': typeof AuthenticatedAppSettingsRoute
   '/_authenticated/app/wallet': typeof AuthenticatedAppWalletRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
@@ -391,6 +400,7 @@ export interface FileRouteTypes {
     | '/app/health'
     | '/app/operations'
     | '/app/policies'
+    | '/app/sales'
     | '/app/settings'
     | '/app/wallet'
     | '/admin/'
@@ -427,6 +437,7 @@ export interface FileRouteTypes {
     | '/app/health'
     | '/app/operations'
     | '/app/policies'
+    | '/app/sales'
     | '/app/settings'
     | '/app/wallet'
     | '/admin'
@@ -466,6 +477,7 @@ export interface FileRouteTypes {
     | '/_authenticated/app/health'
     | '/_authenticated/app/operations'
     | '/_authenticated/app/policies'
+    | '/_authenticated/app/sales'
     | '/_authenticated/app/settings'
     | '/_authenticated/app/wallet'
     | '/_authenticated/admin/'
@@ -644,6 +656,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppPoliciesRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
+    '/_authenticated/app/sales': {
+      id: '/_authenticated/app/sales'
+      path: '/sales'
+      fullPath: '/app/sales'
+      preLoaderRoute: typeof AuthenticatedAppSalesRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
     '/_authenticated/app/settings': {
       id: '/_authenticated/app/settings'
       path: '/settings'
@@ -799,6 +818,7 @@ interface AuthenticatedAppRouteChildren {
   AuthenticatedAppHealthRoute: typeof AuthenticatedAppHealthRoute
   AuthenticatedAppOperationsRoute: typeof AuthenticatedAppOperationsRoute
   AuthenticatedAppPoliciesRoute: typeof AuthenticatedAppPoliciesRoute
+  AuthenticatedAppSalesRoute: typeof AuthenticatedAppSalesRoute
   AuthenticatedAppSettingsRoute: typeof AuthenticatedAppSettingsRoute
   AuthenticatedAppWalletRoute: typeof AuthenticatedAppWalletRoute
   AuthenticatedAppIndexRoute: typeof AuthenticatedAppIndexRoute
@@ -816,6 +836,7 @@ const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
   AuthenticatedAppHealthRoute: AuthenticatedAppHealthRoute,
   AuthenticatedAppOperationsRoute: AuthenticatedAppOperationsRoute,
   AuthenticatedAppPoliciesRoute: AuthenticatedAppPoliciesRoute,
+  AuthenticatedAppSalesRoute: AuthenticatedAppSalesRoute,
   AuthenticatedAppSettingsRoute: AuthenticatedAppSettingsRoute,
   AuthenticatedAppWalletRoute: AuthenticatedAppWalletRoute,
   AuthenticatedAppIndexRoute: AuthenticatedAppIndexRoute,

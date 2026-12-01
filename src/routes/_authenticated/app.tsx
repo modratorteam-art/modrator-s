@@ -112,6 +112,7 @@ function AppLayout() {
     { to: "/app/operations", label: t.orders },
     { to: "/app/customers", label: "العملاء" },
     { to: "/app/policies", label: "السياسات والشحن" },
+    { to: "/app/sales", label: "عروض السيلز" },
   ];
   const settingsNav = [
     { to: "/app/wallet", label: "المحفظة" },

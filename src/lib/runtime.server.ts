@@ -12,7 +12,8 @@ import { imageAttachments, pickImages, stripLinks, wantsImages } from "@/core/ru
 import { EMPTY_POLICIES, policyFacts, policyClaimFacts, responseInstructions } from "@/core/runtime/store-policies";
 import type { Attachment } from "@/core/media";
 import { emptyOrder, mergeOrder, missingOrder, ORDER_LABELS, orderAmounts, orderQuestion, orderRegion, orderStateSchema, orderSummary, type OrderState } from "@/core/runtime/order";
-import { loadRuntimeOrder, saveRuntimeOrder } from "./runtime-order.server";
+import { cancelStep, CLOSED_TEXT, HANDOVER_CANCEL, KEEP_TEXT, MANAGE_EXTRACT, ASK_REASON, offerText, parseManage, RPC_ERRORS, savedOrderText, SHIPPED_TEXT } from "@/core/runtime/order-manage";
+import { loadRuntimeOrder, manageRuntimeOrder, saveRuntimeOrder } from "./runtime-order.server";
 
 export interface TraceStep { code: string; label: string; status: "ok" | "skipped" | "warning" | "failed"; ms: number; detail?: string }
 export interface RunResult {
@@ -97,6 +98,213 @@ export async function runArchitecture(db: any, workspaceId: string, message: str
     const confidence = orderState.active ? Math.max(0.8, classified.confidence) : classified.confidence;
     const product = classified.product;
     const meta = { intent, intentLabel: INTENT_LABEL[intent], confidence };
+
+    // A saved ecommerce order is handled before ordinary intent routing. The bot may edit or
+    // present a retention offer, but cancellation itself is always handed to customer service.
+    if (mode === "live" && ws?.system === "ecommerce" && stored.orderId && options.conversationId) {
+      const manage = await step("M01", "استخراج نية إدارة الطلب", async () => {
+        const r = await ai(MANAGE_EXTRACT, customerPrompt, scope, `arch:${runId}:M01`);
+        return parseManage(extractJson(r.text));
+      });
+      const [saved, line] = await Promise.all([
+        db
+          .from("orders")
+          .select(
+            "reference,status,subtotal,shipping_amount,discount_amount,total,recipient_name,phone,shipping_city,shipping_address",
+          )
+          .eq("workspace_id", workspaceId)
+          .eq("id", stored.orderId)
+          .single(),
+        db
+          .from("order_items")
+          .select("item_name,quantity")
+          .eq("workspace_id", workspaceId)
+          .eq("order_id", stored.orderId)
+          .order("created_at")
+          .limit(1)
+          .maybeSingle(),
+      ]);
+      if (saved.error || line.error || !saved.data || !line.data)
+        throw new Error("تعذر قراءة الطلب المحفوظ");
+      const order = saved.data;
+      const item = line.data.item_name;
+      const summary = (state: OrderState = orderState) =>
+        savedOrderText(
+          `طلبك رقم ${order.reference} محفوظ عندنا.`,
+          order,
+          item,
+          state.quantity ?? line.data.quantity,
+        );
+      const persistManagedState = async (next: OrderState) => {
+        const r = await db
+          .from("runtime_order_drafts")
+          .update({ draft: next, revision: stored.revision + 1 })
+          .eq("workspace_id", workspaceId)
+          .eq("conversation_id", options.conversationId);
+        if (r.error) throw new Error(r.error.message);
+        orderState = next;
+      };
+      const rpcError = (e: unknown) =>
+        e instanceof Error
+          ? (RPC_ERRORS[e.message] ?? "تعذر تعديل الطلب؛ هحوّلك لخدمة العملاء للتأكد.")
+          : "تعذر تعديل الطلب؛ هحوّلك لخدمة العملاء للتأكد.";
+
+      if (!manage) return done({ ...meta, outcome: "reply", reply: summary(), orderState });
+      if (manage.action === "keep")
+        return done({ ...meta, outcome: "reply", reply: KEEP_TEXT, orderState });
+      if (manage.action === "none") {
+        try {
+          await manageRuntimeOrder(db, {
+            workspaceId,
+            conversationId: options.conversationId,
+            action: "track",
+            draft: orderState,
+          });
+        } catch {
+          // The read-only summary below remains safe when tracking is temporarily unavailable.
+        }
+        return done({ ...meta, outcome: "reply", reply: summary(), orderState });
+      }
+
+      if (manage.action === "edit") {
+        if (!/[\p{L}]/u.test(manage.region ?? "") && manage.region)
+          return done({
+            ...meta,
+            outcome: "human",
+            reply: "المنطقة دي مش واضحة؛ هحوّلك للفريق لتأكيد بيانات الشحن.",
+            orderState,
+          });
+        const region = manage.region ? orderRegion(manage.region, shippingRegions) : null;
+        if (manage.region && !region)
+          return done({
+            ...meta,
+            outcome: "human",
+            reply: "سعر الشحن للمنطقة دي مش مسجل؛ هحوّلك للفريق لتأكيده.",
+            orderState,
+          });
+        const patch = Object.fromEntries(
+          Object.entries({
+            quantity: manage.quantity,
+            name: manage.name,
+            phone: manage.phone,
+            address: manage.address,
+          }).filter(([, v]) => v != null),
+        ) as { quantity?: number; name?: string; phone?: string; address?: string };
+        const next = {
+          ...orderState,
+          ...(manage.quantity != null ? { quantity: manage.quantity } : {}),
+          ...(manage.name ? { name: manage.name } : {}),
+          ...(manage.phone ? { phone: manage.phone } : {}),
+          ...(manage.region ? { region: manage.region } : {}),
+          ...(manage.address ? { address: manage.address } : {}),
+        };
+        try {
+          const changed = await manageRuntimeOrder(db, {
+            workspaceId,
+            conversationId: options.conversationId,
+            action: "edit",
+            draft: next,
+            patch,
+            regionId: region?.id ?? null,
+          });
+          await persistManagedState(next);
+          const updated = { ...order, ...(changed.order as any) };
+          return done({
+            ...meta,
+            outcome: "reply",
+            reply: savedOrderText(
+              `تم تعديل طلبك رقم ${updated.reference ?? order.reference}.`,
+              updated,
+              item,
+              next.quantity ?? line.data.quantity,
+            ),
+            orderState: next,
+          });
+        } catch (e) {
+          return done({ ...meta, outcome: "human", reply: rpcError(e), orderState });
+        }
+      }
+
+      if (manage.action === "accept_offer") {
+        if (!orderState.offerId)
+          return done({
+            ...meta,
+            outcome: "human",
+            reply: "العرض السابق لم يعد محددًا؛ هحوّلك لخدمة العملاء للتأكد.",
+            orderState,
+          });
+        const next = { ...orderState, discountPercent: orderState.discountPercent ?? null };
+        try {
+          const changed = await manageRuntimeOrder(db, {
+            workspaceId,
+            conversationId: options.conversationId,
+            action: "accept_offer",
+            draft: next,
+            offerId: orderState.offerId,
+          });
+          await persistManagedState(next);
+          const updated = { ...order, ...(changed.order as any) };
+          return done({
+            ...meta,
+            outcome: "reply",
+            reply: savedOrderText(
+              `تم تطبيق العرض على طلبك رقم ${updated.reference ?? order.reference}.`,
+              updated,
+              item,
+              next.quantity ?? line.data.quantity,
+            ),
+            orderState: next,
+          });
+        } catch (e) {
+          return done({ ...meta, outcome: "human", reply: rpcError(e), orderState });
+        }
+      }
+
+      if (manage.action === "cancel") {
+        const stepName = cancelStep(order.status, orderState.cancelAttempts);
+        if (stepName === "shipped")
+          return done({
+            ...meta,
+            outcome: "reply",
+            reply: SHIPPED_TEXT(order.reference),
+            orderState,
+          });
+        if (stepName === "closed")
+          return done({ ...meta, outcome: "human", reply: CLOSED_TEXT, orderState });
+        if (stepName === "ask_reason") {
+          const next = { ...orderState, cancelAttempts: 1, cancelReason: manage.reason ?? null };
+          await persistManagedState(next);
+          return done({
+            ...meta,
+            outcome: "clarify",
+            reply: manage.reason ? offerText(null) : ASK_REASON,
+            orderState: next,
+          });
+        }
+        if (stepName === "offer") {
+          const offers = await db
+            .from("sales_offers")
+            .select("id,title,details,discount_percent")
+            .eq("workspace_id", workspaceId)
+            .eq("active", true)
+            .order("created_at", { ascending: false })
+            .limit(1);
+          if (offers.error) throw new Error(offers.error.message);
+          const offer = offers.data?.[0] ?? null;
+          const next = {
+            ...orderState,
+            cancelAttempts: 2,
+            offerId: offer?.id ?? null,
+            discountPercent: offer?.discount_percent ?? null,
+            cancelReason: manage.reason ?? orderState.cancelReason,
+          };
+          await persistManagedState(next);
+          return done({ ...meta, outcome: "clarify", reply: offerText(offer), orderState: next });
+        }
+        return done({ ...meta, outcome: "human", reply: HANDOVER_CANCEL, orderState });
+      }
+    }
+
     if (HUMAN_INTENTS.has(intent)) {
       trace.push({ code: "K11", label: "إحالة لموظف", status: "ok", ms: 0 });
       return done({ ...meta, outcome: "human", reply: "نأسف جدًا لما حدث. تم تحويل محادثتك لأحد أفراد فريقنا وسيتواصل معك حالًا." });
@@ -110,14 +318,6 @@ export async function runArchitecture(db: any, workspaceId: string, message: str
     }
 
     takingOrder = ws?.system === "ecommerce" && intent === "purchase";
-    if (takingOrder && stored.orderId) {
-      const [saved, line] = await Promise.all([
-        db.from("orders").select("reference,subtotal,shipping_amount,total").eq("workspace_id", workspaceId).eq("id", stored.orderId).single(),
-        db.from("order_items").select("item_name").eq("workspace_id", workspaceId).eq("order_id", stored.orderId).limit(1).maybeSingle(),
-      ]);
-      if (saved.error || line.error || !saved.data || !line.data) throw new Error("تعذر قراءة الطلب المحفوظ");
-      return done({ ...meta, outcome: "reply", reply: orderSummary(orderState, line.data.item_name, { subtotal: saved.data.subtotal, shipping: saved.data.shipping_amount, total: saved.data.total }, saved.data.reference), orderState });
-    }
     let extracted: Record<string, unknown> = {};
     if (takingOrder && !stored.orderId && !orderState.completed) {
       const r = await ai(ins.text.G06, `${customerPrompt}\nالبيانات المحفوظة (للسياق فقط): ${JSON.stringify(orderState)}`, scope, `arch:${runId}:G06`);
