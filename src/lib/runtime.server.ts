@@ -12,7 +12,7 @@ import { imageAttachments, pickImages, stripLinks, wantsImages } from "@/core/ru
 import { EMPTY_POLICIES, policyFacts, policyClaimFacts, responseInstructions } from "@/core/runtime/store-policies";
 import type { Attachment } from "@/core/media";
 import { emptyOrder, mergeOrder, missingOrder, ORDER_LABELS, orderAmounts, orderQuestion, orderRegion, orderStateSchema, orderSummary, type OrderState } from "@/core/runtime/order";
-import { cancelStep, CLOSED_TEXT, HANDOVER_CANCEL, KEEP_TEXT, MANAGE_EXTRACT, ASK_REASON, offerText, parseManage, RPC_ERRORS, savedOrderText, SHIPPED_TEXT } from "@/core/runtime/order-manage";
+import { ASK_EDIT, ASK_REASON, cancelStep, CLOSED_TEXT, HANDOVER_CANCEL, KEEP_TEXT, MANAGE_EXTRACT, offerText, parseManage, RPC_ERRORS, savedOrderText, SHIPPED_TEXT } from "@/core/runtime/order-manage";
 import { loadRuntimeOrder, manageRuntimeOrder, saveRuntimeOrder } from "./runtime-order.server";
 
 export interface TraceStep { code: string; label: string; status: "ok" | "skipped" | "warning" | "failed"; ms: number; detail?: string }
@@ -190,6 +190,8 @@ export async function runArchitecture(db: any, workspaceId: string, message: str
             address: manage.address,
           }).filter(([, v]) => v != null),
         ) as { quantity?: number; name?: string; phone?: string; address?: string };
+        if (!Object.keys(patch).length && !manage.region)
+          return done({ ...meta, outcome: "clarify", reply: ASK_EDIT, orderState });
         const next = {
           ...orderState,
           ...(manage.quantity != null ? { quantity: manage.quantity } : {}),

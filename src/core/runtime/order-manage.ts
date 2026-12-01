@@ -37,6 +37,7 @@ export interface Offer { id: string; title: string; details: string; discount_pe
 export const SHIPPED_TEXT = (ref: string | null) => `طلبك${ref ? ` رقم ${ref}` : ""} اتشحن بالفعل وهو دلوقتي مع شركة الشحن، والمندوب هيكلم حضرتك.`;
 export const CLOSED_TEXT = "الطلب ده مقفول بالفعل؛ هحوّلك لحد من خدمة العملاء يتابع معاك.";
 export const ASK_REASON = "قبل ما نلغي الطلب، ممكن أعرف سبب الإلغاء؟ يمكن نقدر نساعدك.";
+export const ASK_EDIT = "تمام، تحب تعدّل إيه في الطلب؟ الكمية ولا اسم المستلم ولا رقم الموبايل ولا العنوان؟";
 export const HANDOVER_CANCEL = "تمام، هخلي حد من خدمة العملاء يكلمك علشان يتمم معاك عملية الإلغاء.";
 export const KEEP_TEXT = "تمام، طلبك مستمر زي ما هو.";
 export function roundOfferAmount(amount: number) {

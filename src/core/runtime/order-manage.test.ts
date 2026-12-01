@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cancelStep, manageSchema, offerText, parseManage, roundOfferAmount, savedOrderText } from "./order-manage";
+import { ASK_EDIT, cancelStep, manageSchema, offerText, parseManage, roundOfferAmount, savedOrderText } from "./order-manage";
 
 describe("saved order management rules", () => {
   it("extracts a quantity and address edit without inventing other fields", () => {
@@ -51,5 +51,10 @@ describe("saved order management rules", () => {
     expect(text).not.toContain("2%");
     expect(text).not.toContain("عرض داخلي");
     expect(text).not.toContain("لا تعرض النسبة للعميل");
+  });
+
+  it("asks what to change instead of confirming an empty edit", () => {
+    expect(parseManage({ action: "edit" }).quantity).toBeUndefined();
+    expect(ASK_EDIT).toContain("تحب تعدّل إيه");
   });
 });
