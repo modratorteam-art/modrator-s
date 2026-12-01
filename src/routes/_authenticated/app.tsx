@@ -12,8 +12,20 @@ import { ScopeContext, type Scope } from "@/lib/scope";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
-  Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuButton,
-  SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem, SidebarProvider, SidebarTrigger, useSidebar,
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+  SidebarProvider,
+  SidebarTrigger,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { LoadingState, ErrorState, EmptyState } from "@/components/app/states";
 import { HandoverAlert } from "@/components/app/handover-troubleshoot";
@@ -41,7 +53,9 @@ function NavLink({ to, label, exact }: { to: string; label: string; exact?: bool
   return (
     <SidebarMenuItem>
       <SidebarMenuButton asChild isActive={active} className="h-12 px-4 text-base">
-        <Link to={to} onClick={() => setOpenMobile(false)}>{label}</Link>
+        <Link to={to} onClick={() => setOpenMobile(false)}>
+          {label}
+        </Link>
       </SidebarMenuButton>
     </SidebarMenuItem>
   );
@@ -54,7 +68,9 @@ function SourceNavLink({ to, label }: { to: string; label: string }) {
   return (
     <SidebarMenuSubItem>
       <SidebarMenuSubButton asChild isActive={active} className="h-10 px-3 text-sm">
-        <Link to={to} onClick={() => setOpenMobile(false)}>{label}</Link>
+        <Link to={to} onClick={() => setOpenMobile(false)}>
+          {label}
+        </Link>
       </SidebarMenuSubButton>
     </SidebarMenuSubItem>
   );
@@ -68,10 +84,19 @@ function LastUpdate() {
     refetchOnWindowFocus: true,
   });
   const u = q.data?.update;
-  if (!u) return <p className="px-1 text-[11px] text-sidebar-foreground/50">{q.isLoading ? "آخر تحديث: …" : "آخر تحديث: غير متاح"}</p>;
+  if (!u)
+    return (
+      <p className="px-1 text-[11px] text-sidebar-foreground/50">
+        {q.isLoading ? "آخر تحديث: …" : "آخر تحديث: غير متاح"}
+      </p>
+    );
   return (
-    <p className="px-1 text-[11px] leading-tight text-sidebar-foreground/60" title={`${u.source === "lovable" ? "من Lovable" : "دفع من أداة خارجية"}${u.repo ? ` — ${u.repo}` : ""}`}>
-      آخر تحديث: <time dateTime={u.at}>{formatUpdateTime(u.at)}</time> · {u.source === "lovable" ? "Lovable" : "خارجي"}
+    <p
+      className="px-1 text-[11px] leading-tight text-sidebar-foreground/60"
+      title={`${u.source === "lovable" ? "من Lovable" : "دفع من أداة خارجية"}${u.repo ? ` — ${u.repo}` : ""}`}
+    >
+      آخر تحديث: <time dateTime={u.at}>{formatUpdateTime(u.at)}</time> ·{" "}
+      {u.source === "lovable" ? "Lovable" : "خارجي"}
     </p>
   );
 }
@@ -84,16 +109,33 @@ function AppLayout() {
   const navigate = useNavigate();
   const match = useMatchRoute();
   const role = usePlatformRole();
+  const oauthSettingsActive =
+    !!match({ to: "/settings/integrations", fuzzy: true }) ||
+    !!match({ to: "/settings/oauth", fuzzy: true });
 
   async function signOut() {
     await supabase.auth.signOut();
     navigate({ to: "/auth" });
   }
 
-  if (isLoading) return <main className="mx-auto max-w-3xl p-4"><LoadingState /></main>;
-  if (error || !data) return <main className="mx-auto max-w-3xl p-4"><ErrorState error={error} onRetry={() => refetch()} /></main>;
+  if (isLoading)
+    return (
+      <main className="mx-auto max-w-3xl p-4">
+        <LoadingState />
+      </main>
+    );
+  if (error || !data)
+    return (
+      <main className="mx-auto max-w-3xl p-4">
+        <ErrorState error={error} onRetry={() => refetch()} />
+      </main>
+    );
   if (!data.activeWorkspace)
-    return <main className="mx-auto max-w-3xl p-4"><EmptyState title="لا توجد مساحة عمل مرتبطة بحسابك" /></main>;
+    return (
+      <main className="mx-auto max-w-3xl p-4">
+        <EmptyState title="لا توجد مساحة عمل مرتبطة بحسابك" />
+      </main>
+    );
 
   const scope: Scope = {
     userId: data.userId,
@@ -104,7 +146,12 @@ function AppLayout() {
 
   // An open conversation takes the whole screen: no menu, no header.
   const chatOpen = !!match({ to: "/app/conversations/$id" });
-  if (chatOpen) return <ScopeContext.Provider value={scope}><Outlet /></ScopeContext.Provider>;
+  if (chatOpen)
+    return (
+      <ScopeContext.Provider value={scope}>
+        <Outlet />
+      </ScopeContext.Provider>
+    );
 
   const t = SYSTEMS[scope.system].terms;
   const sourceNav = [
@@ -119,6 +166,7 @@ function AppLayout() {
     { to: "/app/health", label: "سلامة الربط والإرسال" },
     { to: "/app/api", label: "الاتصال بالـ API" },
     { to: "/app/settings", label: "الإعدادات" },
+    { to: "/settings/integrations", label: "تكاملات OAuth" },
   ];
   const nav = [
     { to: "/app", label: "الرئيسية", exact: true },
@@ -130,16 +178,29 @@ function AppLayout() {
     <ScopeContext.Provider value={scope}>
       <SidebarProvider>
         <Sidebar side="right" aria-label="القائمة الرئيسية">
-        <SidebarHeader className="space-y-3 p-4">
-            <div className="flex items-center gap-2"><img src={BRAND.icon} alt="" className="h-9 w-9" /><p className="font-display text-xl font-extrabold text-sidebar-foreground">Modrator</p></div>
+          <SidebarHeader className="space-y-3 p-4">
+            <div className="flex items-center gap-2">
+              <img src={BRAND.icon} alt="" className="h-9 w-9" />
+              <p className="font-display text-xl font-extrabold text-sidebar-foreground">
+                Modrator
+              </p>
+            </div>
             {data.workspaces.length > 1 ? (
               <select
                 aria-label="الحساب"
                 value={data.activeWorkspace.id}
-                onChange={(e) => setWorkspace.mutate(e.target.value, { onError: (er) => toast.error(`تعذر التبديل: ${er.message}`) })}
+                onChange={(e) =>
+                  setWorkspace.mutate(e.target.value, {
+                    onError: (er) => toast.error(`تعذر التبديل: ${er.message}`),
+                  })
+                }
                 className="w-full rounded-lg border bg-card px-2 py-1.5 text-sm text-card-foreground"
               >
-                {data.workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                {data.workspaces.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
               </select>
             ) : (
               <p className="text-xs text-sidebar-foreground/70">{data.activeWorkspace.name}</p>
@@ -147,33 +208,51 @@ function AppLayout() {
           </SidebarHeader>
           <SidebarContent className="px-2">
             <SidebarMenu className="gap-1.5">
-              {nav.map((n) => <NavLink key={n.to} {...n} />)}
+              {nav.map((n) => (
+                <NavLink key={n.to} {...n} />
+              ))}
               <SidebarMenuItem>
                 <Collapsible open={sourcesOpen} onOpenChange={setSourcesOpen}>
                   <CollapsibleTrigger asChild>
                     <SidebarMenuButton className="h-12 px-4 text-base" aria-label="البيانات">
                       <span>البيانات</span>
-                      <ChevronDown aria-hidden="true" className={`mr-auto size-4 shrink-0 transition-transform ${sourcesOpen ? "rotate-180" : ""}`} />
+                      <ChevronDown
+                        aria-hidden="true"
+                        className={`mr-auto size-4 shrink-0 transition-transform ${sourcesOpen ? "rotate-180" : ""}`}
+                      />
                     </SidebarMenuButton>
                   </CollapsibleTrigger>
                   <CollapsibleContent>
                     <SidebarMenuSub className="mx-2 my-1 translate-x-0 border-r border-l-0 px-2">
-                      {sourceNav.map((n) => <SourceNavLink key={n.to} {...n} />)}
+                      {sourceNav.map((n) => (
+                        <SourceNavLink key={n.to} {...n} />
+                      ))}
                     </SidebarMenuSub>
                   </CollapsibleContent>
                 </Collapsible>
               </SidebarMenuItem>
               <SidebarMenuItem>
-                <Collapsible open={settingsOpen} onOpenChange={setSettingsOpen}>
+                <Collapsible
+                  open={settingsOpen || oauthSettingsActive}
+                  onOpenChange={setSettingsOpen}
+                >
                   <CollapsibleTrigger asChild>
                     <SidebarMenuButton className="h-12 px-4 text-base" aria-label="اعدادات الضبط">
                       <span>اعدادات الضبط</span>
-                      <ChevronDown aria-hidden="true" className={`mr-auto size-4 shrink-0 transition-transform ${settingsOpen ? "rotate-180" : ""}`} />
+                      <ChevronDown
+                        aria-hidden="true"
+                        className={`mr-auto size-4 shrink-0 transition-transform ${settingsOpen ? "rotate-180" : ""}`}
+                      />
                     </SidebarMenuButton>
                   </CollapsibleTrigger>
                   <CollapsibleContent>
                     <SidebarMenuSub className="mx-2 my-1 translate-x-0 border-r border-l-0 px-2">
-                      {settingsNav.map((n) => <SourceNavLink key={n.to} {...n} />)}
+                      {settingsNav.map((n) => (
+                        <SourceNavLink key={n.to} {...n} />
+                      ))}
+                      {role.data?.isAdmin && (
+                        <SourceNavLink to="/settings/oauth" label="إدارة OAuth" />
+                      )}
                     </SidebarMenuSub>
                   </CollapsibleContent>
                 </Collapsible>
@@ -182,7 +261,9 @@ function AppLayout() {
             </SidebarMenu>
           </SidebarContent>
           <SidebarFooter className="gap-2 p-3">
-            <Button variant="sidebar" size="sm" onClick={signOut}>خروج</Button>
+            <Button variant="sidebar" size="sm" onClick={signOut}>
+              خروج
+            </Button>
             <LastUpdate />
           </SidebarFooter>
         </Sidebar>
