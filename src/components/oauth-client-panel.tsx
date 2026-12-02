@@ -128,6 +128,10 @@ export function OAuthClientPanel({
   const [disconnectTarget, setDisconnectTarget] = useState<IntegrationSummary | null>(null);
   const [providerForm, setProviderForm] = useState<ProviderFormState>(emptyProviderForm);
   const [providerBusy, setProviderBusy] = useState(false);
+  const [showAdditionalProviders, setShowAdditionalProviders] = useState(false);
+  const connectedIntegrations = data.integrations.filter((app) => app.status === "connected");
+  const additionalIntegrations = data.integrations.filter((app) => app.status !== "connected");
+  const visibleIntegrations = showAdditionalProviders ? data.integrations : connectedIntegrations;
 
   function updateProviderForm<K extends keyof ProviderFormState>(
     key: K,
@@ -303,11 +307,11 @@ export function OAuthClientPanel({
   }
 
   return (
-    <details className="rounded-xl border border-border bg-card p-4 sm:p-5" dir="rtl">
-      <summary className="flex cursor-pointer list-none flex-col gap-1 sm:flex-row sm:items-center sm:justify-between [&::-webkit-details-marker]:hidden">
+    <section className="rounded-xl border border-border bg-card p-4 sm:p-5" dir="rtl">
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
         <span className="text-lg font-semibold text-foreground">{title}</span>
-        <span className="text-xs text-muted-foreground">اضغط لعرض إعدادات الاتصال</span>
-      </summary>
+        <span className="text-xs text-muted-foreground">إدارة الاتصال بالمزودات الخارجية</span>
+      </div>
       <div className="space-y-3 pt-4">
         <p className="text-sm text-muted-foreground">{subtitle}</p>
 
@@ -545,8 +549,21 @@ export function OAuthClientPanel({
           محفوظ؛ تعديل اتصال قائم متاح من بطاقته.
         </p>
 
+        {additionalIntegrations.length > 0 && (
+          <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/30 p-3">
+            <p className="text-sm text-muted-foreground">
+              {connectedIntegrations.length
+                ? `${connectedIntegrations.length} اتصال فعال ظاهر. توجد ${additionalIntegrations.length} مزودات إضافية غير متصلة.`
+                : "لا يوجد اتصال فعال حاليًا. اعرض المزودات الإضافية لبدء الربط."}
+            </p>
+            <Button type="button" variant="outline" size="sm" onClick={() => setShowAdditionalProviders((value) => !value)}>
+              {showAdditionalProviders ? "إخفاء المزودات الإضافية" : "عرض المزودات الإضافية"}
+            </Button>
+          </div>
+        )}
+
         <div className="grid gap-4 sm:grid-cols-2">
-          {data.integrations.map((app) => {
+          {visibleIntegrations.map((app) => {
             const isBusy = busyApp === app.appId;
             const connectedDate = formatConnectionDate(app.connectedAt);
             const refreshedDate = formatConnectionDate(app.lastRefreshedAt);
@@ -724,6 +741,6 @@ export function OAuthClientPanel({
           </DialogContent>
         </Dialog>
       </div>
-    </details>
+    </section>
   );
 }

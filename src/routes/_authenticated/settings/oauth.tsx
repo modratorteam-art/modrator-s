@@ -24,6 +24,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { OAuthClientPanel, oauthIntegrationsQueryOptions } from "@/components/oauth-client-panel";
 import { OAUTH_SCOPES, type ApprovedAppId } from "@/lib/oauth/apps";
@@ -99,9 +100,16 @@ function OAuthAdminPage() {
     label: string;
   } | null>(null);
   const [visibleSecrets, setVisibleSecrets] = useState<Record<string, string | null>>({});
+  const [showInactiveClients, setShowInactiveClients] = useState(false);
 
+  const activeClients = data.clients.filter((client) => client.isActive);
+  const displayedClients = showInactiveClients ? data.clients : activeClients;
   const selectedClient =
-    data.clients.find((client) => client.id === selectedId) ?? data.clients[0] ?? null;
+    (showInactiveClients ? data.clients.find((client) => client.id === selectedId) : activeClients.find((client) => client.id === selectedId)) ??
+    activeClients[0] ??
+    data.clients[0] ??
+    null;
+  const unimportedLegacyClients = data.legacyClients.filter((client) => !client.imported);
   const displayedSecret = selectedClient ? (visibleSecrets[selectedClient.id] ?? null) : null;
 
   const transferBundle = useMemo(() => {
@@ -417,11 +425,16 @@ function OAuthAdminPage() {
               </div>
             )}
 
-            <section className="space-y-3">
-              <SectionTitle
-                title="إعدادات خادم Modrator"
-                subtitle="مصدرها Metadata نفسه؛ لا تُنشأ من Host يرسله العميل."
-              />
+            <details className="rounded-xl border border-border bg-card p-4" dir="rtl">
+              <summary className="cursor-pointer list-none text-sm font-semibold text-foreground [&::-webkit-details-marker]:hidden">
+                إعدادات خادم Modrator والتفاصيل الفنية
+                <span className="mr-2 text-xs font-normal text-muted-foreground">(اختياري)</span>
+              </summary>
+              <section className="space-y-3 pt-4">
+                <SectionTitle
+                  title="إعدادات خادم Modrator"
+                  subtitle="مصدرها Metadata نفسه؛ لا تُنشأ من Host يرسله العميل."
+                />
               <Card>
                 <CardContent className="grid gap-4 p-4 sm:grid-cols-2">
                   <CopyField
@@ -509,7 +522,8 @@ function OAuthAdminPage() {
                   )}
                 </CardContent>
               </Card>
-            </section>
+              </section>
+            </details>
 
             <section className="space-y-3">
               <SectionTitle
@@ -689,18 +703,24 @@ function OAuthAdminPage() {
             <section className="space-y-3">
               <SectionTitle
                 title="التسجيلات المُدارة"
-                subtitle={`${data.clients.length} تسجيل — الأسرار لا تُرسل في قائمة التسجيلات.`}
+                subtitle={`${displayedClients.length} من ${data.clients.length} تسجيل ظاهر — الأسرار لا تُرسل في قائمة التسجيلات.`}
               />
-              {data.clients.length === 0 ? (
+              {data.clients.length > 0 && (
+                <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Switch checked={showInactiveClients} onCheckedChange={setShowInactiveClients} />
+                  {showInactiveClients ? "عرض كل التطبيقات" : "الفعالة فقط"}
+                </label>
+              )}
+              {displayedClients.length === 0 ? (
                 <Card>
                   <CardContent className="p-5 text-sm text-muted-foreground">
-                    لا توجد تسجيلات مُدارة بعد. أنشئ تسجيلًا أعلاه أو انقل بيانات تطبيق قائم من
-                    متغيرات البيئة.
+                    لا توجد تسجيلات فعالة حاليًا. فعّل «عرض كل التطبيقات» لرؤية التسجيلات المعطلة،
+                    أو أنشئ تسجيلًا جديدًا أعلاه.
                   </CardContent>
                 </Card>
               ) : (
                 <div className="grid gap-4 lg:grid-cols-2">
-                  {data.clients.map((client) => (
+                  {displayedClients.map((client) => (
                     <Card key={client.id} className={client.isActive ? "" : "opacity-75"}>
                       <CardContent className="space-y-4 p-4">
                         <div className="flex items-start justify-between gap-3">
@@ -822,58 +842,28 @@ function OAuthAdminPage() {
               )}
             </section>
 
-            <section className="space-y-3">
-              <SectionTitle
-                title="عملاء البيئة القديمة"
-                subtitle="يمكن نقل تسجيلات Modrator وKassebni من Environment Variables إلى قاعدة البيانات مع الحفاظ على Client ID والسر وروابط العودة."
-              />
-              <div className="grid gap-3 sm:grid-cols-2">
-                {data.legacyClients.map((client) => (
-                  <Card key={client.appId}>
-                    <CardContent className="space-y-3 p-4">
-                      <div className="flex items-center justify-between">
-                        <h3 className="font-semibold">{client.name}</h3>
-                        {client.imported ? (
-                          <span className="text-xs text-primary">مُدار من قاعدة البيانات</span>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">
-                            من Environment Variables
-                          </span>
-                        )}
-                      </div>
-                      <CopyField
-                        label="Client ID الحالي"
-                        value={client.clientId}
-                        onCopy={() => copyValue(client.clientId, "Client ID")}
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        {client.redirectUris.length
-                          ? `${client.redirectUris.length} Redirect URI مسجل · `
-                          : "لا توجد Redirect URI مضبوطة · "}
-                        {client.hasConfiguredSecret ? "سر العميل مضبوط." : "لا يوجد سر مضبوط."}
-                      </p>
-                      {!client.imported && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={busy || !client.redirectUris.length}
-                          onClick={() => importLegacy(client.appId)}
-                        >
-                          {busy && <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />}نقل
-                          للإدارة
-                        </Button>
-                      )}
-                    </CardContent>
-                  </Card>
-                ))}
+            {unimportedLegacyClients.length > 0 && (
+              <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <p className="font-semibold">توجد تسجيلات قديمة تحتاج نقلًا</p>
+                  <p className="text-xs opacity-80">انقلها إلى الإدارة الحديثة للحفاظ على التوافق دون إبقاء قسم قديم مفتوح.</p>
+                  <div className="flex flex-wrap gap-2">
+                    {unimportedLegacyClients.map((client) => (
+                      <Button key={client.appId} variant="outline" size="sm" disabled={busy || !client.redirectUris.length} onClick={() => importLegacy(client.appId)}>
+                        {busy && <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />}
+                        نقل {client.name}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
               </div>
-            </section>
-
+            )}
             {selectedClient && transferBundle && (
               <section className="space-y-3">
                 <SectionTitle
                   title="حزمة الربط الجاهزة للتسليم"
-                  subtitle="تُبنى من الـ Issuer والـ Metadata الفعليين والتسجيل المختار؛ Client Secret لا يُضمَّن إلا بعد كشفه صراحة."
+                  subtitle="العنصر الأساسي للتسليم: انسخ كل الروابط وClient ID دفعة واحدة. Client Secret لا يُضمَّن إلا بعد كشفه صراحة."
                 />
                 <Card>
                   <CardContent className="space-y-4 p-4 md:p-6">
