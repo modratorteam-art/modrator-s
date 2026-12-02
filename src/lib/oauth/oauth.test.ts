@@ -12,6 +12,8 @@ import {
 import {
   findApprovedAppByServerClientId,
   getApprovedAppConfig,
+  getOAuthEncryptionKey,
+  getOAuthEncryptionKeyStatus,
   isRedirectUriAllowed,
   validateRequestedScopes,
 } from "./registry.server";
@@ -36,6 +38,7 @@ import {
   getOAuthServerMetadata,
   resolveOAuthIssuer,
 } from "./metadata.server";
+import { createManagedOAuthClient, initializeOAuthEncryptionKey } from "./admin.server";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -52,6 +55,8 @@ function createInMemoryOAuthDb() {
     oauth_server_clients: [],
     oauth_audit_events: [],
   };
+  let vaultReady = false;
+  let vaultKey: string | null = null;
 
   const makeBuilder = (tableName: string) => {
     const rows = tables[tableName]!;
@@ -175,6 +180,17 @@ function createInMemoryOAuthDb() {
 
   return {
     tables,
+    async rpc(name: string) {
+      if (name === "oauth_encryption_key_ready") return { data: vaultReady, error: null };
+      if (name === "oauth_get_encryption_key") return { data: vaultKey, error: null };
+      if (name === "oauth_ensure_encryption_key") {
+        if (vaultReady) return { data: false, error: null };
+        vaultReady = true;
+        vaultKey = TEST_ENC_KEY;
+        return { data: true, error: null };
+      }
+      return { data: null, error: { message: "unknown_rpc" } };
+    },
     from(name: string) {
       return makeBuilder(name);
     },
@@ -184,6 +200,78 @@ function createInMemoryOAuthDb() {
 const TEST_ENC_KEY = "test-oauth-encryption-key-with-at-least-64-characters-0123456789abcdef";
 const USER_A = "11111111-1111-4111-8111-111111111111";
 const USER_B = "22222222-2222-4222-8222-222222222222";
+test("OAuth encryption key status fails closed and never exposes key material", async () => {
+  const previous = process.env["OAUTH_TOKEN_ENCRYPTION_KEY"];
+  try {
+    delete process.env["OAUTH_TOKEN_ENCRYPTION_KEY"];
+    const missing = await getOAuthEncryptionKeyStatus({
+      rpc: async () => ({ data: false, error: null }),
+    } as any);
+    assert.deepEqual(missing, {
+      ready: false,
+      state: "unconfigured",
+      source: null,
+      message: "Initialize an OAuth encryption key in the server-side secret store.",
+    });
+    process.env["OAUTH_TOKEN_ENCRYPTION_KEY"] = "short";
+    assert.equal((await getOAuthEncryptionKeyStatus()).state, "invalid");
+    process.env["OAUTH_TOKEN_ENCRYPTION_KEY"] = TEST_ENC_KEY;
+    const status = await getOAuthEncryptionKeyStatus();
+    assert.equal(status.ready, true);
+    assert.equal(status.state, "ready");
+    assert.equal(status.source, "OAUTH_TOKEN_ENCRYPTION_KEY");
+    assert.equal(JSON.stringify(status).includes(TEST_ENC_KEY), false);
+  } finally {
+    if (previous === undefined) delete process.env["OAUTH_TOKEN_ENCRYPTION_KEY"];
+    else process.env["OAUTH_TOKEN_ENCRYPTION_KEY"] = previous;
+  }
+});
+test("OAuth Vault key initializes once and never returns key material", async () => {
+  const previous = process.env["OAUTH_TOKEN_ENCRYPTION_KEY"];
+  delete process.env["OAUTH_TOKEN_ENCRYPTION_KEY"];
+  try {
+    const db = createInMemoryOAuthDb();
+    const first = await initializeOAuthEncryptionKey(USER_A, db as any);
+    assert.equal(first.initialized, true);
+    assert.equal(first.status.ready, true);
+    assert.equal(first.status.source, "Supabase Vault");
+    assert.equal(JSON.stringify(first).includes(TEST_ENC_KEY), false);
+    const second = await initializeOAuthEncryptionKey(USER_A, db as any);
+    assert.equal(second.initialized, false);
+    assert.equal(second.status.ready, true);
+    assert.equal(JSON.stringify(second).includes(TEST_ENC_KEY), false);
+    assert.equal(await getOAuthEncryptionKey(db as any), TEST_ENC_KEY);
+  } finally {
+    if (previous === undefined) delete process.env["OAUTH_TOKEN_ENCRYPTION_KEY"];
+    else process.env["OAUTH_TOKEN_ENCRYPTION_KEY"] = previous;
+  }
+});
+
+test("confidential OAuth client creation fails closed when no encryption key exists", async () => {
+  const previous = process.env["OAUTH_TOKEN_ENCRYPTION_KEY"];
+  delete process.env["OAUTH_TOKEN_ENCRYPTION_KEY"];
+  try {
+    const db = createInMemoryOAuthDb();
+    await assert.rejects(
+      createManagedOAuthClient(
+        USER_A,
+        {
+          name: "Confidential test client",
+          description: "",
+          redirectUris: ["https://client.example.com/callback"],
+          allowedScopes: ["integration.connect"],
+          isPublic: false,
+        },
+        db as any,
+      ),
+      /missing_oauth_encryption_key/,
+    );
+    assert.equal(db.tables["oauth_server_clients"]!.length, 0);
+  } finally {
+    if (previous === undefined) delete process.env["OAUTH_TOKEN_ENCRYPTION_KEY"];
+    else process.env["OAUTH_TOKEN_ENCRYPTION_KEY"] = previous;
+  }
+});
 
 async function withTestEnv(fn: () => Promise<void> | void) {
   const keys = [

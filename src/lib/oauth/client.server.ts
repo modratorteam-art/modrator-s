@@ -107,7 +107,7 @@ export async function startOutboundOAuth(
 
   const db = dbArg ?? (await getAdminDb());
   const workspace = await ensureUserWorkspace(db, params.userId);
-  const encKey = getOAuthEncryptionKey();
+  const encKey = await getOAuthEncryptionKey(db);
 
   const state = randomBase64Url(32);
   const stateHash = await sha256Hex(state);
@@ -227,7 +227,7 @@ export async function completeOutboundOAuth(
     };
   }
 
-  const encKey = getOAuthEncryptionKey();
+  const encKey = await getOAuthEncryptionKey(db);
   const codeVerifier = await decryptOAuthSecret(stateRow.code_verifier_ciphertext, encKey);
 
   const form = new URLSearchParams({
@@ -372,7 +372,7 @@ export async function refreshOutboundConnection(
     .maybeSingle();
   if (!secretRow?.refresh_token_ciphertext) return { ok: false, code: "missing_refresh_token" };
 
-  const encKey = getOAuthEncryptionKey();
+  const encKey = await getOAuthEncryptionKey(db);
   const refreshToken = await decryptOAuthSecret(secretRow.refresh_token_ciphertext, encKey);
   const form = new URLSearchParams({
     grant_type: "refresh_token",
@@ -463,7 +463,7 @@ export async function getValidOutboundAccessToken(
     if (!secretRow?.access_token_ciphertext) return { ok: false, code: "missing_access_token" };
     const accessToken = await decryptOAuthSecret(
       secretRow.access_token_ciphertext,
-      getOAuthEncryptionKey(),
+      await getOAuthEncryptionKey(db),
     );
     return { ok: true, accessToken };
   }
@@ -503,7 +503,7 @@ export async function disconnectAppIntegration(
 
     if (secretRow && config.clientRevokeUrl) {
       try {
-        const encKey = getOAuthEncryptionKey();
+        const encKey = await getOAuthEncryptionKey(db);
         const tokenToRevoke = secretRow.refresh_token_ciphertext
           ? await decryptOAuthSecret(secretRow.refresh_token_ciphertext, encKey)
           : await decryptOAuthSecret(secretRow.access_token_ciphertext, encKey);

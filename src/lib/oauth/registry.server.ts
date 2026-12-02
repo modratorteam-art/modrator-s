@@ -277,10 +277,75 @@ export function validateRequestedScopes(
   return { ok: true, scopes: parts as OAuthScope[] };
 }
 
-export function getOAuthEncryptionKey(): string {
+export type OAuthEncryptionKeyStatus = {
+  ready: boolean;
+  state: "ready" | "unconfigured" | "invalid" | "unavailable";
+  source: "OAUTH_TOKEN_ENCRYPTION_KEY" | "Supabase Vault" | null;
+  message: string;
+};
+
+/** Reports key availability without returning key material to callers or the browser. */
+export async function getOAuthEncryptionKeyStatus(
+  dbArg?: AdminDb,
+): Promise<OAuthEncryptionKeyStatus> {
   const key = process.env["OAUTH_TOKEN_ENCRYPTION_KEY"]?.trim();
-  if (!key || key.length < 32) {
+  if (key && key.length < 32) {
+    return {
+      ready: false,
+      state: "invalid",
+      source: "OAUTH_TOKEN_ENCRYPTION_KEY",
+      message: "OAUTH_TOKEN_ENCRYPTION_KEY must contain at least 32 characters.",
+    };
+  }
+  if (key) {
+    return {
+      ready: true,
+      state: "ready",
+      source: "OAUTH_TOKEN_ENCRYPTION_KEY",
+      message: "OAuth encryption key is configured on the server.",
+    };
+  }
+  try {
+    const db = dbArg ?? (await getAdminDb());
+    const { data, error } = await db.rpc("oauth_encryption_key_ready");
+    if (error) throw error;
+    if (data === true) {
+      return {
+        ready: true,
+        state: "ready",
+        source: "Supabase Vault",
+        message: "OAuth encryption key is configured in Supabase Vault.",
+      };
+    }
+    return {
+      ready: false,
+      state: "unconfigured",
+      source: null,
+      message: "Initialize an OAuth encryption key in the server-side secret store.",
+    };
+  } catch {
+    return {
+      ready: false,
+      state: "unavailable",
+      source: null,
+      message: "The server cannot check the OAuth secret store. Check its server-side connection.",
+    };
+  }
+}
+
+export async function getOAuthEncryptionKey(dbArg?: AdminDb): Promise<string> {
+  const key = process.env["OAUTH_TOKEN_ENCRYPTION_KEY"]?.trim();
+  if (key && key.length >= 32) return key;
+  if (key) {
+    throw new Error("invalid_oauth_encryption_key");
+  }
+  const db = dbArg ?? (await getAdminDb());
+  const { data, error } = await db.rpc("oauth_get_encryption_key");
+  if (error) {
+    throw new Error("oauth_vault_key_unavailable");
+  }
+  if (typeof data !== "string" || data.length < 32) {
     throw new Error("missing_oauth_encryption_key");
   }
-  return key;
+  return data;
 }

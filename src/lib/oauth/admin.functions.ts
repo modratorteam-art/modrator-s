@@ -5,6 +5,7 @@ import { requireAdmin } from "@/lib/admin/admin.functions";
 import { APPROVED_APP_IDS, OAUTH_SCOPES } from "./apps";
 import {
   createManagedOAuthClient,
+  initializeOAuthEncryptionKey,
   importLegacyOAuthClient,
   listManagedOAuthClients,
   revealManagedOAuthClientSecret,
@@ -17,7 +18,7 @@ import {
   getOAuthScopeDescriptions,
   resolveOAuthIssuer,
 } from "./metadata.server";
-import { getApprovedAppConfig } from "./registry.server";
+import { getApprovedAppConfig, getOAuthEncryptionKeyStatus } from "./registry.server";
 
 const requireOAuthAdmin = requireAdmin;
 
@@ -39,6 +40,7 @@ export const getOAuthAdminOverviewFn = createServerFn({ method: "GET" })
     const request = getRequest();
     const issuer = resolveOAuthIssuer(request);
     const clientCallbackUrl = getOAuthClientCallbackUrl(request);
+    const encryptionKeyStatus = await getOAuthEncryptionKeyStatus();
     const [clients] = await Promise.all([listManagedOAuthClients()]);
     const managed = new Set(clients.map((client) => client.appId));
     const legacyClients = APPROVED_APP_IDS.map((appId) => {
@@ -64,7 +66,8 @@ export const getOAuthAdminOverviewFn = createServerFn({ method: "GET" })
       scopes: getOAuthScopeDescriptions(),
       clients,
       legacyClients,
-      encryptionConfigured: Boolean(process.env["OAUTH_TOKEN_ENCRYPTION_KEY"]?.trim()),
+      encryptionConfigured: encryptionKeyStatus.ready,
+      encryptionKeyStatus,
     };
   });
 
@@ -72,6 +75,10 @@ export const createOAuthAdminClientFn = createServerFn({ method: "POST" })
   .middleware([requireOAuthAdmin])
   .inputValidator((data) => clientSettingsSchema.parse(data))
   .handler(async ({ data, context }) => createManagedOAuthClient(context.userId, data));
+
+export const initializeOAuthEncryptionKeyFn = createServerFn({ method: "POST" })
+  .middleware([requireOAuthAdmin])
+  .handler(async ({ context }) => initializeOAuthEncryptionKey(context.userId));
 
 export const updateOAuthAdminClientFn = createServerFn({ method: "POST" })
   .middleware([requireOAuthAdmin])

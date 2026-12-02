@@ -3,6 +3,7 @@ import { decryptOAuthSecret, encryptOAuthSecret, generatePrefixedToken, sha256He
 import {
   getApprovedAppConfig,
   getOAuthEncryptionKey,
+  getOAuthEncryptionKeyStatus,
   normalizeExactRedirectUri,
 } from "./registry.server";
 import {
@@ -108,6 +109,32 @@ async function auditAdminAction(
   if (error) throw new Error("oauth_admin_audit_write_failed");
 }
 
+export async function initializeOAuthEncryptionKey(
+  actorUserId: string,
+  dbArg?: AdminDb,
+): Promise<{
+  initialized: boolean;
+  status: Awaited<ReturnType<typeof getOAuthEncryptionKeyStatus>>;
+}> {
+  const db = dbArg ?? (await getAdminDb());
+  const currentStatus = await getOAuthEncryptionKeyStatus(db);
+  if (currentStatus.state === "invalid" || currentStatus.state === "ready") {
+    return { initialized: false, status: currentStatus };
+  }
+  if (currentStatus.state === "unavailable") {
+    throw new Error("oauth_vault_unavailable");
+  }
+  const { data, error } = await db.rpc("oauth_ensure_encryption_key");
+  if (error) throw new Error("oauth_vault_initialization_failed");
+  const status = await getOAuthEncryptionKeyStatus(db);
+  if (!status.ready) throw new Error("oauth_vault_initialization_failed");
+  await auditAdminAction(db, actorUserId, "oauth_system", "oauth_encryption_key_initialized", {
+    initialized: data === true,
+    source: status.source,
+  });
+  return { initialized: data === true, status };
+}
+
 export async function listManagedOAuthClients(dbArg?: AdminDb): Promise<ManagedOAuthClient[]> {
   const db = dbArg ?? (await getAdminDb());
   const { data, error } = await db
@@ -130,7 +157,7 @@ export async function createManagedOAuthClient(
   const appId = `partner_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
   const clientId = `dft_client_${generatePrefixedToken("", 24).replace(/^_/, "")}`;
   const clientSecret = settings.isPublic ? null : generatePrefixedToken("dft_secret", 40);
-  const encryptionKey = clientSecret ? getOAuthEncryptionKey() : null;
+  const encryptionKey = clientSecret ? await getOAuthEncryptionKey(db) : null;
   const { data, error } = await db
     .from("oauth_server_clients")
     .insert({
@@ -188,7 +215,7 @@ export async function importLegacyOAuthClient(
 
   const now = new Date().toISOString();
   const secret = config.serverClientSecret;
-  const key = secret ? getOAuthEncryptionKey() : null;
+  const key = secret ? await getOAuthEncryptionKey(db) : null;
   const { data, error } = await db
     .from("oauth_server_clients")
     .insert({
@@ -302,7 +329,7 @@ export async function revealManagedOAuthClientSecret(
   const clientSecret =
     data.is_public || !data.secret_ciphertext
       ? null
-      : await decryptOAuthSecret(data.secret_ciphertext, getOAuthEncryptionKey());
+      : await decryptOAuthSecret(data.secret_ciphertext, await getOAuthEncryptionKey(db));
   await auditAdminAction(
     db,
     actorUserId,
@@ -328,7 +355,7 @@ export async function rotateManagedOAuthClientSecret(
   if (current.is_public) throw new Error("oauth_public_client_has_no_secret");
   const clientSecret = generatePrefixedToken("dft_secret", 40);
   const now = new Date().toISOString();
-  const encryptionKey = getOAuthEncryptionKey();
+  const encryptionKey = await getOAuthEncryptionKey(db);
   const { error } = await db
     .from("oauth_server_clients")
     .update({

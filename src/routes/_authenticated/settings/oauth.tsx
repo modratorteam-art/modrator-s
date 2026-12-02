@@ -30,6 +30,7 @@ import type { ManagedOAuthClient } from "@/lib/oauth/admin.server";
 import {
   createOAuthAdminClientFn,
   getOAuthAdminOverviewFn,
+  initializeOAuthEncryptionKeyFn,
   importLegacyOAuthAdminClientFn,
   revealOAuthAdminClientSecretFn,
   rotateOAuthAdminClientSecretFn,
@@ -77,6 +78,7 @@ function OAuthAdminPage() {
   const queryClient = useQueryClient();
   const { data } = useSuspenseQuery(overviewQueryOptions);
   const createClient = useServerFn(createOAuthAdminClientFn);
+  const initializeEncryptionKey = useServerFn(initializeOAuthEncryptionKeyFn);
   const updateClient = useServerFn(updateOAuthAdminClientFn);
   const importLegacyClient = useServerFn(importLegacyOAuthAdminClientFn);
   const revealSecret = useServerFn(revealOAuthAdminClientSecretFn);
@@ -131,6 +133,23 @@ function OAuthAdminPage() {
 
   async function refreshOverview() {
     await queryClient.invalidateQueries({ queryKey: ["oauth-admin-overview"] });
+  }
+  async function initializeEncryptionKeyInVault() {
+    setBusy(true);
+    try {
+      const result = await initializeEncryptionKey();
+      if (!result.status.ready) throw new Error("oauth_vault_initialization_failed");
+      toast.success(
+        result.initialized
+          ? "تم إنشاء مفتاح OAuth وحفظه في Supabase Vault على الخادم."
+          : "مفتاح OAuth موجود مسبقاً ولم يتم تدويره.",
+      );
+      await refreshOverview();
+    } catch (error) {
+      toast.error(messageForError(error));
+    } finally {
+      setBusy(false);
+    }
   }
 
   function resetForm() {
@@ -318,14 +337,64 @@ function OAuthAdminPage() {
             </div>
           </div>
         )}
-        {!data.encryptionConfigured && (
+        {!data.encryptionKeyStatus.ready && (
           <div className="flex gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-foreground">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
             <div>
-              <b>مفتاح التشفير غير مضبوط.</b>
+              <b>
+                {data.encryptionKeyStatus.state === "invalid"
+                  ? "مفتاح التشفير غير صالح."
+                  : data.encryptionKeyStatus.state === "unavailable"
+                    ? "تعذر الوصول إلى مخزن أسرار OAuth."
+                    : "مفتاح التشفير غير مهيأ."}
+              </b>
               <p className="mt-1">
-                لا يمكن إصدار أو كشف أسرار العملاء حتى يُضبط OAUTH_TOKEN_ENCRYPTION_KEY على الخادم.
-                هذا المفتاح مطلوب أيضًا لتشفير رموز OAuth القائمة.
+                لا يمكن إنشاء Confidential Client أو استخدام تدفقات OAuth التي تخزن أسراراً مشفرة حتى
+                يتوفر مفتاح ثابت على الخادم. لا يُرسل المفتاح إلى المتصفح ولا يُدوّر تلقائياً.
+                {data.encryptionKeyStatus.state === "invalid" ? (
+                  <>
+                    {" "}
+                    صحّح متغير <code dir="ltr">OAUTH_TOKEN_ENCRYPTION_KEY</code> ليكون 32 حرفاً
+                    عشوائياً على الأقل، أو أزله إن أردت استخدام Vault.
+                  </>
+                ) : data.encryptionKeyStatus.state === "unavailable" ? (
+                  <>
+                    {" "}
+                    تحقق من اتصال Supabase ومن نشر migration الخاص بـVault؛ ويمكن بدلاً من ذلك إعداد{" "}
+                    <code dir="ltr">OAUTH_TOKEN_ENCRYPTION_KEY</code> في مخزن أسرار بيئة التشغيل.
+                  </>
+                ) : (
+                  <>
+                    {" "}
+                    يمكنك تهيئته الآن في Supabase Vault. أو أعد توليد مفتاح ثابت بمولّد آمن (مثال{" "}
+                    <code dir="ltr">openssl rand -base64 48</code>) واحفظه في مخزن أسرار الخادم باسم{" "}
+                    <code dir="ltr">OAUTH_TOKEN_ENCRYPTION_KEY</code>. لا تلصقه هنا ولا تحفظه في
+                    المستودع؛ لا ينشئ التطبيق مفتاحاً مؤقتاً.
+                  </>
+                )}
+              </p>
+              {data.encryptionKeyStatus.state === "unconfigured" && (
+                <Button
+                  type="button"
+                  className="mt-3"
+                  disabled={busy}
+                  onClick={initializeEncryptionKeyInVault}
+                >
+                  {busy && <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />}
+                  تهيئة مفتاح ثابت في Supabase Vault
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+        {data.encryptionKeyStatus.ready && (
+          <div className="flex gap-3 rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100">
+            <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" />
+            <div>
+              <b>مفتاح تشفير OAuth جاهز على الخادم.</b>
+              <p className="mt-1">
+                المصدر: <code>{data.encryptionKeyStatus.source}</code>. لا تعرض هذه الصفحة قيمة
+                المفتاح أو أي جزء منها.
               </p>
             </div>
           </div>
@@ -546,10 +615,20 @@ function OAuthAdminPage() {
                     التسجيل فعال
                   </label>
                 </div>
+                {!editing && (
+                  <p className="text-xs text-muted-foreground">
+                    يُختار «عام» للتطبيقات المثبتة أو التي تعمل في المتصفح ولا تستطيع حفظ سرّ بأمان؛
+                    لا يُرسل لها Client Secret، ويظل PKCE إلزامياً. أما التطبيق الذي يملك خادماً آمناً
+                    لحفظ الاعتمادات فالأصل تسجيله Confidential، وهذا المسار لا يتطلب اختيار «عام»
+                    بعد تهيئة مفتاح التشفير.
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-2">
                   <Button
                     type="submit"
-                    disabled={busy || (!data.encryptionConfigured && !form.isPublic)}
+                    disabled={
+                      busy || (!editing && !data.encryptionKeyStatus.ready && !form.isPublic)
+                    }
                   >
                     {busy && <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />}
                     {editing ? (
@@ -567,6 +646,18 @@ function OAuthAdminPage() {
                     </Button>
                   )}
                 </div>
+                {!editing && !form.isPublic && !data.encryptionKeyStatus.ready && (
+                  <p className="text-sm text-destructive" role="status">
+                    لا يمكن إنشاء Confidential Client بأمان قبل تهيئة مفتاح تشفير خادمي (
+                    {data.encryptionKeyStatus.state === "invalid"
+                      ? "القيمة الحالية أقصر من 32 حرفًا"
+                      : data.encryptionKeyStatus.state === "unavailable"
+                        ? "مخزن الأسرار غير متاح"
+                        : "لم يُهيأ بعد"}
+                    ). هيّئه من زر Vault أعلاه أو أضف المتغير إلى مخزن أسرار الخادم؛ لا تختَر تطبيقاً
+                    عاماً لتجاوز ذلك.
+                  </p>
+                )}
               </form>
             </CardContent>
           </Card>
