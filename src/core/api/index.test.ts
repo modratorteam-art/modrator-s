@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchRoute, normalizePermissions, readKey, signBody, validExternalUrl } from "./index";
+import { hasOAuthApiPermission, matchRoute, normalizePermissions, readKey, signBody, validExternalUrl } from "./index";
 
 const id = "11111111-2222-3333-4444-555555555555";
 const h = (o: Record<string, string>) => ({ get: (n: string) => o[n.toLowerCase()] ?? null });
@@ -14,6 +14,12 @@ describe("store api", () => {
     expect(matchRoute("GET", "catalog")?.perm).toBe("catalog_read");
     expect(matchRoute("DELETE", "orders")).toBeNull();
     expect(matchRoute("GET", "orders/abc")).toBeNull();
+  });
+  it("maps OAuth scopes to the compatible API permissions", () => {
+    expect(hasOAuthApiPermission(["orders.read"], "orders_read")).toBe(true);
+    expect(hasOAuthApiPermission(["products.read"], "catalog_read")).toBe(true);
+    expect(hasOAuthApiPermission(["orders.read"], "orders_write")).toBe(false);
+    expect(hasOAuthApiPermission(["integration.connect"], "customers_read")).toBe(false);
   });
   it("reads the key from either header", () => {
     const k = "mk_" + "a".repeat(30);

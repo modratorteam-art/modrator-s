@@ -4,6 +4,18 @@ export const API_PERMISSIONS = ["orders_read", "orders_write", "catalog_read", "
 export type ApiPermission = (typeof API_PERMISSIONS)[number];
 export type Permissions = Record<ApiPermission, boolean>;
 
+const OAUTH_SCOPE_FOR_PERMISSION: Record<ApiPermission, string> = {
+  orders_read: "orders.read",
+  orders_write: "orders.write",
+  catalog_read: "products.read",
+  customers_read: "customers.read",
+};
+
+/** Maps OAuth scopes to the legacy API permission model without widening access. */
+export function hasOAuthApiPermission(scopes: readonly string[], permission: ApiPermission): boolean {
+  return scopes.includes(OAUTH_SCOPE_FOR_PERMISSION[permission]);
+}
+
 export const API_EVENTS = ["order.created", "order.status_changed"] as const;
 export type ApiEvent = (typeof API_EVENTS)[number];
 

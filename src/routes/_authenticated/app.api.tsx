@@ -138,7 +138,7 @@ function KeysSection({ p, canEdit, onDone }: { p: Panel; canEdit: boolean; onDon
         </div>
         <p className="text-xs text-muted-foreground" dir="ltr">GET /orders · GET /orders/:id · POST /orders/:id/status · GET /catalog · GET /customers</p>
       </div>
-      <p className="text-sm">المصادقة: ترويسة <code dir="ltr">Authorization: Bearer &lt;API_KEY&gt;</code> أو <code dir="ltr">x-api-key</code></p>
+      <p className="text-sm">المصادقة: مفتاح API القديم عبر <code dir="ltr">Authorization: Bearer &lt;API_KEY&gt;</code> أو <code dir="ltr">x-api-key</code>، أو Access Token من OAuth عبر <code dir="ltr">Authorization: Bearer &lt;ACCESS_TOKEN&gt;</code>. يتطلب OAuth نطاقًا مطابقًا للطلب، كما تبقى صلاحية المساحة مفعلة من هذه الصفحة.</p>
       <SecretField label="مفتاح الـ API السري" value={shownKey} shown={!!newKey || !!p.keyLast4}
         actions={canEdit && <Button variant="outline" disabled={mKey.isPending} onClick={() => { if (!p.keyLast4 || confirm("سيتوقف المفتاح الحالي فورًا. متابعة؟")) mKey.mutate(); }}><RefreshCw />{p.keyLast4 ? "إعادة توليد" : "توليد مفتاح"}</Button>} />
       {newKey ? <p className="text-sm rounded-md bg-muted p-2">انسخ المفتاح الآن؛ لن يظهر كاملًا مرة أخرى.</p>

@@ -1,6 +1,6 @@
 # تقرير مراجعة وإصلاح OAuth في Modrator
 
-التاريخ: 2026-12-02
+التاريخ: 2026-12-03
 
 ## نطاق الفحص
 
@@ -52,10 +52,24 @@
 ## النتائج الفعلية
 
 - اختبارات OAuth: **14/14 ناجحة**، وتشمل Vault status، hash-only client creation، PKCE، Basic Auth، العملاء المدارين، Dafter legacy compatibility، ومزودي OAuth اليدويين.
-- اختبارات المشروع الكاملة: **56 ملف اختبار، 434 اختبارًا ناجحًا**.
+- اختبارات API الجديدة: **5/5 ناجحة**، وتشمل OAuth مع `orders.read`، رفض غياب scope، رفض token غير فعال، منع عبور workspace، واستمرار API Key القديم.
+- اختبارات المشروع الكاملة: **57 ملف اختبار، 440 اختبارًا ناجحًا**.
 - TypeScript: **ناجح** (`pnpm exec tsc --noEmit`).
-- ESLint على ملفات OAuth والمسارات المتأثرة: **ناجح** مع تحذير React Refresh موجود في `src/components/oauth-client-panel.tsx` وليس خطأ lint.
 - Production build: **ناجح** (`pnpm build`).
+- ESLint الكامل: **غير ناجح** بسبب 8,817 أخطاء تنسيق/قواعد موجودة على مستوى المستودع، منها ملفات قديمة كثيرة؛ لم يُنفذ `--fix` الشامل حتى لا يُنتج diff غير متعلق بالمشكلة. لذلك لا أدعي نجاح lint في هذه الجولة.
 - Supabase بعد migration: **2 عملاء، 2 hashes، 0 أسرار ciphertext**.
 
-لم يتم الدفع إلى GitHub أو نشر التطبيق في هذه المرحلة؛ التغييرات محلية وmigration الأمنية طُبقت فعليًا على مشروع Supabase المحدد. يلزم تنفيذ push/deploy منفصل بعد مراجعة diff النهائية واعتماد سياسة النشر.
+## التحقيق في اتصال «مخزن شحن أساسي»
+
+- العميل `partner_7c0a81b988f14f48` فعّال، وهو confidential client، وله `secret_hash` وRedirect URI المطابق للتقرير والنطاقات المطلوبة.
+- الكودان الصادران في 21:58 و22:05 UTC موجودان في قاعدة البيانات، كلاهما PKCE `S256`، وكلاهما بقي `consumed_at = NULL` حتى انتهاء الصلاحية. هذا يثبت نجاح authorization داخل Modrator وإصدار الكود، ولا يثبت أن التطبيق الخارجي أرسل أو لم يرسل طلب token.
+- لا يوجد سجل `tokens_issued` مقابل هذين الكودين. وبسبب عدم تسجيل كل محاولات token الفاشلة كأحداث مستقلة، لا يمكن من Modrator وحده التمييز بين عدم إرسال الطلب وفشله قبل استهلاك الكود.
+
+## الإصلاح الجديد لمسارات API
+
+- `src/lib/api-public.server.ts` يقبل الآن OAuth Bearer Access Tokens إلى جانب `mk_` و`x-api-key` القديمين، دون تعطيل التوافق الخلفي.
+- يتم التحقق من صلاحية token وحالته، ومطابقة `workspaceId` المأخوذ من token مع المسار، ثم تقاطع OAuth scopes مع صلاحيات API المفعلة في مساحة العمل. الربط هو: `orders.read` إلى `orders_read`، و`orders.write` إلى `orders_write`، و`products.read` إلى `catalog_read`، و`customers.read` إلى `customers_read`.
+- وجود Authorization و`x-api-key` معًا يُرفض كـ`ambiguous_credentials` لتجنب التباس مصدر الصلاحية.
+- أضيفت اختبارات `src/lib/api-public.server.test.ts` وتحديث توثيق صفحة API. لم تُغيّر مفاتيح API القديمة أو بيانات العملاء.
+
+دُفعت التغييرات السابقة إلى GitHub في commit `6ad0c59`. تغييرات ربط API الحالية لم تُدفع بعد في لحظة إنشاء هذا التقرير؛ يجب الدفع بعد اعتماد diff الحالي. لم يُنفذ deploy مباشر إلى Vercel لأن Vercel CLI غير مسجل الدخول؛ النشر يعتمد على GitHub integration إن كان مفعّلًا.
