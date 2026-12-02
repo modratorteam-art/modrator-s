@@ -127,7 +127,7 @@ export async function handleWaAccountUpdate(db: DB, payload: any) {
 export const ADAPTERS: Record<ChannelKind, ChannelAdapter> = { messenger: messengerAdapter, whatsapp: whatsappAdapter };
 
 export async function audit(db: DB, a: { workspace_id: string; system?: Database["public"]["Enums"]["business_system"] | null; actor_id?: string | null; action: string; target?: string | null; details?: unknown }) {
-  const r = await db.from("audit_logs").insert({ workspace_id: a.workspace_id, system: a.system ?? null, actor_id: a.actor_id ?? null, action: a.action, target: a.target ?? null, details: (a.details ?? {}) as Json });
+  const r = await db.from("audit_logs").insert({ workspace_id: a.workspace_id, system: a.system ?? null, actor_id: a.actor_id ?? null, action: a.action, target: a.target ?? null, details: (a.details ?? {}) as NonNullable<Json> });
   if (r.error) console.error("audit failed", r.error.message);
 }
 
@@ -189,7 +189,7 @@ export async function ingestInbound(db: DB, m: InboundMessage): Promise<{ result
       }
       atts = await understand(db, atts, bytes);
     }
-    const ins = await db.from("messages").insert({ ...scope, conversation_id: conv.id, direction: "inbound", body: m.text.slice(0, 4000), external_id: m.externalId, attachments: atts as unknown as Json }).select("id").single();
+    const ins = await db.from("messages").insert({ ...scope, conversation_id: conv.id, direction: "inbound", body: m.text.slice(0, 4000), external_id: m.externalId, attachments: atts as unknown as NonNullable<Json> }).select("id").single();
     if (ins.error) {
       if (ins.error.code !== "23505") throw new Error(ins.error.message);
     } else {
@@ -350,7 +350,7 @@ async function reconcilePendingStatuses(db: DB, channel: ChannelKind) {
 
 // ---------------- Webhook inbox ----------------
 export async function storeWebhook(db: DB, w: { channel: ChannelKind; deliveryId: string; event: string; payload: unknown }) {
-  const ins = await db.from("channel_webhook_events").insert({ channel: w.channel, delivery_id: w.deliveryId, event: w.event, payload: w.payload as Json }).select("id, status").maybeSingle();
+  const ins = await db.from("channel_webhook_events").insert({ channel: w.channel, delivery_id: w.deliveryId, event: w.event, payload: w.payload as NonNullable<Json> }).select("id, status").maybeSingle();
   if (ins.error && ins.error.code !== "23505") throw new Error(ins.error.message);
   return must(await db.from("channel_webhook_events").select("id, status").eq("channel", w.channel).eq("delivery_id", w.deliveryId).single());
 }

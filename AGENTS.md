@@ -41,3 +41,4 @@
 - Every AI reply passes `verifyClaims` against DB facts before sending; unbacked prices/phones/promises are replaced, because AI alone can't guarantee zero hallucination. Sensitive actions run through `executeOnce` (hashed action key).
 - Product pricing in the runtime: C15 AI matches names only (ids validated in code), then pure `src/core/runtime/catalog.ts` decides C03/C09/C08/K11 and only the approved price enters the fact pack, so the AI never sees or invents other prices.
 - Runtime purchases use `runtime/order.ts` and durable `runtime_order_drafts`; service-only `save_runtime_order` atomically locks, validates fresh prices and writes order/lines/pointer; sandbox carries state without writes to prevent duplicates and fictional orders.
+- Public Supabase browser settings live in `src/integrations/supabase/public-config.ts` and are shared by the client and Vite build defaults; only the URL and publishable key may be bundled, never service-role values.
