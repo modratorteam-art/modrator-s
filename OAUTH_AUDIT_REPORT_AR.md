@@ -72,4 +72,4 @@
 - وجود Authorization و`x-api-key` معًا يُرفض كـ`ambiguous_credentials` لتجنب التباس مصدر الصلاحية.
 - أضيفت اختبارات `src/lib/api-public.server.test.ts` وتحديث توثيق صفحة API. لم تُغيّر مفاتيح API القديمة أو بيانات العملاء.
 
-دُفعت التغييرات السابقة إلى GitHub في commit `6ad0c59`. تغييرات ربط API الحالية لم تُدفع بعد في لحظة إنشاء هذا التقرير؛ يجب الدفع بعد اعتماد diff الحالي. لم يُنفذ deploy مباشر إلى Vercel لأن Vercel CLI غير مسجل الدخول؛ النشر يعتمد على GitHub integration إن كان مفعّلًا.
+دُفعت التغييرات إلى GitHub في commit `727f83e` على فرع `main`، ويتضمن ربط OAuth بمسارات API والاختبارات والتقرير. لم يُنفذ deploy مباشر إلى Vercel لأن Vercel CLI غير مسجل الدخول؛ النشر يعتمد على GitHub integration إن كان مفعّلًا.
