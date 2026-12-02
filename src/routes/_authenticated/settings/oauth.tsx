@@ -25,6 +25,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { OAuthClientPanel, oauthIntegrationsQueryOptions } from "@/components/oauth-client-panel";
 import { OAUTH_SCOPES, type ApprovedAppId } from "@/lib/oauth/apps";
 import type { ManagedOAuthClient } from "@/lib/oauth/admin.server";
 import {
@@ -52,7 +53,12 @@ export const Route = createFileRoute("/_authenticated/settings/oauth")({
       },
     ],
   }),
-  loader: ({ context }) => context.queryClient.ensureQueryData(overviewQueryOptions),
+  loader: async ({ context }) => {
+    await Promise.all([
+      context.queryClient.ensureQueryData(overviewQueryOptions),
+      context.queryClient.ensureQueryData(oauthIntegrationsQueryOptions),
+    ]);
+  },
   component: OAuthAdminPage,
 });
 
@@ -400,31 +406,7 @@ function OAuthAdminPage() {
           </div>
         )}
 
-        <section className="space-y-3">
-          <SectionTitle
-            title="روابط OAuth الخاصة بمودريتور"
-            subtitle="قدّم رابط الرجوع هذا عند تسجيل مودريتور كتطبيق OAuth Client لدى دفتر أو كسبني أو أي مزود آخر."
-          />
-          <Card>
-            <CardContent className="space-y-3 p-4">
-              {data.clientCallbackUrl ? (
-                <CopyField
-                  label="Redirect URI / Callback URL"
-                  value={data.clientCallbackUrl}
-                  onCopy={() => copyValue(data.clientCallbackUrl!, "رابط OAuth Callback")}
-                />
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  رابط Callback غير متاح حتى يُضبط عنوان النشر العام الموثوق.
-                </p>
-              )}
-              <p className="text-xs text-muted-foreground">
-                هذا هو الرابط نفسه الذي يُرسل في طلب التفويض ويُستخدم عند استبدال Authorization Code.
-                لا يعتمد على عنوان Host أو بيانات يرسلها المتصفح.
-              </p>
-            </CardContent>
-          </Card>
-        </section>
+        <OAuthClientPanel callbackUrl={data.clientCallbackUrl} />
 
         <section className="space-y-3">
           <SectionTitle

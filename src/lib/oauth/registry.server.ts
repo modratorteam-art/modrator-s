@@ -24,6 +24,7 @@ export type ApprovedAppServerConfig = {
   clientAuthorizeUrl: string | null;
   clientTokenUrl: string | null;
   clientRevokeUrl: string | null;
+  baseUrl: string | null;
   outboundClientId: string;
   outboundClientSecret: string | null;
   defaultOutboundScopes: readonly OAuthScope[];
@@ -154,6 +155,7 @@ export function getApprovedAppConfig(
     clientAuthorizeUrl,
     clientTokenUrl,
     clientRevokeUrl,
+    baseUrl,
     outboundClientId,
     outboundClientSecret,
     defaultOutboundScopes: spec.defaultOutboundScopes,
@@ -211,6 +213,7 @@ export async function resolveOAuthServerClient(
         clientAuthorizeUrl: null,
         clientTokenUrl: null,
         clientRevokeUrl: null,
+        baseUrl: null,
         outboundClientId: "",
         outboundClientSecret: null,
         defaultOutboundScopes: [],

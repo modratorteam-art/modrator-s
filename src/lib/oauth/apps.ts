@@ -69,6 +69,19 @@ export type IntegrationSummary = {
   appId: ApprovedAppId;
   name: string;
   description: string;
+  clientConfig: {
+    baseUrl: string | null;
+    authorizationUrl: string | null;
+    tokenUrl: string | null;
+    revocationUrl: string | null;
+    clientId: string;
+    clientSecretConfigured: boolean;
+    scopes: string[];
+    pkceMethod: "S256";
+    grantTypes: ["authorization_code", "refresh_token"];
+    responseTypes: ["code"];
+    tokenEndpointAuthMethod: "client_secret_post" | "none";
+  };
   status: IntegrationStatus;
   connectedAt: string | null;
   lastRefreshedAt: string | null;
