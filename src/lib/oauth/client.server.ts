@@ -83,7 +83,7 @@ export async function listWorkspaceIntegrations(
 }
 
 export async function startOutboundOAuth(
-  params: { userId: string; appId: string; origin: string },
+  params: { userId: string; appId: string; redirectUri: string },
   dbArg?: AdminDb,
 ): Promise<
   { ok: true; authorizeUrl: string; state: string } | { ok: false; code: string; message: string }
@@ -100,9 +100,7 @@ export async function startOutboundOAuth(
     };
   }
 
-  const redirectUri = normalizeExactRedirectUri(
-    `${params.origin.replace(/\/+$/, "")}/oauth/callback`,
-  );
+  const redirectUri = normalizeExactRedirectUri(params.redirectUri);
   if (!redirectUri) {
     return { ok: false, code: "invalid_origin", message: "تعذر تحديد رابط العودة الآمن." };
   }

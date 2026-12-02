@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { getOAuthClientCallbackUrl } from "./metadata.server";
 import { APPROVED_APP_IDS, getOAuthScopeLabel, type IntegrationSummary } from "./apps";
 
 const appIdSchema = z.object({
@@ -41,12 +42,19 @@ export const startIntegrationConnectFn = createServerFn({ method: "POST" })
   .inputValidator((data) => appIdSchema.parse(data))
   .handler(async ({ data, context }) => {
     const request = getRequest();
-    const origin = new URL(request.url).origin;
+    const redirectUri = getOAuthClientCallbackUrl(request);
+    if (!redirectUri) {
+      return {
+        ok: false as const,
+        code: "callback_url_unconfigured",
+        message: "تعذر تحديد رابط العودة العام والموثوق لهذا النشر.",
+      };
+    }
     const { startOutboundOAuth } = await import("./client.server");
     const result = await startOutboundOAuth({
       userId: context.userId,
       appId: data.appId,
-      origin,
+      redirectUri,
     });
     if (!result.ok) {
       return { ok: false as const, code: result.code, message: result.message };

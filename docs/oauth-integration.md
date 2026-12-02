@@ -33,6 +33,8 @@
 - إعدادات Dafter: `OAUTH_DAFTER_*` و`OAUTH_APP_DAFTER_*`
 - إعدادات Kassebni: `OAUTH_KASSEBNI_*` و`OAUTH_APP_KASSEBNI_*`
 
+يعرض `/settings/oauth` رابط OAuth Client Callback الفعلي ويستخدم المصدر المركزي نفسه عند بدء الربط؛ مساره هو `/oauth/callback`. يعتمد النطاق أولًا على `OAUTH_CLIENT_CALLBACK_BASE_URL`، ثم `CANONICAL_PUBLIC_BASE_URL` أو `PUBLIC_BASE_URL`، ثم `OAUTH_ISSUER_URL` أو عنوان مزود الاستضافة. إذا كانت واجهة التطبيق على نطاق مختلف عن OAuth issuer أو عن نطاق نشر المزود، اضبط `OAUTH_CLIENT_CALLBACK_BASE_URL` إلى أصل الواجهة العام الموثوق لكل بيئة. لا يُشتق الرابط في الإنتاج من `Host` أو `Forwarded` headers.
+
 يجب أن تطابق redirect URIs المسجلة حرفيًا، وأن تستخدم HTTPS في الإنتاج.
 
 ## قاعدة البيانات

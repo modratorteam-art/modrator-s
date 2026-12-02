@@ -52,6 +52,20 @@ export function resolveOAuthIssuer(request: Request): string | null {
   return null;
 }
 
+/**
+ * The outbound OAuth callback is served from the canonical public frontend origin.
+ * A dedicated client base URL wins when frontend and OAuth issuer are deployed separately.
+ */
+export function getOAuthClientCallbackUrl(request: Request): string | null {
+  const callbackBase = normalizeTrustedOrigin(
+    process.env["OAUTH_CLIENT_CALLBACK_BASE_URL"] ||
+      process.env["CANONICAL_PUBLIC_BASE_URL"] ||
+      process.env["PUBLIC_BASE_URL"],
+  );
+  const publicBase = callbackBase ?? resolveOAuthIssuer(request);
+  return publicBase ? `${publicBase}/oauth/callback` : null;
+}
+
 export function getOAuthServerMetadata(issuer: string) {
   return {
     issuer,

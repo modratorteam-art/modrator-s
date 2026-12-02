@@ -12,6 +12,7 @@ import {
   updateManagedOAuthClient,
 } from "./admin.server";
 import {
+  getOAuthClientCallbackUrl,
   getOAuthServerMetadata,
   getOAuthScopeDescriptions,
   resolveOAuthIssuer,
@@ -37,6 +38,7 @@ export const getOAuthAdminOverviewFn = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const request = getRequest();
     const issuer = resolveOAuthIssuer(request);
+    const clientCallbackUrl = getOAuthClientCallbackUrl(request);
     const [clients] = await Promise.all([listManagedOAuthClients()]);
     const managed = new Set(clients.map((client) => client.appId));
     const legacyClients = APPROVED_APP_IDS.map((appId) => {
@@ -56,6 +58,7 @@ export const getOAuthAdminOverviewFn = createServerFn({ method: "GET" })
     return {
       issuer,
       baseUrl: issuer,
+      clientCallbackUrl,
       metadataUrl: issuer ? `${issuer}/api/public/oauth/metadata` : null,
       metadata: issuer ? getOAuthServerMetadata(issuer) : null,
       scopes: getOAuthScopeDescriptions(),

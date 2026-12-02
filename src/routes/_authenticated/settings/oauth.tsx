@@ -333,6 +333,32 @@ function OAuthAdminPage() {
 
         <section className="space-y-3">
           <SectionTitle
+            title="روابط OAuth الخاصة بمودريتور"
+            subtitle="قدّم رابط الرجوع هذا عند تسجيل مودريتور كتطبيق OAuth Client لدى دفتر أو كسبني أو أي مزود آخر."
+          />
+          <Card>
+            <CardContent className="space-y-3 p-4">
+              {data.clientCallbackUrl ? (
+                <CopyField
+                  label="Redirect URI / Callback URL"
+                  value={data.clientCallbackUrl}
+                  onCopy={() => copyValue(data.clientCallbackUrl!, "رابط OAuth Callback")}
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  رابط Callback غير متاح حتى يُضبط عنوان النشر العام الموثوق.
+                </p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                هذا هو الرابط نفسه الذي يُرسل في طلب التفويض ويُستخدم عند استبدال Authorization Code.
+                لا يعتمد على عنوان Host أو بيانات يرسلها المتصفح.
+              </p>
+            </CardContent>
+          </Card>
+        </section>
+
+        <section className="space-y-3">
+          <SectionTitle
             title="إعدادات خادم Modrator"
             subtitle="مصدرها Metadata نفسه؛ لا تُنشأ من Host يرسله العميل."
           />

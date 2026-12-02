@@ -31,7 +31,11 @@ import {
   listWorkspaceIntegrations,
   startOutboundOAuth,
 } from "./client.server";
-import { getOAuthServerMetadata, resolveOAuthIssuer } from "./metadata.server";
+import {
+  getOAuthClientCallbackUrl,
+  getOAuthServerMetadata,
+  resolveOAuthIssuer,
+} from "./metadata.server";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -270,6 +274,9 @@ test("OAuth issuer ignores untrusted production Host and Metadata uses the confi
   const keys = [
     "NODE_ENV",
     "OAUTH_ISSUER_URL",
+    "OAUTH_CLIENT_CALLBACK_BASE_URL",
+    "CANONICAL_PUBLIC_BASE_URL",
+    "PUBLIC_BASE_URL",
     "VERCEL",
     "VERCEL_ENV",
     "VERCEL_URL",
@@ -287,10 +294,25 @@ test("OAuth issuer ignores untrusted production Host and Metadata uses the confi
       headers: { host: "attacker.example", "x-forwarded-host": "attacker.example" },
     });
     assert.equal(resolveOAuthIssuer(attackerRequest), null);
+    assert.equal(getOAuthClientCallbackUrl(attackerRequest), null);
 
     process.env["OAUTH_ISSUER_URL"] = "https://oauth.daftar.example";
     const issuer = resolveOAuthIssuer(attackerRequest);
     assert.equal(issuer, "https://oauth.daftar.example");
+    assert.equal(
+      getOAuthClientCallbackUrl(attackerRequest),
+      "https://oauth.daftar.example/oauth/callback",
+    );
+    process.env["OAUTH_ISSUER_URL"] = "https://staging.example:8443";
+    assert.equal(
+      getOAuthClientCallbackUrl(attackerRequest),
+      "https://staging.example:8443/oauth/callback",
+    );
+    process.env["OAUTH_CLIENT_CALLBACK_BASE_URL"] = "https://frontend.staging.example:9443";
+    assert.equal(
+      getOAuthClientCallbackUrl(attackerRequest),
+      "https://frontend.staging.example:9443/oauth/callback",
+    );
     const metadata = getOAuthServerMetadata(issuer!);
     assert.equal(metadata.issuer, issuer);
     assert.equal(metadata.authorization_endpoint, `${issuer}/oauth/authorize`);
@@ -586,8 +608,9 @@ test("Dafter OAuth Server revokes entire token family on refresh replay and supp
 test("Dafter OAuth Client handles connect, CSRF isolation, encrypted storage, refresh & disconnect", async () => {
   await withTestEnv(async () => {
     const db = createInMemoryOAuthDb();
+    const redirectUri = "https://dafter.example.com/oauth/callback";
     const started = await startOutboundOAuth(
-      { userId: USER_A, appId: "modrator", origin: "https://dafter.example.com" },
+      { userId: USER_A, appId: "modrator", redirectUri },
       db,
     );
     assert.equal(started.ok, true);
@@ -595,6 +618,8 @@ test("Dafter OAuth Client handles connect, CSRF isolation, encrypted storage, re
 
     const authUrl = new URL(started.authorizeUrl);
     assert.equal(authUrl.origin, "https://modrator.example.com");
+    assert.equal(authUrl.searchParams.get("redirect_uri"), redirectUri);
+    assert.equal(db.tables["oauth_client_states"]![0]!["redirect_uri"], redirectUri);
     assert.equal(authUrl.searchParams.get("code_challenge_method"), "S256");
     const challengeSent = authUrl.searchParams.get("code_challenge")!;
 
