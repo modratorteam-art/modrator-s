@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
@@ -9,10 +9,10 @@ import {
   Link2,
   LoaderCircle,
   AlertTriangle,
-  ArrowRight,
   Unlink,
 } from "lucide-react";
 import { toast } from "sonner";
+import { AppLayout } from "../app";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -138,113 +138,112 @@ function IntegrationsPage() {
   }
 
   return (
-    <div className="mx-auto min-h-screen max-w-3xl space-y-6 px-4 py-6 sm:px-6" dir="rtl">
-      <header className="space-y-1">
-        <Link
-          to="/app"
-          className="mb-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-        >
-          <ArrowRight className="h-4 w-4" />
-          العودة إلى لوحة التحكم
-        </Link>
-        <h1 className="text-2xl font-bold text-foreground">التكاملات</h1>
-        <p className="text-sm text-muted-foreground">
-          اربط حسابك في Modrator بالتطبيقات المعتمدة أو افصلها بضغطة زر وبشكل آمن.
-        </p>
-      </header>
+    <AppLayout>
+      <div className="mx-auto max-w-3xl space-y-6" dir="rtl">
+        <header className="space-y-1">
+          <h1 className="text-2xl font-bold text-foreground">التكاملات</h1>
+          <p className="text-sm text-muted-foreground">
+            اربط حسابك في Modrator بالتطبيقات المعتمدة أو افصلها بضغطة زر وبشكل آمن.
+          </p>
+        </header>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        {data.integrations.map((app) => {
-          const isBusy = busyApp === app.appId;
-          const connectedDate = formatConnectionDate(app.connectedAt);
-          return (
-            <Card key={app.appId} className="border-border bg-card">
-              <CardContent className="flex h-full flex-col justify-between gap-5 p-4 sm:p-5">
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-start justify-between gap-2 sm:flex-nowrap">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                        <Blocks className="h-5 w-5" />
+        <div className="grid gap-4 sm:grid-cols-2">
+          {data.integrations.map((app) => {
+            const isBusy = busyApp === app.appId;
+            const connectedDate = formatConnectionDate(app.connectedAt);
+            return (
+              <Card key={app.appId} className="border-border bg-card">
+                <CardContent className="flex h-full flex-col justify-between gap-5 p-4 sm:p-5">
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2 sm:flex-nowrap">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                          <Blocks className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <h2 className="break-words text-lg font-bold text-foreground">
+                            {app.name}
+                          </h2>
+                          {app.status === "connected" && connectedDate && (
+                            <p className="text-xs text-muted-foreground">
+                              متصل منذ {connectedDate}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                      <div>
-                        <h2 className="break-words text-lg font-bold text-foreground">
-                          {app.name}
-                        </h2>
-                        {app.status === "connected" && connectedDate && (
-                          <p className="text-xs text-muted-foreground">متصل منذ {connectedDate}</p>
-                        )}
-                      </div>
+                      <StatusBadge status={app.status} />
                     </div>
-                    <StatusBadge status={app.status} />
+                    <p className="text-sm leading-relaxed text-muted-foreground">
+                      {app.description}
+                    </p>
                   </div>
-                  <p className="text-sm leading-relaxed text-muted-foreground">{app.description}</p>
-                </div>
 
-                <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
-                  {app.status === "connected" ? (
-                    <Button
-                      variant="outline"
-                      className="h-10 w-full text-sm border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      disabled={isBusy}
-                      onClick={() => setDisconnectTarget(app)}
-                    >
-                      {isBusy ? (
-                        <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />
-                      ) : (
-                        <Unlink className="ml-2 h-4 w-4" />
-                      )}
-                      فصل
-                    </Button>
-                  ) : (
-                    <Button
-                      className="h-10 w-full text-sm"
-                      disabled={isBusy}
-                      onClick={() => handleConnect(app)}
-                    >
-                      {isBusy ? (
-                        <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />
-                      ) : (
-                        <Link2 className="ml-2 h-4 w-4" />
-                      )}
-                      {app.status === "needs_reauth" ? "إعادة الربط" : "ربط"}
-                    </Button>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-          );
-        })}
+                  <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+                    {app.status === "connected" ? (
+                      <Button
+                        variant="outline"
+                        className="h-10 w-full text-sm border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        disabled={isBusy}
+                        onClick={() => setDisconnectTarget(app)}
+                      >
+                        {isBusy ? (
+                          <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />
+                        ) : (
+                          <Unlink className="ml-2 h-4 w-4" />
+                        )}
+                        فصل
+                      </Button>
+                    ) : (
+                      <Button
+                        className="h-10 w-full text-sm"
+                        disabled={isBusy}
+                        onClick={() => handleConnect(app)}
+                      >
+                        {isBusy ? (
+                          <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />
+                        ) : (
+                          <Link2 className="ml-2 h-4 w-4" />
+                        )}
+                        {app.status === "needs_reauth" ? "إعادة الربط" : "ربط"}
+                      </Button>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+
+        <Dialog
+          open={disconnectTarget !== null}
+          onOpenChange={(open) => {
+            if (!open && busyApp === null) setDisconnectTarget(null);
+          }}
+        >
+          <DialogContent className="max-w-[calc(100vw-2rem)] rounded-xl p-5 sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>فصل الاتصال مع {disconnectTarget?.name}</DialogTitle>
+              <DialogDescription>
+                سيتم إلغاء جميع تصاريح الاتصال النشطة مع {disconnectTarget?.name} فورًا. يمكنك إعادة
+                الربط في أي وقت لاحقًا.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="gap-2 sm:justify-start">
+              <Button variant="destructive" disabled={busyApp !== null} onClick={confirmDisconnect}>
+                {busyApp !== null && <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />}
+                تأكيد الفصل
+              </Button>
+              <Button
+                variant="outline"
+                disabled={busyApp !== null}
+                onClick={() => setDisconnectTarget(null)}
+              >
+                إلغاء
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
-
-      <Dialog
-        open={disconnectTarget !== null}
-        onOpenChange={(open) => {
-          if (!open && busyApp === null) setDisconnectTarget(null);
-        }}
-      >
-        <DialogContent className="max-w-[calc(100vw-2rem)] rounded-xl p-5 sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>فصل الاتصال مع {disconnectTarget?.name}</DialogTitle>
-            <DialogDescription>
-              سيتم إلغاء جميع تصاريح الاتصال النشطة مع {disconnectTarget?.name} فورًا. يمكنك إعادة
-              الربط في أي وقت لاحقًا.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2 sm:justify-start">
-            <Button variant="destructive" disabled={busyApp !== null} onClick={confirmDisconnect}>
-              {busyApp !== null && <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />}
-              تأكيد الفصل
-            </Button>
-            <Button
-              variant="outline"
-              disabled={busyApp !== null}
-              onClick={() => setDisconnectTarget(null)}
-            >
-              إلغاء
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+    </AppLayout>
   );
 }

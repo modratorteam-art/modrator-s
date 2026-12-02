@@ -1,11 +1,11 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
+import { AppLayout } from "../app";
 import {
   AlertTriangle,
-  ArrowRight,
   Check,
   Clipboard,
   Copy,
@@ -289,567 +289,572 @@ function OAuthAdminPage() {
   }
 
   return (
-    <div className="mx-auto min-h-screen max-w-5xl space-y-6 px-4 py-6 sm:px-6" dir="rtl">
-      <header className="space-y-2">
-        <Link
-          to="/app"
-          className="mb-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-        >
-          <ArrowRight className="h-4 w-4" />
-          العودة إلى لوحة التحكم
-        </Link>
-        <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
-          <div className="grid h-11 w-11 place-items-center rounded-xl bg-primary/10 text-primary">
-            <KeyRound className="h-5 w-5" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-foreground">بيانات استقبال OAuth</h1>
-            <p className="text-sm text-muted-foreground">
-              إعدادات خادم Modrator وتسجيل التطبيقات التي تطلب الربط به.
-            </p>
-          </div>
-        </div>
-      </header>
-
-      {!data.issuer && (
-        <div className="flex gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
-          <div>
-            <b>لم يُحدَّد OAuth Issuer آمن لهذا النشر.</b>
-            <p className="mt-1">
-              في بيئة الإنتاج لا نولّد الروابط من Host الطلب. اضبط OAUTH_ISSUER_URL إلى عنوان النطاق
-              الرسمي، أو استخدم قيمة منصة استضافة موثوقة يدعمها التطبيق. ستظل صفحة الإدارة بلا روابط
-              جاهزة حتى ذلك الحين.
-            </p>
-          </div>
-        </div>
-      )}
-      {!data.encryptionConfigured && (
-        <div className="flex gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-foreground">
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
-          <div>
-            <b>مفتاح التشفير غير مضبوط.</b>
-            <p className="mt-1">
-              لا يمكن إصدار أو كشف أسرار العملاء حتى يُضبط OAUTH_TOKEN_ENCRYPTION_KEY على الخادم. هذا
-              المفتاح مطلوب أيضًا لتشفير رموز OAuth القائمة.
-            </p>
-          </div>
-        </div>
-      )}
-
-      <section className="space-y-3">
-        <SectionTitle
-          title="إعدادات خادم Modrator"
-          subtitle="مصدرها Metadata نفسه؛ لا تُنشأ من Host يرسله العميل."
-        />
-        <Card>
-          <CardContent className="grid gap-4 p-4 sm:grid-cols-2">
-            <CopyField
-              label="Base URL / OAuth Issuer"
-              value={data.issuer ?? "غير متاح في بيئة التشغيل الحالية"}
-              onCopy={() => data.issuer && copyValue(data.issuer, "Issuer")}
-            />
-            <CopyField
-              label="Authorization URL"
-              value={data.metadata?.authorization_endpoint ?? "—"}
-              onCopy={() =>
-                data.metadata?.authorization_endpoint &&
-                copyValue(data.metadata.authorization_endpoint, "Authorization URL")
-              }
-            />
-            <CopyField
-              label="Token URL"
-              value={data.metadata?.token_endpoint ?? "—"}
-              onCopy={() =>
-                data.metadata?.token_endpoint &&
-                copyValue(data.metadata.token_endpoint, "Token URL")
-              }
-            />
-            <CopyField
-              label="Revocation URL"
-              value={data.metadata?.revocation_endpoint ?? "—"}
-              onCopy={() =>
-                data.metadata?.revocation_endpoint &&
-                copyValue(data.metadata.revocation_endpoint, "Revoke URL")
-              }
-            />
-            <CopyField
-              label="Discovery / Metadata URL"
-              value={data.metadataUrl ?? "—"}
-              onCopy={() => data.metadataUrl && copyValue(data.metadataUrl, "Discovery URL")}
-            />
-            <CopyField
-              label="مسار الموافقة"
-              value={
-                data.issuer
-                  ? `${data.issuer}/oauth/authorize`
-                  : "/oauth/authorize (المضيف غير مكتشف)"
-              }
-              onCopy={() =>
-                data.issuer && copyValue(`${data.issuer}/oauth/authorize`, "مسار الموافقة")
-              }
-            />
-            <div className="sm:col-span-2 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
-              <span>OAuth 2.0 Authorization Code + Refresh Token</span>
-              <span>PKCE إلزامي: S256 فقط</span>
-              <span>HTTPS: {data.issuer?.startsWith("https://") ? "مطلوب" : "غير مؤكد"}</span>
-              <span>المصادقة: client_secret_basic / client_secret_post / none للعملاء العامة</span>
+    <AppLayout>
+      <div className="w-full space-y-6" dir="rtl">
+        <header className="space-y-2">
+          <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+            <div className="grid h-11 w-11 place-items-center rounded-xl bg-primary/10 text-primary">
+              <KeyRound className="h-5 w-5" />
             </div>
-            <div className="sm:col-span-2 flex flex-wrap gap-2">
-              {data.scopes.map((item) => (
-                <span key={item.scope} className="rounded-full bg-muted px-3 py-1 text-xs">
-                  <b dir="ltr">{item.scope}</b> — {item.description}
-                </span>
-              ))}
-            </div>
-            {data.metadata && (
-              <div className="sm:col-span-2 flex flex-wrap gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    copyValue(JSON.stringify(data.metadata, null, 2), "Metadata كاملة")
-                  }
-                >
-                  <Copy className="ml-2 h-4 w-4" />
-                  نسخ Metadata
-                </Button>
-                <a
-                  href={data.metadataUrl ?? undefined}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex h-9 items-center rounded-md border px-3 text-sm hover:bg-accent"
-                >
-                  <Link2 className="ml-2 h-4 w-4" />
-                  فتح Discovery
-                </a>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </section>
-
-      <section className="space-y-3">
-        <SectionTitle
-          title={editing ? `تعديل تسجيل: ${editing.name}` : "تسجيل تطبيق طرفي"}
-          subtitle="كل تطبيق يحصل على Client ID وسر مستقلين وروابط عودة وصلاحيات محددة."
-        />
-        <Card>
-          <CardContent className="p-4 md:p-6">
-            <form onSubmit={submitForm} className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="oauth-client-name">اسم التطبيق</Label>
-                  <Input
-                    id="oauth-client-name"
-                    value={form.name}
-                    maxLength={100}
-                    required
-                    onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    placeholder="مثال: مودريتور"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="oauth-client-description">وصف مختصر</Label>
-                  <Input
-                    id="oauth-client-description"
-                    value={form.description}
-                    maxLength={300}
-                    onChange={(e) => setForm({ ...form, description: e.target.value })}
-                    placeholder="الغرض من التكامل"
-                  />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="oauth-client-redirects">
-                  Redirect URI(s) معتمدة — رابط واحد بكل سطر
-                </Label>
-                <Textarea
-                  id="oauth-client-redirects"
-                  value={form.redirectUris}
-                  required
-                  rows={3}
-                  dir="ltr"
-                  className="w-full text-left"
-                  onChange={(e) => setForm({ ...form, redirectUris: e.target.value })}
-                  placeholder="https://partner.example.com/oauth/callback"
-                />
-                <p className="text-xs text-muted-foreground">
-                  تطابق حرفي؛ في الإنتاج تُقبل روابط HTTPS فقط. لا تستخدم wildcard.
-                </p>
-              </div>
-              <fieldset className="space-y-2">
-                <legend className="text-sm font-medium">الصلاحيات التي يسمح للتطبيق بطلبها</legend>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {data.scopes.map((item) => (
-                    <label
-                      key={item.scope}
-                      className="flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm"
-                    >
-                      <Checkbox
-                        checked={form.scopes.includes(item.scope)}
-                        onCheckedChange={(checked) => toggleScope(item.scope, checked === true)}
-                      />
-                      <span>
-                        <b dir="ltr" className="block">
-                          {item.scope}
-                        </b>
-                        <span className="text-muted-foreground">{item.description}</span>
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-              <div className="flex flex-col gap-3 text-sm sm:flex-row">
-                {!editing && (
-                  <label className="flex min-w-0 items-center gap-2">
-                    <Checkbox
-                      checked={form.isPublic}
-                      onCheckedChange={(checked) =>
-                        setForm({ ...form, isPublic: checked === true })
-                      }
-                    />
-                    تطبيق عام بلا Client Secret (PKCE يظل إلزاميًا)
-                  </label>
-                )}
-                <label className="flex min-w-0 items-center gap-2">
-                  <Checkbox
-                    checked={form.isActive}
-                    onCheckedChange={(checked) => setForm({ ...form, isActive: checked === true })}
-                  />
-                  التسجيل فعال
-                </label>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="submit"
-                  disabled={busy || (!data.encryptionConfigured && !form.isPublic)}
-                >
-                  {busy && <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />}
-                  {editing ? (
-                    "حفظ التعديلات"
-                  ) : (
-                    <>
-                      <Plus className="ml-2 h-4 w-4" />
-                      إنشاء تسجيل OAuth
-                    </>
-                  )}
-                </Button>
-                {editing && (
-                  <Button type="button" variant="outline" onClick={resetForm}>
-                    إلغاء التعديل
-                  </Button>
-                )}
-              </div>
-            </form>
-          </CardContent>
-        </Card>
-      </section>
-
-      {secretText && (
-        <div className="rounded-xl border border-primary/30 bg-primary/5 p-4">
-          <div className="flex items-start gap-3">
-            <KeyRound className="mt-0.5 h-5 w-5 text-primary" />
-            <div className="min-w-0 flex-1 space-y-2">
-              <p className="font-semibold">{secretText.label} — انسخه الآن وسلّمه عبر قناة آمنة</p>
+            <div>
+              <h1 className="text-2xl font-bold text-foreground">بيانات استقبال OAuth</h1>
               <p className="text-sm text-muted-foreground">
-                لن تتم إعادة عرضه تلقائيًا بعد مغادرة هذه الصفحة. لا ترسله في سجل محادثات عام.
+                إعدادات خادم Modrator وتسجيل التطبيقات التي تطلب الربط به.
               </p>
-              <CopyField
-                label="Client ID"
-                value={secretText.clientId}
-                onCopy={() => copyValue(secretText.clientId, "Client ID")}
-              />
-              <CopyField
-                label="Client Secret"
-                value={secretText.secret}
-                secret
-                onCopy={() => copyValue(secretText.secret, "Client Secret")}
-              />
             </div>
-            <Button variant="ghost" size="sm" onClick={() => setSecretText(null)}>
-              إخفاء
-            </Button>
           </div>
-        </div>
-      )}
+        </header>
 
-      <section className="space-y-3">
-        <SectionTitle
-          title="التسجيلات المُدارة"
-          subtitle={`${data.clients.length} تسجيل — الأسرار لا تُرسل في قائمة التسجيلات.`}
-        />
-        {data.clients.length === 0 ? (
+        {!data.issuer && (
+          <div className="flex gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+            <div>
+              <b>لم يُحدَّد OAuth Issuer آمن لهذا النشر.</b>
+              <p className="mt-1">
+                في بيئة الإنتاج لا نولّد الروابط من Host الطلب. اضبط OAUTH_ISSUER_URL إلى عنوان
+                النطاق الرسمي، أو استخدم قيمة منصة استضافة موثوقة يدعمها التطبيق. ستظل صفحة الإدارة
+                بلا روابط جاهزة حتى ذلك الحين.
+              </p>
+            </div>
+          </div>
+        )}
+        {!data.encryptionConfigured && (
+          <div className="flex gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-foreground">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
+            <div>
+              <b>مفتاح التشفير غير مضبوط.</b>
+              <p className="mt-1">
+                لا يمكن إصدار أو كشف أسرار العملاء حتى يُضبط OAUTH_TOKEN_ENCRYPTION_KEY على الخادم.
+                هذا المفتاح مطلوب أيضًا لتشفير رموز OAuth القائمة.
+              </p>
+            </div>
+          </div>
+        )}
+
+        <section className="space-y-3">
+          <SectionTitle
+            title="إعدادات خادم Modrator"
+            subtitle="مصدرها Metadata نفسه؛ لا تُنشأ من Host يرسله العميل."
+          />
           <Card>
-            <CardContent className="p-5 text-sm text-muted-foreground">
-              لا توجد تسجيلات مُدارة بعد. أنشئ تسجيلًا أعلاه أو انقل بيانات تطبيق قائم من متغيرات
-              البيئة.
+            <CardContent className="grid gap-4 p-4 sm:grid-cols-2">
+              <CopyField
+                label="Base URL / OAuth Issuer"
+                value={data.issuer ?? "غير متاح في بيئة التشغيل الحالية"}
+                onCopy={() => data.issuer && copyValue(data.issuer, "Issuer")}
+              />
+              <CopyField
+                label="Authorization URL"
+                value={data.metadata?.authorization_endpoint ?? "—"}
+                onCopy={() =>
+                  data.metadata?.authorization_endpoint &&
+                  copyValue(data.metadata.authorization_endpoint, "Authorization URL")
+                }
+              />
+              <CopyField
+                label="Token URL"
+                value={data.metadata?.token_endpoint ?? "—"}
+                onCopy={() =>
+                  data.metadata?.token_endpoint &&
+                  copyValue(data.metadata.token_endpoint, "Token URL")
+                }
+              />
+              <CopyField
+                label="Revocation URL"
+                value={data.metadata?.revocation_endpoint ?? "—"}
+                onCopy={() =>
+                  data.metadata?.revocation_endpoint &&
+                  copyValue(data.metadata.revocation_endpoint, "Revoke URL")
+                }
+              />
+              <CopyField
+                label="Discovery / Metadata URL"
+                value={data.metadataUrl ?? "—"}
+                onCopy={() => data.metadataUrl && copyValue(data.metadataUrl, "Discovery URL")}
+              />
+              <CopyField
+                label="مسار الموافقة"
+                value={
+                  data.issuer
+                    ? `${data.issuer}/oauth/authorize`
+                    : "/oauth/authorize (المضيف غير مكتشف)"
+                }
+                onCopy={() =>
+                  data.issuer && copyValue(`${data.issuer}/oauth/authorize`, "مسار الموافقة")
+                }
+              />
+              <div className="sm:col-span-2 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
+                <span>OAuth 2.0 Authorization Code + Refresh Token</span>
+                <span>PKCE إلزامي: S256 فقط</span>
+                <span>HTTPS: {data.issuer?.startsWith("https://") ? "مطلوب" : "غير مؤكد"}</span>
+                <span>
+                  المصادقة: client_secret_basic / client_secret_post / none للعملاء العامة
+                </span>
+              </div>
+              <div className="sm:col-span-2 flex flex-wrap gap-2">
+                {data.scopes.map((item) => (
+                  <span key={item.scope} className="rounded-full bg-muted px-3 py-1 text-xs">
+                    <b dir="ltr">{item.scope}</b> — {item.description}
+                  </span>
+                ))}
+              </div>
+              {data.metadata && (
+                <div className="sm:col-span-2 flex flex-wrap gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      copyValue(JSON.stringify(data.metadata, null, 2), "Metadata كاملة")
+                    }
+                  >
+                    <Copy className="ml-2 h-4 w-4" />
+                    نسخ Metadata
+                  </Button>
+                  <a
+                    href={data.metadataUrl ?? undefined}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex h-9 items-center rounded-md border px-3 text-sm hover:bg-accent"
+                  >
+                    <Link2 className="ml-2 h-4 w-4" />
+                    فتح Discovery
+                  </a>
+                </div>
+              )}
             </CardContent>
           </Card>
-        ) : (
-          <div className="grid gap-4 lg:grid-cols-2">
-            {data.clients.map((client) => (
-              <Card key={client.id} className={client.isActive ? "" : "opacity-75"}>
-                <CardContent className="space-y-4 p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-lg font-bold">{client.name}</h3>
-                        <span
-                          className={`rounded-full px-2.5 py-1 text-xs ${client.isActive ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}
-                        >
-                          {client.isActive ? "فعال" : "معطل"}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        أنشئ في {formatDate(client.createdAt)}
-                        {client.lastSecretRotatedAt
-                          ? ` · آخر تدوير ${formatDate(client.lastSecretRotatedAt)}`
-                          : ""}
-                      </p>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        {client.description || "دون وصف"}
-                      </p>
-                    </div>
-                    <div className="flex gap-1">
-                      <Button variant="outline" size="sm" onClick={() => beginEdit(client)}>
-                        تعديل
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={client.isActive ? "تعطيل" : "تفعيل"}
-                        title={client.isActive ? "تعطيل وإبطال الاتصالات" : "تفعيل"}
-                        onClick={() => toggleActive(client)}
-                        disabled={busy}
+        </section>
+
+        <section className="space-y-3">
+          <SectionTitle
+            title={editing ? `تعديل تسجيل: ${editing.name}` : "تسجيل تطبيق طرفي"}
+            subtitle="كل تطبيق يحصل على Client ID وسر مستقلين وروابط عودة وصلاحيات محددة."
+          />
+          <Card>
+            <CardContent className="p-4 md:p-6">
+              <form onSubmit={submitForm} className="space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="oauth-client-name">اسم التطبيق</Label>
+                    <Input
+                      id="oauth-client-name"
+                      value={form.name}
+                      maxLength={100}
+                      required
+                      onChange={(e) => setForm({ ...form, name: e.target.value })}
+                      placeholder="مثال: مودريتور"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="oauth-client-description">وصف مختصر</Label>
+                    <Input
+                      id="oauth-client-description"
+                      value={form.description}
+                      maxLength={300}
+                      onChange={(e) => setForm({ ...form, description: e.target.value })}
+                      placeholder="الغرض من التكامل"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="oauth-client-redirects">
+                    Redirect URI(s) معتمدة — رابط واحد بكل سطر
+                  </Label>
+                  <Textarea
+                    id="oauth-client-redirects"
+                    value={form.redirectUris}
+                    required
+                    rows={3}
+                    dir="ltr"
+                    className="w-full text-left"
+                    onChange={(e) => setForm({ ...form, redirectUris: e.target.value })}
+                    placeholder="https://partner.example.com/oauth/callback"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    تطابق حرفي؛ في الإنتاج تُقبل روابط HTTPS فقط. لا تستخدم wildcard.
+                  </p>
+                </div>
+                <fieldset className="space-y-2">
+                  <legend className="text-sm font-medium">
+                    الصلاحيات التي يسمح للتطبيق بطلبها
+                  </legend>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {data.scopes.map((item) => (
+                      <label
+                        key={item.scope}
+                        className="flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm"
                       >
-                        {client.isActive ? (
-                          <ShieldOff className="h-4 w-4 text-destructive" />
-                        ) : (
-                          <ShieldCheck className="h-4 w-4 text-primary" />
-                        )}
-                      </Button>
+                        <Checkbox
+                          checked={form.scopes.includes(item.scope)}
+                          onCheckedChange={(checked) => toggleScope(item.scope, checked === true)}
+                        />
+                        <span>
+                          <b dir="ltr" className="block">
+                            {item.scope}
+                          </b>
+                          <span className="text-muted-foreground">{item.description}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <div className="flex flex-col gap-3 text-sm sm:flex-row">
+                  {!editing && (
+                    <label className="flex min-w-0 items-center gap-2">
+                      <Checkbox
+                        checked={form.isPublic}
+                        onCheckedChange={(checked) =>
+                          setForm({ ...form, isPublic: checked === true })
+                        }
+                      />
+                      تطبيق عام بلا Client Secret (PKCE يظل إلزاميًا)
+                    </label>
+                  )}
+                  <label className="flex min-w-0 items-center gap-2">
+                    <Checkbox
+                      checked={form.isActive}
+                      onCheckedChange={(checked) =>
+                        setForm({ ...form, isActive: checked === true })
+                      }
+                    />
+                    التسجيل فعال
+                  </label>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="submit"
+                    disabled={busy || (!data.encryptionConfigured && !form.isPublic)}
+                  >
+                    {busy && <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />}
+                    {editing ? (
+                      "حفظ التعديلات"
+                    ) : (
+                      <>
+                        <Plus className="ml-2 h-4 w-4" />
+                        إنشاء تسجيل OAuth
+                      </>
+                    )}
+                  </Button>
+                  {editing && (
+                    <Button type="button" variant="outline" onClick={resetForm}>
+                      إلغاء التعديل
+                    </Button>
+                  )}
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        </section>
+
+        {secretText && (
+          <div className="rounded-xl border border-primary/30 bg-primary/5 p-4">
+            <div className="flex items-start gap-3">
+              <KeyRound className="mt-0.5 h-5 w-5 text-primary" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <p className="font-semibold">{secretText.label} — انسخه الآن وسلّمه عبر قناة آمنة</p>
+                <p className="text-sm text-muted-foreground">
+                  لن تتم إعادة عرضه تلقائيًا بعد مغادرة هذه الصفحة. لا ترسله في سجل محادثات عام.
+                </p>
+                <CopyField
+                  label="Client ID"
+                  value={secretText.clientId}
+                  onCopy={() => copyValue(secretText.clientId, "Client ID")}
+                />
+                <CopyField
+                  label="Client Secret"
+                  value={secretText.secret}
+                  secret
+                  onCopy={() => copyValue(secretText.secret, "Client Secret")}
+                />
+              </div>
+              <Button variant="ghost" size="sm" onClick={() => setSecretText(null)}>
+                إخفاء
+              </Button>
+            </div>
+          </div>
+        )}
+
+        <section className="space-y-3">
+          <SectionTitle
+            title="التسجيلات المُدارة"
+            subtitle={`${data.clients.length} تسجيل — الأسرار لا تُرسل في قائمة التسجيلات.`}
+          />
+          {data.clients.length === 0 ? (
+            <Card>
+              <CardContent className="p-5 text-sm text-muted-foreground">
+                لا توجد تسجيلات مُدارة بعد. أنشئ تسجيلًا أعلاه أو انقل بيانات تطبيق قائم من متغيرات
+                البيئة.
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid gap-4 lg:grid-cols-2">
+              {data.clients.map((client) => (
+                <Card key={client.id} className={client.isActive ? "" : "opacity-75"}>
+                  <CardContent className="space-y-4 p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h3 className="text-lg font-bold">{client.name}</h3>
+                          <span
+                            className={`rounded-full px-2.5 py-1 text-xs ${client.isActive ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}
+                          >
+                            {client.isActive ? "فعال" : "معطل"}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          أنشئ في {formatDate(client.createdAt)}
+                          {client.lastSecretRotatedAt
+                            ? ` · آخر تدوير ${formatDate(client.lastSecretRotatedAt)}`
+                            : ""}
+                        </p>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          {client.description || "دون وصف"}
+                        </p>
+                      </div>
+                      <div className="flex gap-1">
+                        <Button variant="outline" size="sm" onClick={() => beginEdit(client)}>
+                          تعديل
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={client.isActive ? "تعطيل" : "تفعيل"}
+                          title={client.isActive ? "تعطيل وإبطال الاتصالات" : "تفعيل"}
+                          onClick={() => toggleActive(client)}
+                          disabled={busy}
+                        >
+                          {client.isActive ? (
+                            <ShieldOff className="h-4 w-4 text-destructive" />
+                          ) : (
+                            <ShieldCheck className="h-4 w-4 text-primary" />
+                          )}
+                        </Button>
+                      </div>
                     </div>
+                    <CopyField
+                      label="Client ID"
+                      value={client.clientId}
+                      onCopy={() => copyValue(client.clientId, "Client ID")}
+                    />
+                    <div className="space-y-1">
+                      <p className="text-xs font-medium text-muted-foreground">Redirect URIs</p>
+                      {client.redirectUris.map((uri) => (
+                        <p
+                          key={uri}
+                          dir="ltr"
+                          className="break-all rounded bg-muted/60 px-2 py-1 text-left text-xs"
+                        >
+                          {uri}
+                        </p>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {client.allowedScopes.map((scope) => (
+                        <span key={scope} dir="ltr" className="rounded bg-muted px-2 py-1 text-xs">
+                          {scope}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="flex flex-col gap-2 border-t pt-3 sm:flex-row sm:flex-wrap">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setSelectedId(client.id);
+                        }}
+                      >
+                        <Clipboard className="ml-2 h-4 w-4" />
+                        اختيار لحزمة التسليم
+                      </Button>
+                      {!client.isPublic && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => toggleReveal(client)}
+                          disabled={busy}
+                        >
+                          {visibleSecrets[client.id] ? (
+                            <EyeOff className="ml-2 h-4 w-4" />
+                          ) : (
+                            <Eye className="ml-2 h-4 w-4" />
+                          )}
+                          {visibleSecrets[client.id] ? "إخفاء السر" : "كشف Client Secret"}
+                        </Button>
+                      )}
+                      {!client.isPublic && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => rotate(client)}
+                          disabled={busy}
+                        >
+                          <RefreshCw className="ml-2 h-4 w-4" />
+                          تدوير السر
+                        </Button>
+                      )}
+                    </div>
+                    {selectedClient?.id === client.id && (
+                      <p className="flex items-center gap-1 text-xs text-primary">
+                        <Check className="h-3.5 w-3.5" />
+                        محدد في حزمة التسليم أدناه
+                      </p>
+                    )}
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="space-y-3">
+          <SectionTitle
+            title="عملاء البيئة القديمة"
+            subtitle="يمكن نقل تسجيلات Modrator وKassebni من Environment Variables إلى قاعدة البيانات مع الحفاظ على Client ID والسر وروابط العودة."
+          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            {data.legacyClients.map((client) => (
+              <Card key={client.appId}>
+                <CardContent className="space-y-3 p-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-semibold">{client.name}</h3>
+                    {client.imported ? (
+                      <span className="text-xs text-primary">مُدار من قاعدة البيانات</span>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">
+                        من Environment Variables
+                      </span>
+                    )}
                   </div>
                   <CopyField
-                    label="Client ID"
+                    label="Client ID الحالي"
                     value={client.clientId}
                     onCopy={() => copyValue(client.clientId, "Client ID")}
                   />
-                  <div className="space-y-1">
-                    <p className="text-xs font-medium text-muted-foreground">Redirect URIs</p>
-                    {client.redirectUris.map((uri) => (
-                      <p
-                        key={uri}
-                        dir="ltr"
-                        className="break-all rounded bg-muted/60 px-2 py-1 text-left text-xs"
-                      >
-                        {uri}
-                      </p>
-                    ))}
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    {client.allowedScopes.map((scope) => (
-                      <span key={scope} dir="ltr" className="rounded bg-muted px-2 py-1 text-xs">
-                        {scope}
-                      </span>
-                    ))}
-                  </div>
-                  <div className="flex flex-col gap-2 border-t pt-3 sm:flex-row sm:flex-wrap">
+                  <p className="text-xs text-muted-foreground">
+                    {client.redirectUris.length
+                      ? `${client.redirectUris.length} Redirect URI مسجل · `
+                      : "لا توجد Redirect URI مضبوطة · "}
+                    {client.hasConfiguredSecret ? "سر العميل مضبوط." : "لا يوجد سر مضبوط."}
+                  </p>
+                  {!client.imported && (
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => {
-                        setSelectedId(client.id);
-                      }}
+                      disabled={busy || !client.redirectUris.length}
+                      onClick={() => importLegacy(client.appId)}
                     >
-                      <Clipboard className="ml-2 h-4 w-4" />
-                      اختيار لحزمة التسليم
+                      {busy && <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />}نقل للإدارة
                     </Button>
-                    {!client.isPublic && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => toggleReveal(client)}
-                        disabled={busy}
-                      >
-                        {visibleSecrets[client.id] ? (
-                          <EyeOff className="ml-2 h-4 w-4" />
-                        ) : (
-                          <Eye className="ml-2 h-4 w-4" />
-                        )}
-                        {visibleSecrets[client.id] ? "إخفاء السر" : "كشف Client Secret"}
-                      </Button>
-                    )}
-                    {!client.isPublic && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => rotate(client)}
-                        disabled={busy}
-                      >
-                        <RefreshCw className="ml-2 h-4 w-4" />
-                        تدوير السر
-                      </Button>
-                    )}
-                  </div>
-                  {selectedClient?.id === client.id && (
-                    <p className="flex items-center gap-1 text-xs text-primary">
-                      <Check className="h-3.5 w-3.5" />
-                      محدد في حزمة التسليم أدناه
-                    </p>
                   )}
                 </CardContent>
               </Card>
             ))}
           </div>
-        )}
-      </section>
+        </section>
 
-      <section className="space-y-3">
-        <SectionTitle
-          title="عملاء البيئة القديمة"
-          subtitle="يمكن نقل تسجيلات Modrator وKassebni من Environment Variables إلى قاعدة البيانات مع الحفاظ على Client ID والسر وروابط العودة."
-        />
-        <div className="grid gap-3 sm:grid-cols-2">
-          {data.legacyClients.map((client) => (
-            <Card key={client.appId}>
-              <CardContent className="space-y-3 p-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-semibold">{client.name}</h3>
-                  {client.imported ? (
-                    <span className="text-xs text-primary">مُدار من قاعدة البيانات</span>
-                  ) : (
-                    <span className="text-xs text-muted-foreground">من Environment Variables</span>
+        {selectedClient && transferBundle && (
+          <section className="space-y-3">
+            <SectionTitle
+              title="حزمة الربط الجاهزة للتسليم"
+              subtitle="تُبنى من الـ Issuer والـ Metadata الفعليين والتسجيل المختار؛ Client Secret لا يُضمَّن إلا بعد كشفه صراحة."
+            />
+            <Card>
+              <CardContent className="space-y-4 p-4 md:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-bold">{selectedClient.name}</h3>
+                    <p className="text-xs text-muted-foreground">
+                      {selectedClient.isActive
+                        ? "التسجيل فعال"
+                        : "التسجيل معطل — لا تسلّم هذه الحزمة قبل تفعيله"}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <select
+                      className="h-9 rounded-md border bg-background px-3 text-sm"
+                      aria-label="اختر التطبيق الطرفي"
+                      value={selectedClient.id}
+                      onChange={(event) => setSelectedId(event.target.value)}
+                    >
+                      {data.clients.map((client) => (
+                        <option key={client.id} value={client.id}>
+                          {client.name} {client.isActive ? "" : "(معطل)"}
+                        </option>
+                      ))}
+                    </select>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        copyValue(JSON.stringify(transferBundle, null, 2), "حزمة الربط")
+                      }
+                    >
+                      <Copy className="ml-2 h-4 w-4" />
+                      نسخ الحزمة
+                    </Button>
+                  </div>
+                </div>
+                {!selectedClient.isPublic && !displayedSecret && (
+                  <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+                    <AlertTriangle className="ml-2 inline h-4 w-4" />
+                    الحزمة لا تشمل Client Secret بعد. اكشف السر لهذا العرض لإكمالها، أو سلّمه منفصلًا
+                    عبر قناة آمنة.
+                  </div>
+                )}
+                <div className="space-y-3">
+                  {Object.entries({
+                    "Base URL / Issuer": data.issuer!,
+                    "Authorization URL": transferBundle.authorization_url,
+                    "Token URL": transferBundle.token_url,
+                    "Revoke URL": transferBundle.revocation_url,
+                    "Discovery URL": transferBundle.discovery_url,
+                    "Client ID": selectedClient.clientId,
+                    "Redirect URI(s)": selectedClient.redirectUris.join("\n"),
+                    Scopes: selectedClient.allowedScopes.join(" "),
+                    PKCE: "Required — S256",
+                    "Token Endpoint Auth": transferBundle.token_endpoint_auth_methods.join(" / "),
+                  }).map(([label, value]) => (
+                    <CopyField
+                      key={label}
+                      label={label}
+                      value={value}
+                      onCopy={() => copyValue(value, label)}
+                    />
+                  ))}
+                  {displayedSecret && (
+                    <CopyField
+                      label="Client Secret"
+                      value={displayedSecret}
+                      secret
+                      onCopy={() => copyValue(displayedSecret, "Client Secret")}
+                    />
                   )}
                 </div>
-                <CopyField
-                  label="Client ID الحالي"
-                  value={client.clientId}
-                  onCopy={() => copyValue(client.clientId, "Client ID")}
-                />
+                <pre
+                  className="max-h-72 max-w-full overflow-x-auto rounded-lg bg-muted p-3 text-left text-[11px] sm:p-4 sm:text-xs"
+                  dir="ltr"
+                >
+                  {JSON.stringify(transferBundle, null, 2)}
+                </pre>
                 <p className="text-xs text-muted-foreground">
-                  {client.redirectUris.length
-                    ? `${client.redirectUris.length} Redirect URI مسجل · `
-                    : "لا توجد Redirect URI مضبوطة · "}
-                  {client.hasConfiguredSecret ? "سر العميل مضبوط." : "لا يوجد سر مضبوط."}
+                  رمز التفويض يتطلب تسجيل دخول المستخدم وموافقته. Redirect URI يجب أن يطابق أحد
+                  الروابط المسجلة حرفيًا. لا تسجّل الأسرار في سجلات التطبيق أو المحادثات العامة.
                 </p>
-                {!client.imported && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy || !client.redirectUris.length}
-                    onClick={() => importLegacy(client.appId)}
-                  >
-                    {busy && <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />}نقل للإدارة
-                  </Button>
-                )}
               </CardContent>
             </Card>
-          ))}
+          </section>
+        )}
+
+        <div className="flex items-start gap-2 rounded-lg border p-3 text-xs text-muted-foreground">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-primary" />
+          <p>
+            تُفحص صلاحية الأدمن لكل وظيفة خادمية بواسطة Supabase RPC، ولا تكفي حماية القائمة أو
+            المسار. جدول العملاء محجوب عن أدوار anon وauthenticated بسياسات RLS؛ الأسرار محفوظة
+            AES‑GCM ومعها بصمة تحقق فقط، وسجلات التدقيق لا تحتوي على السر.
+          </p>
         </div>
-      </section>
-
-      {selectedClient && transferBundle && (
-        <section className="space-y-3">
-          <SectionTitle
-            title="حزمة الربط الجاهزة للتسليم"
-            subtitle="تُبنى من الـ Issuer والـ Metadata الفعليين والتسجيل المختار؛ Client Secret لا يُضمَّن إلا بعد كشفه صراحة."
-          />
-          <Card>
-            <CardContent className="space-y-4 p-4 md:p-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="font-bold">{selectedClient.name}</h3>
-                  <p className="text-xs text-muted-foreground">
-                    {selectedClient.isActive
-                      ? "التسجيل فعال"
-                      : "التسجيل معطل — لا تسلّم هذه الحزمة قبل تفعيله"}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <select
-                    className="h-9 rounded-md border bg-background px-3 text-sm"
-                    aria-label="اختر التطبيق الطرفي"
-                    value={selectedClient.id}
-                    onChange={(event) => setSelectedId(event.target.value)}
-                  >
-                    {data.clients.map((client) => (
-                      <option key={client.id} value={client.id}>
-                        {client.name} {client.isActive ? "" : "(معطل)"}
-                      </option>
-                    ))}
-                  </select>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => copyValue(JSON.stringify(transferBundle, null, 2), "حزمة الربط")}
-                  >
-                    <Copy className="ml-2 h-4 w-4" />
-                    نسخ الحزمة
-                  </Button>
-                </div>
-              </div>
-              {!selectedClient.isPublic && !displayedSecret && (
-                <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
-                  <AlertTriangle className="ml-2 inline h-4 w-4" />
-                  الحزمة لا تشمل Client Secret بعد. اكشف السر لهذا العرض لإكمالها، أو سلّمه منفصلًا
-                  عبر قناة آمنة.
-                </div>
-              )}
-              <div className="space-y-3">
-                {Object.entries({
-                  "Base URL / Issuer": data.issuer!,
-                  "Authorization URL": transferBundle.authorization_url,
-                  "Token URL": transferBundle.token_url,
-                  "Revoke URL": transferBundle.revocation_url,
-                  "Discovery URL": transferBundle.discovery_url,
-                  "Client ID": selectedClient.clientId,
-                  "Redirect URI(s)": selectedClient.redirectUris.join("\n"),
-                  Scopes: selectedClient.allowedScopes.join(" "),
-                  PKCE: "Required — S256",
-                  "Token Endpoint Auth": transferBundle.token_endpoint_auth_methods.join(" / "),
-                }).map(([label, value]) => (
-                  <CopyField
-                    key={label}
-                    label={label}
-                    value={value}
-                    onCopy={() => copyValue(value, label)}
-                  />
-                ))}
-                {displayedSecret && (
-                  <CopyField
-                    label="Client Secret"
-                    value={displayedSecret}
-                    secret
-                    onCopy={() => copyValue(displayedSecret, "Client Secret")}
-                  />
-                )}
-              </div>
-              <pre
-                className="max-h-72 max-w-full overflow-x-auto rounded-lg bg-muted p-3 text-left text-[11px] sm:p-4 sm:text-xs"
-                dir="ltr"
-              >
-                {JSON.stringify(transferBundle, null, 2)}
-              </pre>
-              <p className="text-xs text-muted-foreground">
-                رمز التفويض يتطلب تسجيل دخول المستخدم وموافقته. Redirect URI يجب أن يطابق أحد
-                الروابط المسجلة حرفيًا. لا تسجّل الأسرار في سجلات التطبيق أو المحادثات العامة.
-              </p>
-            </CardContent>
-          </Card>
-        </section>
-      )}
-
-      <div className="flex items-start gap-2 rounded-lg border p-3 text-xs text-muted-foreground">
-        <ShieldCheck className="h-4 w-4 shrink-0 text-primary" />
-        <p>
-          تُفحص صلاحية الأدمن لكل وظيفة خادمية بواسطة Supabase RPC، ولا تكفي حماية القائمة أو المسار.
-          جدول العملاء محجوب عن أدوار anon وauthenticated بسياسات RLS؛ الأسرار محفوظة AES‑GCM ومعها
-          بصمة تحقق فقط، وسجلات التدقيق لا تحتوي على السر.
-        </p>
       </div>
-    </div>
+    </AppLayout>
   );
 }
 

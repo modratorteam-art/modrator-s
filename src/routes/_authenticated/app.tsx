@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { BRAND } from "@/lib/brand";
 import { createFileRoute, Link, Outlet, useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -101,7 +101,7 @@ function LastUpdate() {
   );
 }
 
-function AppLayout() {
+export function AppLayout({ children }: { children?: ReactNode } = {}) {
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { data, isLoading, error, refetch } = useQuery(accountQuery);
@@ -272,9 +272,11 @@ function AppLayout() {
             <SidebarTrigger aria-label="فتح القائمة" />
             <img src={BRAND.logo} alt="Modrator" className="h-7 w-auto" />
           </header>
-          <main className="mx-auto w-full max-w-3xl p-4 pb-16">
+          <main
+            className={`mx-auto w-full p-4 pb-16 ${oauthSettingsActive && match({ to: "/settings/oauth", fuzzy: true }) ? "max-w-5xl" : "max-w-3xl"}`}
+          >
             <HandoverAlert />
-            <Outlet />
+            {children ?? <Outlet />}
           </main>
         </SidebarInset>
       </SidebarProvider>
