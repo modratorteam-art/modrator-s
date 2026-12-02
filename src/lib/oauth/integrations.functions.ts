@@ -3,10 +3,28 @@ import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getOAuthClientCallbackUrl } from "./metadata.server";
-import { APPROVED_APP_IDS, getOAuthScopeLabel, type IntegrationSummary } from "./apps";
+import { getOAuthScopeLabel, type IntegrationSummary } from "./apps";
 
 const appIdSchema = z.object({
-  appId: z.enum(APPROVED_APP_IDS),
+  appId: z
+    .string()
+    .max(64)
+    .regex(/^(modrator|dafter|kassebni|custom_[0-9a-f-]{36})$/i),
+});
+
+const providerInputSchema = z.object({
+  appId: z.string().max(64).optional(),
+  name: z.string().trim().min(1).max(120),
+  issuerUrl: z.string().max(2048).optional(),
+  metadataUrl: z.string().max(2048).optional(),
+  authorizationUrl: z.string().max(2048),
+  tokenUrl: z.string().max(2048),
+  revocationUrl: z.string().max(2048).optional(),
+  clientId: z.string().trim().min(1).max(512),
+  clientSecret: z.string().max(4096).optional(),
+  clearClientSecret: z.boolean().optional(),
+  scopes: z.array(z.string().max(120)).max(50),
+  tokenEndpointAuthMethod: z.enum(["client_secret_basic", "client_secret_post", "none"]),
 });
 
 const callbackSchema = z.object({
@@ -35,6 +53,38 @@ export const listIntegrationsFn = createServerFn({ method: "GET" })
     const { listWorkspaceIntegrations } = await import("./client.server");
     const integrations = await listWorkspaceIntegrations(context.userId);
     return { integrations };
+  });
+
+export const saveOAuthProviderFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data) => providerInputSchema.parse(data))
+  .handler(async ({ data, context }) => {
+    const { saveOAuthProvider } = await import("./providers.server");
+    return saveOAuthProvider(context.userId, data);
+  });
+
+export const readOAuthProviderMetadataFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data) => z.object({ metadataUrl: z.string().max(2048).url() }).parse(data))
+  .handler(async ({ data }) => {
+    const { readOAuthProviderMetadata } = await import("./providers.server");
+    return readOAuthProviderMetadata(data.metadataUrl);
+  });
+
+export const testOAuthProviderFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data) =>
+    z
+      .object({
+        authorizationUrl: z.string().max(2048).url(),
+        tokenUrl: z.string().max(2048).url(),
+        revocationUrl: z.string().max(2048).url().optional(),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    const { probeOAuthProvider } = await import("./providers.server");
+    return probeOAuthProvider(data);
   });
 
 export const startIntegrationConnectFn = createServerFn({ method: "POST" })

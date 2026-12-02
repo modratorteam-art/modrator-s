@@ -39,6 +39,11 @@ import {
   resolveOAuthIssuer,
 } from "./metadata.server";
 import { createManagedOAuthClient, initializeOAuthEncryptionKey } from "./admin.server";
+import {
+  assertPublicOAuthDestination,
+  getOAuthProviderConfig,
+  saveOAuthProvider,
+} from "./providers.server";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -139,6 +144,14 @@ function createInMemoryOAuthDb() {
       },
       is(col: string, val: unknown) {
         filters.push((r) => (r[col] ?? null) === val);
+        return builder;
+      },
+      not(col: string, operator: string, val: unknown) {
+        filters.push((r) => (operator === "is" && val === null ? r[col] != null : true));
+        return builder;
+      },
+      in(col: string, values: unknown[]) {
+        filters.push((r) => values.includes(r[col]));
         return builder;
       },
       or(expr: string) {
@@ -718,6 +731,9 @@ test("Dafter OAuth Client handles connect, CSRF isolation, encrypted storage, re
     assert.equal(csrfAttempt.ok, false);
 
     let revokedRemote = false;
+    const publicTestLookup = async (_hostname: string, _options: { all: true; verbatim: true }) => [
+      { address: "93.184.216.34", family: 4 },
+    ];
     const mockFetch: typeof fetch = async (input, init) => {
       const url = String(input);
       const body = new URLSearchParams(String(init?.body ?? ""));
@@ -756,7 +772,7 @@ test("Dafter OAuth Client handles connect, CSRF isolation, encrypted storage, re
 
     const completed = await completeOutboundOAuth(
       { userId: USER_A, code: "ext_code_1", state: started.state },
-      { db, fetchImpl: mockFetch },
+      { db, fetchImpl: mockFetch, lookupImpl: publicTestLookup },
     );
     assert.equal(completed.ok, true);
 
@@ -766,7 +782,7 @@ test("Dafter OAuth Client handles connect, CSRF isolation, encrypted storage, re
 
     const replayState = await completeOutboundOAuth(
       { userId: USER_A, code: "ext_code_1", state: started.state },
-      { db, fetchImpl: mockFetch },
+      { db, fetchImpl: mockFetch, lookupImpl: publicTestLookup },
     );
     assert.equal(replayState.ok, false);
 
@@ -779,18 +795,160 @@ test("Dafter OAuth Client handles connect, CSRF isolation, encrypted storage, re
     const workspaceId = db.tables["workspaces"]!.find((w) => w["owner_id"] === USER_A)!["id"];
     const validToken = await getValidOutboundAccessToken(
       { workspaceId, ownerUserId: USER_A, appId: "modrator" },
-      { db, fetchImpl: mockFetch },
+      { db, fetchImpl: mockFetch, lookupImpl: publicTestLookup },
     );
     assert.deepEqual(validToken, { ok: true, accessToken: "partner_access_2" });
 
     const disconnected = await disconnectAppIntegration(
       { userId: USER_A, appId: "modrator" },
-      { db, fetchImpl: mockFetch },
+      { db, fetchImpl: mockFetch, lookupImpl: publicTestLookup },
     );
     assert.equal(disconnected.ok, true);
     assert.equal(revokedRemote, true);
     assert.equal(db.tables["oauth_connection_secrets"]!.length, 0);
     const listAfter = await listWorkspaceIntegrations(USER_A, db);
     assert.equal(listAfter.find((i) => i.appId === "modrator")?.status, "disconnected");
+  });
+});
+
+test("manual OAuth provider settings are isolated, encrypted, retrievable and never expose its secret", async () => {
+  await withTestEnv(async () => {
+    const db = createInMemoryOAuthDb();
+    const resolver = async (_host: string, _options: { all: true; verbatim: true }) => [
+      { address: "93.184.216.34", family: 4 },
+    ];
+    const input = {
+      name: "Manual Provider",
+      issuerUrl: "https://auth.example.com",
+      metadataUrl: "https://auth.example.com/.well-known/oauth-authorization-server",
+      authorizationUrl: "https://auth.example.com/authorize",
+      tokenUrl: "https://auth.example.com/token",
+      revocationUrl: "https://auth.example.com/revoke",
+      clientId: "manual-client-id",
+      clientSecret: "manual-client-secret-value",
+      scopes: ["orders.read", "profile"],
+      tokenEndpointAuthMethod: "client_secret_basic" as const,
+    };
+    const saved = await saveOAuthProvider(USER_A, input, db as any);
+    const config = await getOAuthProviderConfig(USER_A, "workspace-a", saved.appId, db as any);
+    assert.ok(config);
+    assert.equal(config.outboundClientSecret, input.clientSecret);
+    assert.equal(config.hasConfiguredSecret, true);
+    assert.equal(config.tokenEndpointAuthMethod, "client_secret_basic");
+
+    const integrations = await listWorkspaceIntegrations(USER_A, db as any);
+    const summary = integrations.find((integration) => integration.appId === saved.appId);
+    assert.ok(summary?.canConnect);
+    assert.equal(JSON.stringify(summary).includes(input.clientSecret), false);
+    const secretRow = db.tables["oauth_connection_secrets"]!.find(
+      (row) =>
+        row["connection_id"] ===
+        db.tables["oauth_connections"]!.find((row) => row["app_id"] === saved.appId)!["id"],
+    );
+    assert.ok(secretRow);
+    assert.ok(!String(secretRow["client_secret_ciphertext"]).includes(input.clientSecret));
+
+    const edited = await saveOAuthProvider(
+      USER_A,
+      { ...input, appId: saved.appId, clientSecret: undefined, name: "Updated Provider" },
+      db as any,
+    );
+    assert.equal(edited.appId, saved.appId);
+    const updated = await getOAuthProviderConfig(USER_A, "workspace-a", saved.appId, db as any);
+    assert.equal(updated?.name, "Updated Provider");
+    assert.equal(updated?.outboundClientSecret, input.clientSecret);
+
+    await assert.rejects(
+      () =>
+        assertPublicOAuthDestination("https://private.example.com/token", async () => [
+          { address: "10.1.2.3", family: 4 },
+        ]),
+      /عناوين IP عامة فقط/,
+    );
+    assert.equal(
+      await assertPublicOAuthDestination("https://public.example.com/token", resolver),
+      "https://public.example.com/token",
+    );
+  });
+});
+
+test("manual OAuth provider completes authorization, refresh-token storage and disconnect while preserving configuration", async () => {
+  await withTestEnv(async () => {
+    const db = createInMemoryOAuthDb();
+    const resolver = async () => [{ address: "93.184.216.34", family: 4 }];
+    const saved = await saveOAuthProvider(
+      USER_A,
+      {
+        name: "Lifecycle Provider",
+        authorizationUrl: "https://provider.example.com/authorize",
+        tokenUrl: "https://provider.example.com/token",
+        revocationUrl: "https://provider.example.com/revoke",
+        clientId: "lifecycle-client",
+        clientSecret: "lifecycle-secret",
+        scopes: ["profile"],
+        tokenEndpointAuthMethod: "client_secret_basic",
+      },
+      db as any,
+    );
+    const started = await startOutboundOAuth(
+      {
+        userId: USER_A,
+        appId: saved.appId,
+        redirectUri: "https://modrator.example.com/oauth/callback",
+      },
+      db as any,
+    );
+    assert.equal(started.ok, true);
+    if (!started.ok) return;
+    let tokenEndpointSeen = false;
+    const mockFetch: typeof fetch = async (input, init) => {
+      assert.equal(String(input), "https://provider.example.com/token");
+      assert.equal(
+        new Headers(init?.headers).get("authorization"),
+        `Basic ${btoa("lifecycle-client:lifecycle-secret")}`,
+      );
+      tokenEndpointSeen = true;
+      return new Response(
+        JSON.stringify({
+          access_token: "lifecycle-access",
+          refresh_token: "lifecycle-refresh",
+          expires_in: 1800,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+    const completed = await completeOutboundOAuth(
+      { userId: USER_A, state: started.state, code: "authorization-code" },
+      { db, fetchImpl: mockFetch, lookupImpl: resolver },
+    );
+    assert.equal(completed.ok, true);
+    assert.equal(tokenEndpointSeen, true);
+    const secretBefore = db.tables["oauth_connection_secrets"]!.find(
+      (row) =>
+        row["connection_id"] ===
+        db.tables["oauth_connections"]!.find((row) => row["app_id"] === saved.appId)!["id"],
+    )!;
+    assert.ok(secretBefore["client_secret_ciphertext"]);
+    assert.ok(!String(secretBefore["access_token_ciphertext"]).includes("lifecycle-access"));
+
+    const disconnected = await disconnectAppIntegration(
+      { userId: USER_A, appId: saved.appId },
+      { db, fetchImpl: mockFetch, lookupImpl: resolver },
+    );
+    assert.equal(disconnected.ok, true);
+    const persisted = await getOAuthProviderConfig(USER_A, "workspace-a", saved.appId, db as any);
+    assert.equal(persisted?.outboundClientSecret, "lifecycle-secret");
+    assert.equal(persisted?.hasConfiguredSecret, true);
+    const secretAfter = db.tables["oauth_connection_secrets"]!.find(
+      (row) =>
+        row["connection_id"] ===
+        db.tables["oauth_connections"]!.find((row) => row["app_id"] === saved.appId)!["id"],
+    )!;
+    assert.equal(secretAfter["access_token_ciphertext"], null);
+    assert.equal(secretAfter["refresh_token_ciphertext"], null);
+    assert.equal(
+      await decryptOAuthSecret(secretAfter["client_secret_ciphertext"], TEST_ENC_KEY),
+      "lifecycle-secret",
+    );
   });
 });

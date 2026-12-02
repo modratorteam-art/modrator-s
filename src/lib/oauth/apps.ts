@@ -66,11 +66,12 @@ export function getOAuthScopeLabel(scope: string): string {
 export type IntegrationStatus = "connected" | "disconnected" | "needs_reauth";
 
 export type IntegrationSummary = {
-  appId: ApprovedAppId;
+  appId: string;
   name: string;
   description: string;
   clientConfig: {
     baseUrl: string | null;
+    metadataUrl: string | null;
     authorizationUrl: string | null;
     tokenUrl: string | null;
     revocationUrl: string | null;
@@ -80,7 +81,7 @@ export type IntegrationSummary = {
     pkceMethod: "S256";
     grantTypes: ["authorization_code", "refresh_token"];
     responseTypes: ["code"];
-    tokenEndpointAuthMethod: "client_secret_post" | "none";
+    tokenEndpointAuthMethod: "client_secret_basic" | "client_secret_post" | "none";
   };
   status: IntegrationStatus;
   connectedAt: string | null;

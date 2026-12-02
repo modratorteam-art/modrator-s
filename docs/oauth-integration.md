@@ -61,3 +61,13 @@
 لا يمكن إثبات الربط الحي مع Dafter أو Kassebni دون endpoints وclient credentials وredirect registrations الفعلية. يجب بعد إعدادها إجراء smoke test لكل طرف: metadata، authorize، callback، token، refresh، revoke، وintrospect. لم يتم نقل أي بيانات مستخدمين أو secrets من Google Drive.
 
 مسار webhook المصدر الخاص بـ `modulator-inbound.server.ts` لم يُسجل كمسار مكرر داخل Modrator لأن الوحدة غير موجودة في الهدف ولأن Modrator يملك أصلًا مسار API العام المصادق عليه؛ تركه كان سيضيف import مكسورًا، لذلك تم الحفاظ على endpoint العام الحالي بدل إنشاء endpoint وظيفي زائف.
+
+## مزودات OAuth الخارجية المُدارة يدويًا
+
+تتيح لوحة OAuth Client إضافة مزودات مستقلة من الواجهة باستخدام Base URL/Issuer اختياري، Discovery URL اختياري، Authorization/Token/Revocation URLs، Client ID وClient Secret وScopes وطريقة مصادقة Token Endpoint. Metadata تُقرأ عبر الخادم بصيغة JSON، ويجب مراجعة القيم الناتجة يدويًا. اختبار النقاط يثبت قابلية الوصول HTTP فقط، ولا يثبت صحة التفويض أو إصدار الرموز.
+
+تُحفظ الإعدادات في صفوف `oauth_connections` الموجودة (`direction='outbound'` ومعرّف `custom_<uuid>`)، ويُحفظ السر في `oauth_connection_secrets.client_secret_ciphertext` مشفرًا بمفتاح OAuth الخادمي. واجهة القراءة تعيد مؤشر وجود السر فقط، ولا تعيد السر أو الرموز. عند تغيير إعدادات مزود متصل تُمسح الرموز القديمة ويصبح الاتصال بحاجة إلى إعادة تفويض؛ الفصل يمسح access/refresh tokens لكنه يحافظ على إعداد المزود والسر المشفر لإعادة الاتصال لاحقًا.
+
+يدعم التنفيذ Authorization Code مع PKCE S256 وResponse Type `code` وGrant Types `authorization_code` و`refresh_token` وطرق مصادقة الرمز `client_secret_basic` و`client_secret_post` و`none`. لا تُستورد أنواع تدفق أو طرق مصادقة أخرى من Metadata على أنها مدعومة. روابط Metadata ونقاط النهاية تُقيّد إلى HTTPS (مع استثناء localhost في بيئات التطوير) وتُفحص DNS لمنع العناوين غير العامة، وتُمنع التحويلات التلقائية وتُحد أحجام الردود.
+
+رابط Callback الخاص بعميل Modrator هو `/oauth/callback` على الأصل العام الموثوق المشتق من إعدادات النشر. انسخه من واجهة OAuth Client وسجّله يدويًا لدى كل OAuth Server مزود. صفحة OAuth Server نفسها وإدارة العملاء الحاليين لم تتغير.

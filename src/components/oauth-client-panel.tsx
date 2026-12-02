@@ -1,6 +1,6 @@
 import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import {
   AlertTriangle,
   Blocks,
@@ -14,6 +14,9 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -22,11 +25,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { ApprovedAppId, IntegrationSummary } from "@/lib/oauth/apps";
+import type { IntegrationSummary } from "@/lib/oauth/apps";
 import {
   disconnectIntegrationFn,
   listIntegrationsFn,
+  readOAuthProviderMetadataFn,
+  saveOAuthProviderFn,
   startIntegrationConnectFn,
+  testOAuthProviderFn,
 } from "@/lib/oauth/integrations.functions";
 
 export const oauthIntegrationsQueryOptions = queryOptions({
@@ -38,6 +44,36 @@ type OAuthClientPanelProps = {
   callbackUrl?: string | null;
   title?: string;
   subtitle?: string;
+};
+
+type ProviderFormState = {
+  appId: string | null;
+  name: string;
+  issuerUrl: string;
+  metadataUrl: string;
+  authorizationUrl: string;
+  tokenUrl: string;
+  revocationUrl: string;
+  clientId: string;
+  clientSecret: string;
+  clearClientSecret: boolean;
+  scopes: string;
+  tokenEndpointAuthMethod: "client_secret_basic" | "client_secret_post" | "none";
+};
+
+const emptyProviderForm: ProviderFormState = {
+  appId: null,
+  name: "",
+  issuerUrl: "",
+  metadataUrl: "",
+  authorizationUrl: "",
+  tokenUrl: "",
+  revocationUrl: "",
+  clientId: "",
+  clientSecret: "",
+  clearClientSecret: false,
+  scopes: "",
+  tokenEndpointAuthMethod: "client_secret_post",
 };
 
 function formatConnectionDate(value: string | null): string | null {
@@ -85,8 +121,139 @@ export function OAuthClientPanel({
   const { data } = useSuspenseQuery(oauthIntegrationsQueryOptions);
   const startConnect = useServerFn(startIntegrationConnectFn);
   const disconnectApp = useServerFn(disconnectIntegrationFn);
-  const [busyApp, setBusyApp] = useState<ApprovedAppId | null>(null);
+  const saveProvider = useServerFn(saveOAuthProviderFn);
+  const readMetadata = useServerFn(readOAuthProviderMetadataFn);
+  const testProvider = useServerFn(testOAuthProviderFn);
+  const [busyApp, setBusyApp] = useState<string | null>(null);
   const [disconnectTarget, setDisconnectTarget] = useState<IntegrationSummary | null>(null);
+  const [providerForm, setProviderForm] = useState<ProviderFormState>(emptyProviderForm);
+  const [providerBusy, setProviderBusy] = useState(false);
+
+  function updateProviderForm<K extends keyof ProviderFormState>(
+    key: K,
+    value: ProviderFormState[K],
+  ) {
+    setProviderForm((current) => ({ ...current, [key]: value }));
+  }
+
+  function editProvider(app: IntegrationSummary) {
+    setProviderForm({
+      appId: app.appId,
+      name: app.name,
+      issuerUrl: app.clientConfig.baseUrl ?? "",
+      metadataUrl: app.clientConfig.metadataUrl ?? "",
+      authorizationUrl: app.clientConfig.authorizationUrl ?? "",
+      tokenUrl: app.clientConfig.tokenUrl ?? "",
+      revocationUrl: app.clientConfig.revocationUrl ?? "",
+      clientId: app.clientConfig.clientId,
+      clientSecret: "",
+      clearClientSecret: false,
+      scopes: app.clientConfig.scopes.join(" "),
+      tokenEndpointAuthMethod: app.clientConfig.tokenEndpointAuthMethod,
+    });
+  }
+
+  async function saveProviderSettings(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setProviderBusy(true);
+    try {
+      const result = await saveProvider({
+        data: {
+          ...(providerForm.appId ? { appId: providerForm.appId } : {}),
+          name: providerForm.name,
+          issuerUrl: providerForm.issuerUrl,
+          metadataUrl: providerForm.metadataUrl,
+          authorizationUrl: providerForm.authorizationUrl,
+          tokenUrl: providerForm.tokenUrl,
+          revocationUrl: providerForm.revocationUrl,
+          clientId: providerForm.clientId,
+          ...(providerForm.clientSecret ? { clientSecret: providerForm.clientSecret } : {}),
+          clearClientSecret: providerForm.clearClientSecret,
+          scopes: providerForm.scopes.split(/[\s,]+/).filter(Boolean),
+          tokenEndpointAuthMethod: providerForm.tokenEndpointAuthMethod,
+        },
+      });
+      await queryClient.invalidateQueries({ queryKey: ["oauth-integrations"] });
+      setProviderForm(emptyProviderForm);
+      toast.success("تم حفظ إعدادات مزود OAuth. السر محفوظ مشفرًا على الخادم فقط.");
+      if (!result.secretConfigured && providerForm.tokenEndpointAuthMethod !== "none") {
+        toast.error(
+          "لم يُحفظ Client Secret؛ لن يتاح الاتصال حتى تضيف السر أو تختار مصادقة بدون سر.",
+        );
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر حفظ إعدادات مزود OAuth.");
+    } finally {
+      setProviderBusy(false);
+    }
+  }
+
+  async function importMetadata() {
+    if (!providerForm.metadataUrl.trim()) {
+      toast.error("أدخل رابط Discovery / Metadata أولًا.");
+      return;
+    }
+    setProviderBusy(true);
+    try {
+      const metadata = await readMetadata({
+        data: { metadataUrl: providerForm.metadataUrl.trim() },
+      });
+      if (
+        (metadata.response_types_supported &&
+          !metadata.response_types_supported.includes("code")) ||
+        (metadata.grant_types_supported &&
+          !metadata.grant_types_supported.includes("authorization_code")) ||
+        (metadata.code_challenge_methods_supported &&
+          !metadata.code_challenge_methods_supported.includes("S256"))
+      ) {
+        throw new Error("المزوّد لا يعلن دعم Authorization Code و/أو PKCE S256 المطلوبة.");
+      }
+      const authMethods = metadata.token_endpoint_auth_methods_supported ?? [];
+      const authMethod = authMethods.includes("client_secret_basic")
+        ? "client_secret_basic"
+        : authMethods.includes("client_secret_post")
+          ? "client_secret_post"
+          : authMethods.includes("none")
+            ? "none"
+            : providerForm.tokenEndpointAuthMethod;
+      setProviderForm((current) => ({
+        ...current,
+        issuerUrl: metadata.issuer ?? current.issuerUrl,
+        authorizationUrl: metadata.authorization_endpoint ?? current.authorizationUrl,
+        tokenUrl: metadata.token_endpoint ?? current.tokenUrl,
+        revocationUrl: metadata.revocation_endpoint ?? current.revocationUrl,
+        tokenEndpointAuthMethod: authMethod,
+        scopes: current.scopes || metadata.scopes_supported?.join(" ") || current.scopes,
+      }));
+      toast.success("تمت قراءة Metadata؛ راجع القيم المستوردة ثم احفظها.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر قراءة Metadata.");
+    } finally {
+      setProviderBusy(false);
+    }
+  }
+
+  async function testProviderEndpoints() {
+    setProviderBusy(true);
+    try {
+      const result = await testProvider({
+        data: {
+          authorizationUrl: providerForm.authorizationUrl,
+          tokenUrl: providerForm.tokenUrl,
+          ...(providerForm.revocationUrl ? { revocationUrl: providerForm.revocationUrl } : {}),
+        },
+      });
+      const detail = result.checks
+        .map((check) => `${check.endpoint}: ${check.status ?? "تعذر الوصول"}`)
+        .join(" · ");
+      if (result.ok) toast.success(`نقاط النهاية قابلة للوصول (${detail}).`);
+      else toast.error(`فشل فحص نقطة أو أكثر (${detail}).`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر اختبار نقاط المزود.");
+    } finally {
+      setProviderBusy(false);
+    }
+  }
 
   async function copyCallback() {
     if (!callbackUrl) return;
@@ -144,6 +311,200 @@ export function OAuthClientPanel({
       <div className="space-y-3 pt-4">
         <p className="text-sm text-muted-foreground">{subtitle}</p>
 
+        <Card>
+          <CardContent className="space-y-4 p-4">
+            <div>
+              <h3 className="font-semibold">
+                {providerForm.appId ? "تعديل إعدادات المزود" : "إضافة مزود OAuth يدويًا"}
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                انسخ القيم من OAuth Server لدى المزود. رابط Callback أدناه ثابت لهذا النشر، ويُسجّل
+                لدى خادم المزود. السر لا يظهر بعد الحفظ.
+              </p>
+            </div>
+            <form className="space-y-4" onSubmit={(event) => void saveProviderSettings(event)}>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="oauth-provider-name">اسم الاتصال</Label>
+                  <Input
+                    id="oauth-provider-name"
+                    value={providerForm.name}
+                    maxLength={120}
+                    required
+                    onChange={(event) => updateProviderForm("name", event.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="oauth-provider-issuer">Base URL / Issuer (اختياري)</Label>
+                  <Input
+                    id="oauth-provider-issuer"
+                    dir="ltr"
+                    className="text-left"
+                    placeholder="https://auth.example.com"
+                    value={providerForm.issuerUrl}
+                    onChange={(event) => updateProviderForm("issuerUrl", event.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="oauth-provider-metadata">
+                    Discovery / Metadata URL (اختياري)
+                  </Label>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Input
+                      id="oauth-provider-metadata"
+                      dir="ltr"
+                      className="text-left"
+                      placeholder="https://auth.example.com/.well-known/oauth-authorization-server"
+                      value={providerForm.metadataUrl}
+                      onChange={(event) => updateProviderForm("metadataUrl", event.target.value)}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={providerBusy || !providerForm.metadataUrl.trim()}
+                      onClick={() => void importMetadata()}
+                    >
+                      قراءة Metadata
+                    </Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    القراءة تجلب Metadata عبر الخادم؛ راجع القيم المستوردة قبل حفظها.
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="oauth-provider-authorize">Authorization URL</Label>
+                  <Input
+                    id="oauth-provider-authorize"
+                    dir="ltr"
+                    className="text-left"
+                    value={providerForm.authorizationUrl}
+                    required
+                    onChange={(event) => updateProviderForm("authorizationUrl", event.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="oauth-provider-token">Token URL</Label>
+                  <Input
+                    id="oauth-provider-token"
+                    dir="ltr"
+                    className="text-left"
+                    value={providerForm.tokenUrl}
+                    required
+                    onChange={(event) => updateProviderForm("tokenUrl", event.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="oauth-provider-revoke">Revocation URL (اختياري)</Label>
+                  <Input
+                    id="oauth-provider-revoke"
+                    dir="ltr"
+                    className="text-left"
+                    value={providerForm.revocationUrl}
+                    onChange={(event) => updateProviderForm("revocationUrl", event.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="oauth-provider-client-id">Client ID</Label>
+                  <Input
+                    id="oauth-provider-client-id"
+                    dir="ltr"
+                    className="text-left"
+                    value={providerForm.clientId}
+                    required
+                    autoComplete="off"
+                    onChange={(event) => updateProviderForm("clientId", event.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="oauth-provider-client-secret">Client Secret</Label>
+                  <Input
+                    id="oauth-provider-client-secret"
+                    type="password"
+                    dir="ltr"
+                    className="text-left"
+                    value={providerForm.clientSecret}
+                    autoComplete="new-password"
+                    placeholder={
+                      providerForm.appId ? "اتركه فارغًا للإبقاء على السر الحالي" : "أدخل السر"
+                    }
+                    onChange={(event) => updateProviderForm("clientSecret", event.target.value)}
+                  />
+                  {providerForm.appId && (
+                    <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        checked={providerForm.clearClientSecret}
+                        onChange={(event) =>
+                          updateProviderForm("clearClientSecret", event.target.checked)
+                        }
+                      />
+                      مسح السر المخزن (يُتاح فقط عند اختيار مصادقة بدون سر)
+                    </label>
+                  )}
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="oauth-provider-auth-method">مصادقة Token Endpoint</Label>
+                  <select
+                    id="oauth-provider-auth-method"
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    value={providerForm.tokenEndpointAuthMethod}
+                    onChange={(event) =>
+                      updateProviderForm(
+                        "tokenEndpointAuthMethod",
+                        event.target.value as ProviderFormState["tokenEndpointAuthMethod"],
+                      )
+                    }
+                  >
+                    <option value="client_secret_basic">client_secret_basic</option>
+                    <option value="client_secret_post">client_secret_post</option>
+                    <option value="none">none (عميل عام)</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="oauth-provider-scopes">Scopes (افصل بينها بمسافة أو فاصلة)</Label>
+                  <Textarea
+                    id="oauth-provider-scopes"
+                    dir="ltr"
+                    className="text-left"
+                    rows={2}
+                    value={providerForm.scopes}
+                    onChange={(event) => updateProviderForm("scopes", event.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2 border-t pt-3">
+                <Button type="submit" disabled={providerBusy}>
+                  {providerForm.appId ? "حفظ التعديلات" : "حفظ إعداد المزود"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={
+                    providerBusy || !providerForm.authorizationUrl || !providerForm.tokenUrl
+                  }
+                  onClick={() => void testProviderEndpoints()}
+                >
+                  اختبار نقاط الخدمة
+                </Button>
+                {providerForm.appId && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={providerBusy}
+                    onClick={() => setProviderForm(emptyProviderForm)}
+                  >
+                    إلغاء التعديل
+                  </Button>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                هذا التنفيذ يدعم Authorization Code مع PKCE S256، وResponse Type ‏code، وGrant Types
+                authorization_code وrefresh_token. لا تُرسل الأسرار أو الرموز إلى المتصفح بعد الحفظ.
+              </p>
+            </form>
+          </CardContent>
+        </Card>
+
         {callbackUrl !== undefined && (
           <Card>
             <CardContent className="space-y-3 p-4">
@@ -180,8 +541,8 @@ export function OAuthClientPanel({
         )}
 
         <p className="text-xs text-muted-foreground">
-          يدعم الـ Backend التطبيقات المعتمدة الثلاثة فقط، ولا يدعم إضافة مزوّد عام أو Discovery من
-          هذه الواجهة. القيم أدناه مأخوذة من إعدادات الخادم؛ لا يُعرض Client Secret أو أي رمز.
+          تظهر التطبيقات المدمجة وإعدادات المزودات التي أضفتها هنا. لا يُعرض Client Secret أو أي رمز
+          محفوظ؛ تعديل اتصال قائم متاح من بطاقته.
         </p>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -279,7 +640,18 @@ export function OAuthClientPanel({
                     )}
                   </div>
 
-                  <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+                  <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
+                    {app.appId.startsWith("custom_") && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-10"
+                        disabled={isBusy || providerBusy}
+                        onClick={() => editProvider(app)}
+                      >
+                        تعديل الإعدادات
+                      </Button>
+                    )}
                     {app.status === "connected" ? (
                       <Button
                         variant="outline"

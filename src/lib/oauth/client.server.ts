@@ -23,6 +23,14 @@ import {
   logOAuthAuditEvent,
   type AdminDb,
 } from "./workspace.server";
+import {
+  assertPublicOAuthDestination,
+  getOAuthProviderConfig,
+  isCustomOAuthProviderId,
+  readOAuthResponseText,
+  type OAuthDestinationResolver,
+  type OAuthProviderConfig,
+} from "./providers.server";
 
 export const CLIENT_STATE_TTL_SECONDS = 10 * 60; // 10 minutes
 
@@ -33,7 +41,69 @@ type ConnectionRow = {
   status: IntegrationStatus;
   connected_at: string | null;
   last_refreshed_at: string | null;
+  provider_name?: string | null;
+  issuer_url?: string | null;
+  metadata_url?: string | null;
+  authorization_url?: string | null;
+  token_url?: string | null;
+  revocation_url?: string | null;
+  client_id?: string | null;
+  token_endpoint_auth_method?: "client_secret_basic" | "client_secret_post" | "none" | null;
+  scopes?: string[];
 };
+
+export async function resolveOutboundConfig(
+  userId: string,
+  workspaceId: string,
+  appId: string,
+  db: AdminDb,
+): Promise<OAuthProviderConfig | null> {
+  if (isApprovedAppId(appId)) {
+    const config = getApprovedAppConfig(appId);
+    return {
+      appId,
+      name: config.name,
+      description: config.description,
+      baseUrl: config.baseUrl,
+      metadataUrl: null,
+      clientAuthorizeUrl: config.clientAuthorizeUrl,
+      clientTokenUrl: config.clientTokenUrl,
+      clientRevokeUrl: config.clientRevokeUrl,
+      outboundClientId: config.outboundClientId,
+      outboundClientSecret: config.outboundClientSecret,
+      defaultOutboundScopes: [...config.defaultOutboundScopes],
+      tokenEndpointAuthMethod: config.outboundClientSecret ? "client_secret_post" : "none",
+      pkceMethod: "S256",
+      grantTypes: ["authorization_code", "refresh_token"],
+      responseTypes: ["code"],
+      hasConfiguredSecret: Boolean(config.outboundClientSecret),
+    };
+  }
+  return getOAuthProviderConfig(userId, workspaceId, appId, db);
+}
+
+function applyTokenEndpointAuth(
+  form: URLSearchParams,
+  headers: Record<string, string>,
+  config: OAuthProviderConfig,
+): void {
+  if (config.tokenEndpointAuthMethod === "client_secret_basic") {
+    if (!config.outboundClientSecret) throw new Error("oauth_client_secret_missing");
+    const encodeForm = (value: string) =>
+      new URLSearchParams([["v", value]]).toString().slice("v=".length);
+    const encoded = `${encodeForm(config.outboundClientId)}:${encodeForm(config.outboundClientSecret)}`;
+    headers["authorization"] = `Basic ${btoa(encoded)}`;
+    form.delete("client_id");
+    form.delete("client_secret");
+  } else {
+    form.set("client_id", config.outboundClientId);
+    if (config.tokenEndpointAuthMethod === "client_secret_post" && config.outboundClientSecret) {
+      form.set("client_secret", config.outboundClientSecret);
+    } else {
+      form.delete("client_secret");
+    }
+  }
+}
 
 export async function listWorkspaceIntegrations(
   userId: string,
@@ -43,13 +113,13 @@ export async function listWorkspaceIntegrations(
   const workspace = await ensureUserWorkspace(db, userId);
   const { data: rows, error } = await db
     .from("oauth_connections")
-    .select("id, app_id, direction, status, connected_at, last_refreshed_at")
+    .select("*")
     .eq("workspace_id", workspace.id)
     .eq("owner_user_id", userId);
   if (error) throw error;
 
   const list = (rows ?? []) as ConnectionRow[];
-  return APPROVED_APP_IDS.map((appId) => {
+  const integrations: IntegrationSummary[] = APPROVED_APP_IDS.map((appId) => {
     const config = getApprovedAppConfig(appId);
     const appRows = list.filter((row) => row.app_id === appId);
     const connected = appRows.filter((row) => row.status === "connected");
@@ -76,6 +146,7 @@ export async function listWorkspaceIntegrations(
       description: config.description,
       clientConfig: {
         baseUrl: config.baseUrl,
+        metadataUrl: null,
         authorizationUrl: config.clientAuthorizeUrl,
         tokenUrl: config.clientTokenUrl,
         revocationUrl: config.clientRevokeUrl,
@@ -93,6 +164,57 @@ export async function listWorkspaceIntegrations(
       canConnect: Boolean(config.clientAuthorizeUrl && config.clientTokenUrl),
     };
   });
+
+  const customRows = list.filter(
+    (row) => row.direction === "outbound" && isCustomOAuthProviderId(row.app_id),
+  );
+  const customIds = customRows.map((row) => row.id).filter(Boolean);
+  const configuredSecretIds = new Set<string>();
+  if (customIds.length) {
+    const { data: secretRows, error: secretError } = await db
+      .from("oauth_connection_secrets")
+      .select("connection_id")
+      .in("connection_id", customIds)
+      .not("client_secret_ciphertext", "is", null);
+    if (secretError) throw secretError;
+    for (const secret of secretRows ?? []) configuredSecretIds.add(secret.connection_id);
+  }
+
+  for (const row of customRows) {
+    if (!row.provider_name) continue;
+    const hasSecret = configuredSecretIds.has(row.id);
+    const scopes = Array.isArray(row.scopes) ? row.scopes : [];
+    integrations.push({
+      appId: row.app_id,
+      name: row.provider_name,
+      description: "مزود OAuth محفوظ ضمن مساحة العمل.",
+      clientConfig: {
+        baseUrl: row.issuer_url ?? null,
+        metadataUrl: row.metadata_url ?? null,
+        authorizationUrl: row.authorization_url ?? null,
+        tokenUrl: row.token_url ?? null,
+        revocationUrl: row.revocation_url ?? null,
+        clientId: row.client_id ?? "",
+        clientSecretConfigured: hasSecret,
+        scopes,
+        pkceMethod: "S256",
+        grantTypes: ["authorization_code", "refresh_token"],
+        responseTypes: ["code"],
+        tokenEndpointAuthMethod:
+          row.token_endpoint_auth_method ?? (hasSecret ? "client_secret_post" : "none"),
+      },
+      status: row.status,
+      connectedAt: row.connected_at,
+      lastRefreshedAt: row.last_refreshed_at,
+      canConnect: Boolean(
+        row.authorization_url &&
+        row.token_url &&
+        row.client_id &&
+        (hasSecret || row.token_endpoint_auth_method === "none"),
+      ),
+    });
+  }
+  return integrations;
 }
 
 export async function startOutboundOAuth(
@@ -101,15 +223,17 @@ export async function startOutboundOAuth(
 ): Promise<
   { ok: true; authorizeUrl: string; state: string } | { ok: false; code: string; message: string }
 > {
-  if (!isApprovedAppId(params.appId)) {
-    return { ok: false, code: "unapproved_app", message: "هذا التطبيق غير معتمد للربط." };
+  if (!isApprovedAppId(params.appId) && !isCustomOAuthProviderId(params.appId)) {
+    return { ok: false, code: "unapproved_app", message: "معرّف مزود OAuth غير صالح." };
   }
-  const config = getApprovedAppConfig(params.appId);
-  if (!config.clientAuthorizeUrl || !config.clientTokenUrl) {
+  const db = dbArg ?? (await getAdminDb());
+  const workspace = await ensureUserWorkspace(db, params.userId);
+  const config = await resolveOutboundConfig(params.userId, workspace.id, params.appId, db);
+  if (!config?.clientAuthorizeUrl || !config.clientTokenUrl || !config.outboundClientId) {
     return {
       ok: false,
       code: "app_not_configured",
-      message: `إعدادات الربط الخاصة بتطبيق ${config.name} غير مفعّلة بعد على الخادم.`,
+      message: `إعدادات الربط الخاصة بمزود OAuth غير مكتملة أو غير مفعّلة.`,
     };
   }
 
@@ -118,8 +242,6 @@ export async function startOutboundOAuth(
     return { ok: false, code: "invalid_origin", message: "تعذر تحديد رابط العودة الآمن." };
   }
 
-  const db = dbArg ?? (await getAdminDb());
-  const workspace = await ensureUserWorkspace(db, params.userId);
   const encKey = await getOAuthEncryptionKey(db);
 
   const state = randomBase64Url(32);
@@ -176,9 +298,9 @@ export async function completeOutboundOAuth(
     state?: string | null;
     error?: string | null;
   },
-  deps?: { db?: AdminDb; fetchImpl?: typeof fetch },
+  deps?: { db?: AdminDb; fetchImpl?: typeof fetch; lookupImpl?: OAuthDestinationResolver },
 ): Promise<
-  { ok: true; appId: ApprovedAppId; appName: string } | { ok: false; code: string; message: string }
+  { ok: true; appId: string; appName: string } | { ok: false; code: string; message: string }
 > {
   const state = params.state?.trim() ?? "";
   if (state.length < 8) {
@@ -209,11 +331,17 @@ export async function completeOutboundOAuth(
     };
   }
 
-  if (!isApprovedAppId(stateRow.app_id)) {
-    return { ok: false, code: "unapproved_app", message: "تطبيق غير معتمد." };
+  if (!isApprovedAppId(stateRow.app_id) && !isCustomOAuthProviderId(stateRow.app_id)) {
+    return { ok: false, code: "unapproved_app", message: "معرّف مزود OAuth غير صالح." };
   }
 
-  const config = getApprovedAppConfig(stateRow.app_id);
+  const config = await resolveOutboundConfig(
+    params.userId,
+    stateRow.workspace_id,
+    stateRow.app_id,
+    db,
+  );
+  if (!config) return { ok: false, code: "provider_not_found", message: "إعداد المزود غير موجود." };
   if (params.error) {
     await logOAuthAuditEvent(db, {
       workspaceId: stateRow.workspace_id,
@@ -247,21 +375,23 @@ export async function completeOutboundOAuth(
     grant_type: "authorization_code",
     code,
     redirect_uri: stateRow.redirect_uri,
-    client_id: config.outboundClientId,
     code_verifier: codeVerifier,
   });
-  if (config.outboundClientSecret) {
-    form.set("client_secret", config.outboundClientSecret);
-  }
+  const headers: Record<string, string> = {
+    "content-type": "application/x-www-form-urlencoded",
+    accept: "application/json",
+  };
+  applyTokenEndpointAuth(form, headers, config);
 
   let response: Response;
   try {
-    response = await fetchImpl(config.clientTokenUrl, {
+    const safeTokenUrl = await assertPublicOAuthDestination(
+      config.clientTokenUrl,
+      deps?.lookupImpl,
+    );
+    response = await fetchImpl(safeTokenUrl, {
       method: "POST",
-      headers: {
-        "content-type": "application/x-www-form-urlencoded",
-        accept: "application/json",
-      },
+      headers,
       body: form.toString(),
       redirect: "manual",
       signal: AbortSignal.timeout(10_000),
@@ -282,7 +412,22 @@ export async function completeOutboundOAuth(
     };
   }
 
-  const payload = (await response.json().catch(() => null)) as TokenExchangeResponse | null;
+  let responseText: string;
+  try {
+    responseText = await readOAuthResponseText(response, 256_000);
+  } catch {
+    return {
+      ok: false,
+      code: "invalid_token_response",
+      message: `استجابة غير صالحة من ${config.name}.`,
+    };
+  }
+  let payload: TokenExchangeResponse | null = null;
+  try {
+    payload = JSON.parse(responseText) as TokenExchangeResponse;
+  } catch {
+    // A non-JSON OAuth token response is not usable.
+  }
   if (!payload || typeof payload.access_token !== "string" || !payload.access_token.trim()) {
     return {
       ok: false,
@@ -360,13 +505,18 @@ export async function completeOutboundOAuth(
 }
 
 export async function refreshOutboundConnection(
-  params: { workspaceId: string; ownerUserId: string; appId: ApprovedAppId },
-  deps?: { db?: AdminDb; fetchImpl?: typeof fetch },
+  params: { workspaceId: string; ownerUserId: string; appId: string },
+  deps?: { db?: AdminDb; fetchImpl?: typeof fetch; lookupImpl?: OAuthDestinationResolver },
 ): Promise<{ ok: true; accessToken: string } | { ok: false; code: string }> {
   const db = deps?.db ?? (await getAdminDb());
   const fetchImpl = deps?.fetchImpl ?? fetch;
-  const config = getApprovedAppConfig(params.appId);
-  if (!config.clientTokenUrl) return { ok: false, code: "app_not_configured" };
+  const config = await resolveOutboundConfig(
+    params.ownerUserId,
+    params.workspaceId,
+    params.appId,
+    db,
+  );
+  if (!config?.clientTokenUrl) return { ok: false, code: "app_not_configured" };
 
   const { data: conn } = await db
     .from("oauth_connections")
@@ -387,20 +537,24 @@ export async function refreshOutboundConnection(
 
   const encKey = await getOAuthEncryptionKey(db);
   const refreshToken = await decryptOAuthSecret(secretRow.refresh_token_ciphertext, encKey);
-  const form = new URLSearchParams({
-    grant_type: "refresh_token",
-    refresh_token: refreshToken,
-    client_id: config.outboundClientId,
-  });
-  if (config.outboundClientSecret) form.set("client_secret", config.outboundClientSecret);
+  const form = new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken });
+  const headers: Record<string, string> = {
+    "content-type": "application/x-www-form-urlencoded",
+    accept: "application/json",
+  };
+  applyTokenEndpointAuth(form, headers, config);
 
-  const response = await fetchImpl(config.clientTokenUrl, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-    body: form.toString(),
-    redirect: "manual",
-    signal: AbortSignal.timeout(10_000),
-  }).catch(() => null);
+  const response = await assertPublicOAuthDestination(config.clientTokenUrl, deps?.lookupImpl)
+    .then((safeUrl) =>
+      fetchImpl(safeUrl, {
+        method: "POST",
+        headers,
+        body: form.toString(),
+        redirect: "manual",
+        signal: AbortSignal.timeout(10_000),
+      }),
+    )
+    .catch(() => null);
 
   if (!response || !response.ok) {
     if (response && (response.status === 400 || response.status === 401)) {
@@ -409,7 +563,18 @@ export async function refreshOutboundConnection(
     return { ok: false, code: "refresh_failed" };
   }
 
-  const payload = (await response.json().catch(() => null)) as TokenExchangeResponse | null;
+  let responseText: string;
+  try {
+    responseText = await readOAuthResponseText(response, 256_000);
+  } catch {
+    return { ok: false, code: "invalid_token_response" };
+  }
+  let payload: TokenExchangeResponse | null = null;
+  try {
+    payload = JSON.parse(responseText) as TokenExchangeResponse;
+  } catch {
+    // A non-JSON OAuth token response is not usable.
+  }
   if (!payload || typeof payload.access_token !== "string" || !payload.access_token.trim()) {
     return { ok: false, code: "invalid_token_response" };
   }
@@ -452,8 +617,8 @@ export async function refreshOutboundConnection(
 }
 
 export async function getValidOutboundAccessToken(
-  params: { workspaceId: string; ownerUserId: string; appId: ApprovedAppId },
-  deps?: { db?: AdminDb; fetchImpl?: typeof fetch },
+  params: { workspaceId: string; ownerUserId: string; appId: string },
+  deps?: { db?: AdminDb; fetchImpl?: typeof fetch; lookupImpl?: OAuthDestinationResolver },
 ): Promise<{ ok: true; accessToken: string } | { ok: false; code: string }> {
   const db = deps?.db ?? (await getAdminDb());
   const { data: conn } = await db
@@ -485,22 +650,23 @@ export async function getValidOutboundAccessToken(
 
 export async function disconnectAppIntegration(
   params: { userId: string; appId: string },
-  deps?: { db?: AdminDb; fetchImpl?: typeof fetch },
-): Promise<{ ok: true; appId: ApprovedAppId } | { ok: false; code: string; message: string }> {
-  if (!isApprovedAppId(params.appId)) {
-    return { ok: false, code: "unapproved_app", message: "هذا التطبيق غير معتمد." };
+  deps?: { db?: AdminDb; fetchImpl?: typeof fetch; lookupImpl?: OAuthDestinationResolver },
+): Promise<{ ok: true; appId: string } | { ok: false; code: string; message: string }> {
+  if (!isApprovedAppId(params.appId) && !isCustomOAuthProviderId(params.appId)) {
+    return { ok: false, code: "unapproved_app", message: "معرّف مزود OAuth غير صالح." };
   }
 
   const db = deps?.db ?? (await getAdminDb());
   const fetchImpl = deps?.fetchImpl ?? fetch;
   const workspace = await ensureUserWorkspace(db, params.userId);
-  const config = getApprovedAppConfig(params.appId);
+  const config = await resolveOutboundConfig(params.userId, workspace.id, params.appId, db);
+  if (!config) return { ok: false, code: "provider_not_found", message: "إعداد المزود غير موجود." };
   const nowIso = new Date().toISOString();
 
   // 1. Revoke & wipe outbound client secrets if present
   const { data: outboundConn } = await db
     .from("oauth_connections")
-    .select("id")
+    .select("id, app_id, provider_name")
     .eq("workspace_id", workspace.id)
     .eq("owner_user_id", params.userId)
     .eq("app_id", config.appId)
@@ -514,20 +680,28 @@ export async function disconnectAppIntegration(
       .eq("connection_id", outboundConn.id)
       .maybeSingle();
 
-    if (secretRow && config.clientRevokeUrl) {
+    if (
+      secretRow &&
+      config.clientRevokeUrl &&
+      (secretRow.refresh_token_ciphertext || secretRow.access_token_ciphertext)
+    ) {
       try {
         const encKey = await getOAuthEncryptionKey(db);
         const tokenToRevoke = secretRow.refresh_token_ciphertext
           ? await decryptOAuthSecret(secretRow.refresh_token_ciphertext, encKey)
           : await decryptOAuthSecret(secretRow.access_token_ciphertext, encKey);
-        const form = new URLSearchParams({
-          token: tokenToRevoke,
-          client_id: config.outboundClientId,
-        });
-        if (config.outboundClientSecret) form.set("client_secret", config.outboundClientSecret);
-        await fetchImpl(config.clientRevokeUrl, {
+        const form = new URLSearchParams({ token: tokenToRevoke });
+        const headers: Record<string, string> = {
+          "content-type": "application/x-www-form-urlencoded",
+        };
+        applyTokenEndpointAuth(form, headers, config);
+        const safeRevokeUrl = await assertPublicOAuthDestination(
+          config.clientRevokeUrl,
+          deps?.lookupImpl,
+        );
+        await fetchImpl(safeRevokeUrl, {
           method: "POST",
-          headers: { "content-type": "application/x-www-form-urlencoded" },
+          headers,
           body: form.toString(),
           redirect: "manual",
           signal: AbortSignal.timeout(5_000),
@@ -537,37 +711,46 @@ export async function disconnectAppIntegration(
       }
     }
 
-    await db.from("oauth_connection_secrets").delete().eq("connection_id", outboundConn.id);
+    if (isCustomOAuthProviderId(params.appId)) {
+      await db
+        .from("oauth_connection_secrets")
+        .update({ access_token_ciphertext: null, refresh_token_ciphertext: null })
+        .eq("connection_id", outboundConn.id);
+    } else {
+      await db.from("oauth_connection_secrets").delete().eq("connection_id", outboundConn.id);
+    }
     await db
       .from("oauth_connections")
       .update({ status: "disconnected", revoked_at: nowIso, token_expires_at: null })
       .eq("id", outboundConn.id);
   }
 
-  // 2. Revoke all inbound server tokens, pending codes & inbound connection for this app
-  await db
-    .from("oauth_server_tokens")
-    .update({ revoked_at: nowIso })
-    .eq("workspace_id", workspace.id)
-    .eq("owner_user_id", params.userId)
-    .eq("app_id", config.appId)
-    .is("revoked_at", null);
+  // 2. Legacy fixed app integrations can also have inbound OAuth server records.
+  if (isApprovedAppId(params.appId)) {
+    await db
+      .from("oauth_server_tokens")
+      .update({ revoked_at: nowIso })
+      .eq("workspace_id", workspace.id)
+      .eq("owner_user_id", params.userId)
+      .eq("app_id", config.appId)
+      .is("revoked_at", null);
 
-  await db
-    .from("oauth_authorization_codes")
-    .update({ consumed_at: nowIso })
-    .eq("workspace_id", workspace.id)
-    .eq("owner_user_id", params.userId)
-    .eq("app_id", config.appId)
-    .is("consumed_at", null);
+    await db
+      .from("oauth_authorization_codes")
+      .update({ consumed_at: nowIso })
+      .eq("workspace_id", workspace.id)
+      .eq("owner_user_id", params.userId)
+      .eq("app_id", config.appId)
+      .is("consumed_at", null);
 
-  await db
-    .from("oauth_connections")
-    .update({ status: "disconnected", revoked_at: nowIso })
-    .eq("workspace_id", workspace.id)
-    .eq("owner_user_id", params.userId)
-    .eq("app_id", config.appId)
-    .eq("direction", "inbound");
+    await db
+      .from("oauth_connections")
+      .update({ status: "disconnected", revoked_at: nowIso })
+      .eq("workspace_id", workspace.id)
+      .eq("owner_user_id", params.userId)
+      .eq("app_id", config.appId)
+      .eq("direction", "inbound");
+  }
 
   await logOAuthAuditEvent(db, {
     workspaceId: workspace.id,
