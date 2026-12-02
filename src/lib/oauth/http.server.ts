@@ -50,7 +50,14 @@ export async function parseOAuthPostParams(
     });
   }
 
-  const basic = parseBasicAuthHeader(request.headers.get("authorization"));
+  const authorization = request.headers.get("authorization");
+  const hasBasicHeader = /^Basic\s/i.test(authorization ?? "");
+  const basic = parseBasicAuthHeader(authorization);
+  if (hasBasicHeader && !basic) return { ok: false };
+  if (basic && (Object.hasOwn(params, "client_id") || Object.hasOwn(params, "client_secret"))) {
+    // RFC 6749 §2.3.1: a client MUST NOT use more than one authentication method.
+    return { ok: false };
+  }
   const clientId = basic?.clientId ?? params["client_id"] ?? "";
   const clientSecret = basic?.clientSecret ?? params["client_secret"] ?? null;
 

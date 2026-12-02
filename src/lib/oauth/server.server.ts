@@ -75,7 +75,7 @@ async function validateAuthorizationRequestAsync(
     return {
       ok: false,
       error: "unauthorized_client",
-      errorDescription: "التطبيق الطالب غير معتمد في Dafter.",
+      errorDescription: "التطبيق الطالب غير معتمد في Modrator.",
       safeRedirectErrorUrl: null,
     };
   }
@@ -252,38 +252,13 @@ export async function exchangeAuthorizationCode(
 
   const codeHash = await sha256Hex(params.code);
   const nowIso = new Date().toISOString();
-
-  // Atomic single-use consumption
-  const { data: consumed, error: consumeErr } = await db
+  const { data: candidate, error: candidateErr } = await db
     .from("oauth_authorization_codes")
-    .update({ consumed_at: nowIso })
-    .eq("code_hash", codeHash)
-    .is("consumed_at", null)
     .select("*")
+    .eq("code_hash", codeHash)
     .maybeSingle();
-  if (consumeErr) throw consumeErr;
-
-  if (!consumed) {
-    // Check if this was a replay of an already-used code -> revoke issued tokens per OAuth 2.1
-    const { data: existing } = await db
-      .from("oauth_authorization_codes")
-      .select("id, workspace_id, owner_user_id, app_id")
-      .eq("code_hash", codeHash)
-      .maybeSingle();
-    if (existing) {
-      await db
-        .from("oauth_server_tokens")
-        .update({ revoked_at: nowIso })
-        .eq("source_code_id", existing.id)
-        .is("revoked_at", null);
-      await logOAuthAuditEvent(db, {
-        workspaceId: existing.workspace_id,
-        ownerUserId: existing.owner_user_id,
-        appId: existing.app_id,
-        direction: "inbound",
-        eventType: "authorization_code_replay_detected",
-      });
-    }
+  if (candidateErr) throw candidateErr;
+  if (!candidate) {
     return {
       ok: false,
       status: 400,
@@ -291,11 +266,30 @@ export async function exchangeAuthorizationCode(
       error_description: "Authorization code is invalid or already used.",
     };
   }
-
+  if (candidate.consumed_at) {
+    await db
+      .from("oauth_server_tokens")
+      .update({ revoked_at: nowIso })
+      .eq("source_code_id", candidate.id)
+      .is("revoked_at", null);
+    await logOAuthAuditEvent(db, {
+      workspaceId: candidate.workspace_id,
+      ownerUserId: candidate.owner_user_id,
+      appId: candidate.app_id,
+      direction: "inbound",
+      eventType: "authorization_code_replay_detected",
+    });
+    return {
+      ok: false,
+      status: 400,
+      error: "invalid_grant",
+      error_description: "Authorization code is invalid or already used.",
+    };
+  }
   if (
-    consumed.client_id !== auth.app.serverClientId ||
-    consumed.redirect_uri !== normalizedRedirect ||
-    Date.parse(consumed.expires_at) <= Date.now()
+    candidate.client_id !== auth.app.serverClientId ||
+    candidate.redirect_uri !== normalizedRedirect ||
+    Date.parse(candidate.expires_at) <= Date.now()
   ) {
     return {
       ok: false,
@@ -304,14 +298,29 @@ export async function exchangeAuthorizationCode(
       error_description: "Authorization code expired or does not match client.",
     };
   }
-
-  const pkceValid = await verifyPkceS256(params.codeVerifier, consumed.code_challenge);
+  const pkceValid = await verifyPkceS256(params.codeVerifier, candidate.code_challenge);
   if (!pkceValid) {
     return {
       ok: false,
       status: 400,
       error: "invalid_grant",
       error_description: "PKCE verification failed.",
+    };
+  }
+  const { data: consumed, error: consumeErr } = await db
+    .from("oauth_authorization_codes")
+    .update({ consumed_at: nowIso })
+    .eq("id", candidate.id)
+    .is("consumed_at", null)
+    .select("*")
+    .maybeSingle();
+  if (consumeErr) throw consumeErr;
+  if (!consumed) {
+    return {
+      ok: false,
+      status: 400,
+      error: "invalid_grant",
+      error_description: "Authorization code is invalid or already used.",
     };
   }
 

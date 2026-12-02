@@ -51,6 +51,7 @@ type Row = Record<string, any>;
 function createInMemoryOAuthDb() {
   const tables: Record<string, Row[]> = {
     workspaces: [],
+    workspace_members: [],
     profiles: [],
     oauth_connections: [],
     oauth_connection_secrets: [],
@@ -260,26 +261,24 @@ test("OAuth Vault key initializes once and never returns key material", async ()
   }
 });
 
-test("confidential OAuth client creation fails closed when no encryption key exists", async () => {
+test("confidential OAuth client creation uses hash-only storage without a decryption key", async () => {
   const previous = process.env["OAUTH_TOKEN_ENCRYPTION_KEY"];
   delete process.env["OAUTH_TOKEN_ENCRYPTION_KEY"];
   try {
     const db = createInMemoryOAuthDb();
-    await assert.rejects(
-      createManagedOAuthClient(
-        USER_A,
-        {
-          name: "Confidential test client",
-          description: "",
-          redirectUris: ["https://client.example.com/callback"],
-          allowedScopes: ["integration.connect"],
-          isPublic: false,
-        },
-        db as any,
-      ),
-      /missing_oauth_encryption_key/,
+    const created = await createManagedOAuthClient(
+      USER_A,
+      {
+        name: "Confidential test client",
+        description: "",
+        redirectUris: ["https://client.example.com/callback"],
+        allowedScopes: ["integration.connect"],
+        isPublic: false,
+      },
+      db as any,
     );
-    assert.equal(db.tables["oauth_server_clients"]!.length, 0);
+    assert.ok(created.clientSecret);
+    assert.equal(db.tables["oauth_server_clients"]![0]?.["secret_ciphertext"], null);
   } finally {
     if (previous === undefined) delete process.env["OAUTH_TOKEN_ENCRYPTION_KEY"];
     else process.env["OAUTH_TOKEN_ENCRYPTION_KEY"] = previous;

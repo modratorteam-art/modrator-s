@@ -1,8 +1,7 @@
 import { OAUTH_SCOPES, isKnownOAuthScope, type OAuthScope, type ApprovedAppId } from "./apps";
-import { decryptOAuthSecret, encryptOAuthSecret, generatePrefixedToken, sha256Hex } from "./crypto";
+import { generatePrefixedToken, sha256Hex } from "./crypto";
 import {
   getApprovedAppConfig,
-  getOAuthEncryptionKey,
   getOAuthEncryptionKeyStatus,
   normalizeExactRedirectUri,
 } from "./registry.server";
@@ -157,7 +156,6 @@ export async function createManagedOAuthClient(
   const appId = `partner_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
   const clientId = `dft_client_${generatePrefixedToken("", 24).replace(/^_/, "")}`;
   const clientSecret = settings.isPublic ? null : generatePrefixedToken("dft_secret", 40);
-  const encryptionKey = clientSecret ? await getOAuthEncryptionKey(db) : null;
   const { data, error } = await db
     .from("oauth_server_clients")
     .insert({
@@ -166,9 +164,7 @@ export async function createManagedOAuthClient(
       description: valid.description,
       client_id: clientId,
       secret_hash: clientSecret ? await sha256Hex(clientSecret) : null,
-      secret_ciphertext: clientSecret
-        ? await encryptOAuthSecret(clientSecret, encryptionKey!)
-        : null,
+      secret_ciphertext: null,
       redirect_uris: valid.redirectUris,
       allowed_scopes: valid.allowedScopes,
       is_active: settings.isActive ?? true,
@@ -215,7 +211,6 @@ export async function importLegacyOAuthClient(
 
   const now = new Date().toISOString();
   const secret = config.serverClientSecret;
-  const key = secret ? await getOAuthEncryptionKey(db) : null;
   const { data, error } = await db
     .from("oauth_server_clients")
     .insert({
@@ -224,7 +219,7 @@ export async function importLegacyOAuthClient(
       description: config.description,
       client_id: config.serverClientId,
       secret_hash: secret ? await sha256Hex(secret) : null,
-      secret_ciphertext: secret ? await encryptOAuthSecret(secret, key!) : null,
+      secret_ciphertext: null,
       redirect_uris: config.allowedRedirectUris,
       allowed_scopes: [...config.allowedScopes],
       is_active: true,
@@ -321,22 +316,14 @@ export async function revealManagedOAuthClientSecret(
   const db = dbArg ?? (await getAdminDb());
   const { data, error } = await db
     .from("oauth_server_clients")
-    .select("app_id, is_public, secret_ciphertext")
+    .select("is_public")
     .eq("id", id)
     .maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("oauth_client_not_found");
-  const clientSecret =
-    data.is_public || !data.secret_ciphertext
-      ? null
-      : await decryptOAuthSecret(data.secret_ciphertext, await getOAuthEncryptionKey(db));
-  await auditAdminAction(
-    db,
-    actorUserId,
-    String(data.app_id),
-    "admin_oauth_client_secret_revealed",
-  );
-  return { clientSecret };
+  void actorUserId;
+  if (data.is_public) return { clientSecret: null };
+  throw new Error("oauth_client_secret_not_retrievable");
 }
 
 export async function rotateManagedOAuthClientSecret(
@@ -355,12 +342,11 @@ export async function rotateManagedOAuthClientSecret(
   if (current.is_public) throw new Error("oauth_public_client_has_no_secret");
   const clientSecret = generatePrefixedToken("dft_secret", 40);
   const now = new Date().toISOString();
-  const encryptionKey = await getOAuthEncryptionKey(db);
   const { error } = await db
     .from("oauth_server_clients")
     .update({
       secret_hash: await sha256Hex(clientSecret),
-      secret_ciphertext: await encryptOAuthSecret(clientSecret, encryptionKey),
+      secret_ciphertext: null,
       last_secret_rotated_at: now,
       updated_at: now,
       updated_by: actorUserId,

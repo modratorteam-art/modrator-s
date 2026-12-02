@@ -21,6 +21,7 @@ import { Route as AuthenticatedAdminAccountsRouteImport } from './routes/_authen
 import { Route as AuthenticatedAdminCashNumbersRouteImport } from './routes/_authenticated/admin.cash-numbers'
 import { Route as AuthenticatedAdminFinanceRouteImport } from './routes/_authenticated/admin.finance'
 import { Route as AuthenticatedAdminMetaRouteImport } from './routes/_authenticated/admin.meta'
+import { Route as AuthenticatedAdminOauthRouteImport } from './routes/_authenticated/admin/oauth'
 import { Route as AuthenticatedAdminOpenaiRouteImport } from './routes/_authenticated/admin.openai'
 import { Route as AuthenticatedAdminPaymentsRouteImport } from './routes/_authenticated/admin.payments'
 import { Route as AuthenticatedAdminPricingRouteImport } from './routes/_authenticated/admin.pricing'
@@ -53,6 +54,7 @@ import { Route as ApiPublicOauthRevokeRouteImport } from './routes/api/public/oa
 import { Route as ApiPublicOauthTokenRouteImport } from './routes/api/public/oauth/token'
 import { Route as ApiPublicPricingSyncRouteImport } from './routes/api/public/pricing/sync'
 import { Route as ApiPublicWhatsappWebhookRouteImport } from './routes/api/public/whatsapp/webhook'
+import { Route as ApiIntegrationsModulatorOrdersWorkspaceIdRouteImport } from './routes/api/integrations/modulator/orders/$workspaceId'
 import { Route as ApiPublicMetaOauthCallbackRouteImport } from './routes/api/public/meta/oauth/callback'
 import { Route as ApiPublicV1WorkspaceIdSplatRouteImport } from './routes/api/public/v1/$workspaceId/$'
 
@@ -116,6 +118,11 @@ const AuthenticatedAdminFinanceRoute =
 const AuthenticatedAdminMetaRoute = AuthenticatedAdminMetaRouteImport.update({
   id: '/meta',
   path: '/meta',
+  getParentRoute: () => AuthenticatedAdminRoute,
+} as any)
+const AuthenticatedAdminOauthRoute = AuthenticatedAdminOauthRouteImport.update({
+  id: '/oauth',
+  path: '/oauth',
   getParentRoute: () => AuthenticatedAdminRoute,
 } as any)
 const AuthenticatedAdminOpenaiRoute =
@@ -301,6 +308,12 @@ const ApiPublicWhatsappWebhookRoute =
     path: '/api/public/whatsapp/webhook',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiIntegrationsModulatorOrdersWorkspaceIdRoute =
+  ApiIntegrationsModulatorOrdersWorkspaceIdRouteImport.update({
+    id: '/api/integrations/modulator/orders/$workspaceId',
+    path: '/api/integrations/modulator/orders/$workspaceId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicMetaOauthCallbackRoute =
   ApiPublicMetaOauthCallbackRouteImport.update({
     id: '/api/public/meta/oauth/callback',
@@ -325,6 +338,7 @@ export interface FileRoutesByFullPath {
   '/admin/cash-numbers': typeof AuthenticatedAdminCashNumbersRoute
   '/admin/finance': typeof AuthenticatedAdminFinanceRoute
   '/admin/meta': typeof AuthenticatedAdminMetaRoute
+  '/admin/oauth': typeof AuthenticatedAdminOauthRoute
   '/admin/openai': typeof AuthenticatedAdminOpenaiRoute
   '/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/admin/pricing': typeof AuthenticatedAdminPricingRoute
@@ -358,6 +372,7 @@ export interface FileRoutesByFullPath {
   '/app/catalog/': typeof AuthenticatedAppCatalogIndexRoute
   '/app/conversations/': typeof AuthenticatedAppConversationsIndexRoute
   '/app/customers/': typeof AuthenticatedAppCustomersIndexRoute
+  '/api/integrations/modulator/orders/$workspaceId': typeof ApiIntegrationsModulatorOrdersWorkspaceIdRoute
   '/api/public/meta/oauth/callback': typeof ApiPublicMetaOauthCallbackRoute
   '/api/public/v1/$workspaceId/$': typeof ApiPublicV1WorkspaceIdSplatRoute
 }
@@ -370,6 +385,7 @@ export interface FileRoutesByTo {
   '/admin/cash-numbers': typeof AuthenticatedAdminCashNumbersRoute
   '/admin/finance': typeof AuthenticatedAdminFinanceRoute
   '/admin/meta': typeof AuthenticatedAdminMetaRoute
+  '/admin/oauth': typeof AuthenticatedAdminOauthRoute
   '/admin/openai': typeof AuthenticatedAdminOpenaiRoute
   '/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/admin/pricing': typeof AuthenticatedAdminPricingRoute
@@ -403,6 +419,7 @@ export interface FileRoutesByTo {
   '/app/catalog': typeof AuthenticatedAppCatalogIndexRoute
   '/app/conversations': typeof AuthenticatedAppConversationsIndexRoute
   '/app/customers': typeof AuthenticatedAppCustomersIndexRoute
+  '/api/integrations/modulator/orders/$workspaceId': typeof ApiIntegrationsModulatorOrdersWorkspaceIdRoute
   '/api/public/meta/oauth/callback': typeof ApiPublicMetaOauthCallbackRoute
   '/api/public/v1/$workspaceId/$': typeof ApiPublicV1WorkspaceIdSplatRoute
 }
@@ -419,6 +436,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/cash-numbers': typeof AuthenticatedAdminCashNumbersRoute
   '/_authenticated/admin/finance': typeof AuthenticatedAdminFinanceRoute
   '/_authenticated/admin/meta': typeof AuthenticatedAdminMetaRoute
+  '/_authenticated/admin/oauth': typeof AuthenticatedAdminOauthRoute
   '/_authenticated/admin/openai': typeof AuthenticatedAdminOpenaiRoute
   '/_authenticated/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/_authenticated/admin/pricing': typeof AuthenticatedAdminPricingRoute
@@ -452,6 +470,7 @@ export interface FileRoutesById {
   '/_authenticated/app/catalog/': typeof AuthenticatedAppCatalogIndexRoute
   '/_authenticated/app/conversations/': typeof AuthenticatedAppConversationsIndexRoute
   '/_authenticated/app/customers/': typeof AuthenticatedAppCustomersIndexRoute
+  '/api/integrations/modulator/orders/$workspaceId': typeof ApiIntegrationsModulatorOrdersWorkspaceIdRoute
   '/api/public/meta/oauth/callback': typeof ApiPublicMetaOauthCallbackRoute
   '/api/public/v1/$workspaceId/$': typeof ApiPublicV1WorkspaceIdSplatRoute
 }
@@ -468,6 +487,7 @@ export interface FileRouteTypes {
     | '/admin/cash-numbers'
     | '/admin/finance'
     | '/admin/meta'
+    | '/admin/oauth'
     | '/admin/openai'
     | '/admin/payments'
     | '/admin/pricing'
@@ -501,6 +521,7 @@ export interface FileRouteTypes {
     | '/app/catalog/'
     | '/app/conversations/'
     | '/app/customers/'
+    | '/api/integrations/modulator/orders/$workspaceId'
     | '/api/public/meta/oauth/callback'
     | '/api/public/v1/$workspaceId/$'
   fileRoutesByTo: FileRoutesByTo
@@ -513,6 +534,7 @@ export interface FileRouteTypes {
     | '/admin/cash-numbers'
     | '/admin/finance'
     | '/admin/meta'
+    | '/admin/oauth'
     | '/admin/openai'
     | '/admin/payments'
     | '/admin/pricing'
@@ -546,6 +568,7 @@ export interface FileRouteTypes {
     | '/app/catalog'
     | '/app/conversations'
     | '/app/customers'
+    | '/api/integrations/modulator/orders/$workspaceId'
     | '/api/public/meta/oauth/callback'
     | '/api/public/v1/$workspaceId/$'
   id:
@@ -561,6 +584,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/cash-numbers'
     | '/_authenticated/admin/finance'
     | '/_authenticated/admin/meta'
+    | '/_authenticated/admin/oauth'
     | '/_authenticated/admin/openai'
     | '/_authenticated/admin/payments'
     | '/_authenticated/admin/pricing'
@@ -594,6 +618,7 @@ export interface FileRouteTypes {
     | '/_authenticated/app/catalog/'
     | '/_authenticated/app/conversations/'
     | '/_authenticated/app/customers/'
+    | '/api/integrations/modulator/orders/$workspaceId'
     | '/api/public/meta/oauth/callback'
     | '/api/public/v1/$workspaceId/$'
   fileRoutesById: FileRoutesById
@@ -615,6 +640,7 @@ export interface RootRouteChildren {
   ApiPublicOauthTokenRoute: typeof ApiPublicOauthTokenRoute
   ApiPublicPricingSyncRoute: typeof ApiPublicPricingSyncRoute
   ApiPublicWhatsappWebhookRoute: typeof ApiPublicWhatsappWebhookRoute
+  ApiIntegrationsModulatorOrdersWorkspaceIdRoute: typeof ApiIntegrationsModulatorOrdersWorkspaceIdRoute
   ApiPublicMetaOauthCallbackRoute: typeof ApiPublicMetaOauthCallbackRoute
   ApiPublicV1WorkspaceIdSplatRoute: typeof ApiPublicV1WorkspaceIdSplatRoute
 }
@@ -703,6 +729,13 @@ declare module '@tanstack/react-router' {
       path: '/meta'
       fullPath: '/admin/meta'
       preLoaderRoute: typeof AuthenticatedAdminMetaRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/oauth': {
+      id: '/_authenticated/admin/oauth'
+      path: '/oauth'
+      fullPath: '/admin/oauth'
+      preLoaderRoute: typeof AuthenticatedAdminOauthRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/openai': {
@@ -929,6 +962,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicWhatsappWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/integrations/modulator/orders/$workspaceId': {
+      id: '/api/integrations/modulator/orders/$workspaceId'
+      path: '/api/integrations/modulator/orders/$workspaceId'
+      fullPath: '/api/integrations/modulator/orders/$workspaceId'
+      preLoaderRoute: typeof ApiIntegrationsModulatorOrdersWorkspaceIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/meta/oauth/callback': {
       id: '/api/public/meta/oauth/callback'
       path: '/api/public/meta/oauth/callback'
@@ -951,6 +991,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminCashNumbersRoute: typeof AuthenticatedAdminCashNumbersRoute
   AuthenticatedAdminFinanceRoute: typeof AuthenticatedAdminFinanceRoute
   AuthenticatedAdminMetaRoute: typeof AuthenticatedAdminMetaRoute
+  AuthenticatedAdminOauthRoute: typeof AuthenticatedAdminOauthRoute
   AuthenticatedAdminOpenaiRoute: typeof AuthenticatedAdminOpenaiRoute
   AuthenticatedAdminPaymentsRoute: typeof AuthenticatedAdminPaymentsRoute
   AuthenticatedAdminPricingRoute: typeof AuthenticatedAdminPricingRoute
@@ -963,6 +1004,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminCashNumbersRoute: AuthenticatedAdminCashNumbersRoute,
   AuthenticatedAdminFinanceRoute: AuthenticatedAdminFinanceRoute,
   AuthenticatedAdminMetaRoute: AuthenticatedAdminMetaRoute,
+  AuthenticatedAdminOauthRoute: AuthenticatedAdminOauthRoute,
   AuthenticatedAdminOpenaiRoute: AuthenticatedAdminOpenaiRoute,
   AuthenticatedAdminPaymentsRoute: AuthenticatedAdminPaymentsRoute,
   AuthenticatedAdminPricingRoute: AuthenticatedAdminPricingRoute,
@@ -1048,6 +1090,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicOauthTokenRoute: ApiPublicOauthTokenRoute,
   ApiPublicPricingSyncRoute: ApiPublicPricingSyncRoute,
   ApiPublicWhatsappWebhookRoute: ApiPublicWhatsappWebhookRoute,
+  ApiIntegrationsModulatorOrdersWorkspaceIdRoute:
+    ApiIntegrationsModulatorOrdersWorkspaceIdRoute,
   ApiPublicMetaOauthCallbackRoute: ApiPublicMetaOauthCallbackRoute,
   ApiPublicV1WorkspaceIdSplatRoute: ApiPublicV1WorkspaceIdSplatRoute,
 }

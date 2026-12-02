@@ -9,42 +9,46 @@ export async function getAdminDb(): Promise<AdminDb> {
 export async function ensureUserWorkspace(
   db: AdminDb,
   userId: string,
-): Promise<{ id: string; owner_id: string }> {
-  const profile = await db
-    .from("profiles")
-    .select("active_workspace_id")
-    .eq("id", userId)
+): Promise<{ id: string; owner_user_id: string }> {
+  const membership = await db
+    .from("workspace_members")
+    .select("workspace_id, workspaces(id, owner_id, status)")
+    .eq("user_id", userId)
+    .eq("status", "active")
+    .limit(1)
     .maybeSingle();
-  if (profile.error) throw profile.error;
-
-  if (profile.data?.active_workspace_id) {
-    const active = await db
-      .from("workspaces")
-      .select("id, owner_id")
-      .eq("id", profile.data.active_workspace_id)
-      .eq("owner_id", userId)
-      .maybeSingle();
-    if (active.error) throw active.error;
-    if (active.data) return active.data;
+  if (membership.error) throw membership.error;
+  const workspace = membership.data?.workspaces;
+  if (workspace?.id) {
+    return { id: workspace.id, owner_user_id: workspace.owner_id ?? userId };
   }
-
-  const existing = await db
+  const owned = await db
     .from("workspaces")
     .select("id, owner_id")
     .eq("owner_id", userId)
-    .order("created_at", { ascending: true })
     .limit(1)
     .maybeSingle();
-  if (existing.error) throw existing.error;
-  if (existing.data) return existing.data;
-
+  if (owned.error) throw owned.error;
+  if (owned.data?.id) {
+    await db
+      .from("workspace_members")
+      .upsert(
+        { workspace_id: owned.data.id, user_id: userId, role: "owner", status: "active" },
+        { onConflict: "workspace_id,user_id" },
+      );
+    return { id: owned.data.id, owner_user_id: owned.data.owner_id ?? userId };
+  }
   const inserted = await db
     .from("workspaces")
-    .insert({ owner_id: userId })
+    .insert({ name: "مساحة OAuth", owner_id: userId })
     .select("id, owner_id")
     .single();
   if (inserted.error) throw inserted.error;
-  return inserted.data;
+  const membershipInserted = await db
+    .from("workspace_members")
+    .insert({ workspace_id: inserted.data.id, user_id: userId, role: "owner", status: "active" });
+  if (membershipInserted.error) throw membershipInserted.error;
+  return { id: inserted.data.id, owner_user_id: inserted.data.owner_id };
 }
 
 export async function logOAuthAuditEvent(
@@ -59,17 +63,14 @@ export async function logOAuthAuditEvent(
     metadata?: Record<string, unknown>;
   },
 ): Promise<void> {
-  try {
-    await db.from("oauth_audit_events").insert({
-      workspace_id: params.workspaceId,
-      owner_id: params.ownerUserId,
-      actor_user_id: params.actorUserId ?? null,
-      app_id: params.appId,
-      direction: params.direction,
-      event_type: params.eventType,
-      metadata: params.metadata ?? {},
-    });
-  } catch {
-    // Never fail an OAuth transaction due to audit write failure
-  }
+  const { error } = await db.from("oauth_audit_events").insert({
+    workspace_id: params.workspaceId,
+    owner_user_id: params.ownerUserId,
+    actor_user_id: params.actorUserId ?? null,
+    app_id: params.appId,
+    direction: params.direction,
+    event_type: params.eventType,
+    metadata: params.metadata ?? {},
+  });
+  if (error) throw new Error("oauth_audit_write_failed");
 }
