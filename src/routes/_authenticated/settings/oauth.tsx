@@ -1,10 +1,11 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import {
   AlertTriangle,
+  ArrowRight,
   Check,
   Clipboard,
   Copy,
@@ -288,9 +289,16 @@ function OAuthAdminPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6" dir="rtl">
+    <div className="mx-auto min-h-screen max-w-5xl space-y-6 px-4 py-6 sm:px-6" dir="rtl">
       <header className="space-y-2">
-        <div className="flex items-center gap-3">
+        <Link
+          to="/app"
+          className="mb-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+        >
+          <ArrowRight className="h-4 w-4" />
+          العودة إلى لوحة التحكم
+        </Link>
+        <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
           <div className="grid h-11 w-11 place-items-center rounded-xl bg-primary/10 text-primary">
             <KeyRound className="h-5 w-5" />
           </div>
@@ -462,7 +470,7 @@ function OAuthAdminPage() {
                   required
                   rows={3}
                   dir="ltr"
-                  className="text-left"
+                  className="w-full text-left"
                   onChange={(e) => setForm({ ...form, redirectUris: e.target.value })}
                   placeholder="https://partner.example.com/oauth/callback"
                 />
@@ -472,7 +480,7 @@ function OAuthAdminPage() {
               </div>
               <fieldset className="space-y-2">
                 <legend className="text-sm font-medium">الصلاحيات التي يسمح للتطبيق بطلبها</legend>
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {data.scopes.map((item) => (
                     <label
                       key={item.scope}
@@ -492,9 +500,9 @@ function OAuthAdminPage() {
                   ))}
                 </div>
               </fieldset>
-              <div className="flex flex-wrap gap-5 text-sm">
+              <div className="flex flex-col gap-3 text-sm sm:flex-row">
                 {!editing && (
-                  <label className="flex items-center gap-2">
+                  <label className="flex min-w-0 items-center gap-2">
                     <Checkbox
                       checked={form.isPublic}
                       onCheckedChange={(checked) =>
@@ -504,7 +512,7 @@ function OAuthAdminPage() {
                     تطبيق عام بلا Client Secret (PKCE يظل إلزاميًا)
                   </label>
                 )}
-                <label className="flex items-center gap-2">
+                <label className="flex min-w-0 items-center gap-2">
                   <Checkbox
                     checked={form.isActive}
                     onCheckedChange={(checked) => setForm({ ...form, isActive: checked === true })}
@@ -647,7 +655,7 @@ function OAuthAdminPage() {
                       </span>
                     ))}
                   </div>
-                  <div className="flex flex-wrap gap-2 border-t pt-3">
+                  <div className="flex flex-col gap-2 border-t pt-3 sm:flex-row sm:flex-wrap">
                     <Button
                       variant="outline"
                       size="sm"
@@ -819,7 +827,7 @@ function OAuthAdminPage() {
                 )}
               </div>
               <pre
-                className="max-h-72 overflow-auto rounded-lg bg-muted p-4 text-left text-xs"
+                className="max-h-72 max-w-full overflow-x-auto rounded-lg bg-muted p-3 text-left text-[11px] sm:p-4 sm:text-xs"
                 dir="ltr"
               >
                 {JSON.stringify(transferBundle, null, 2)}
@@ -866,10 +874,13 @@ function CopyField({
   secret?: boolean;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-2 rounded-lg border bg-background p-2">
+    <div className="flex min-w-0 items-center gap-2 rounded-lg border bg-background p-2.5 sm:p-3">
       <div className="min-w-0 flex-1">
         <p className="mb-1 text-[11px] font-medium text-muted-foreground">{label}</p>
-        <p dir="ltr" className={`break-all text-left text-xs ${secret ? "font-mono" : ""}`}>
+        <p
+          dir="ltr"
+          className={`break-all select-all text-left text-xs ${secret ? "font-mono" : ""}`}
+        >
           {value}
         </p>
       </div>
@@ -880,7 +891,7 @@ function CopyField({
         aria-label={`نسخ ${label}`}
         title={`نسخ ${label}`}
         onClick={onCopy}
-        className="shrink-0"
+        className="h-8 w-8 shrink-0"
       >
         <Copy className="h-4 w-4" />
       </Button>

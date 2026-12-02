@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
@@ -9,6 +9,7 @@ import {
   Link2,
   LoaderCircle,
   AlertTriangle,
+  ArrowRight,
   Unlink,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -137,8 +138,15 @@ function IntegrationsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto min-h-screen max-w-3xl space-y-6 px-4 py-6 sm:px-6" dir="rtl">
       <header className="space-y-1">
+        <Link
+          to="/app"
+          className="mb-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+        >
+          <ArrowRight className="h-4 w-4" />
+          العودة إلى لوحة التحكم
+        </Link>
         <h1 className="text-2xl font-bold text-foreground">التكاملات</h1>
         <p className="text-sm text-muted-foreground">
           اربط حسابك في Modrator بالتطبيقات المعتمدة أو افصلها بضغطة زر وبشكل آمن.
@@ -151,15 +159,17 @@ function IntegrationsPage() {
           const connectedDate = formatConnectionDate(app.connectedAt);
           return (
             <Card key={app.appId} className="border-border bg-card">
-              <CardContent className="flex h-full flex-col justify-between gap-5 p-5">
+              <CardContent className="flex h-full flex-col justify-between gap-5 p-4 sm:p-5">
                 <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2 sm:flex-nowrap">
+                    <div className="flex min-w-0 items-center gap-3">
                       <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                         <Blocks className="h-5 w-5" />
                       </div>
                       <div>
-                        <h2 className="text-lg font-bold text-foreground">{app.name}</h2>
+                        <h2 className="break-words text-lg font-bold text-foreground">
+                          {app.name}
+                        </h2>
                         {app.status === "connected" && connectedDate && (
                           <p className="text-xs text-muted-foreground">متصل منذ {connectedDate}</p>
                         )}
@@ -174,7 +184,7 @@ function IntegrationsPage() {
                   {app.status === "connected" ? (
                     <Button
                       variant="outline"
-                      className="w-full border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      className="h-10 w-full text-sm border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
                       disabled={isBusy}
                       onClick={() => setDisconnectTarget(app)}
                     >
@@ -186,7 +196,11 @@ function IntegrationsPage() {
                       فصل
                     </Button>
                   ) : (
-                    <Button className="w-full" disabled={isBusy} onClick={() => handleConnect(app)}>
+                    <Button
+                      className="h-10 w-full text-sm"
+                      disabled={isBusy}
+                      onClick={() => handleConnect(app)}
+                    >
                       {isBusy ? (
                         <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />
                       ) : (
@@ -208,7 +222,7 @@ function IntegrationsPage() {
           if (!open && busyApp === null) setDisconnectTarget(null);
         }}
       >
-        <DialogContent>
+        <DialogContent className="max-w-[calc(100vw-2rem)] rounded-xl p-5 sm:max-w-md">
           <DialogHeader>
             <DialogTitle>فصل الاتصال مع {disconnectTarget?.name}</DialogTitle>
             <DialogDescription>
