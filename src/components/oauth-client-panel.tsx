@@ -51,6 +51,8 @@ type OAuthClientPanelProps = {
 type ProviderFormState = {
   appId: string | null;
   name: string;
+  outboundEnabled: boolean;
+  inboundEnabled: boolean;
   issuerUrl: string;
   metadataUrl: string;
   authorizationUrl: string;
@@ -66,6 +68,8 @@ type ProviderFormState = {
 const emptyProviderForm: ProviderFormState = {
   appId: null,
   name: "",
+  outboundEnabled: true,
+  inboundEnabled: false,
   issuerUrl: "",
   metadataUrl: "",
   authorizationUrl: "",
@@ -150,6 +154,8 @@ export function OAuthClientPanel({
     setProviderForm({
       appId: app.appId,
       name: app.name,
+      outboundEnabled: app.outboundEnabled,
+      inboundEnabled: app.inboundEnabled,
       issuerUrl: app.clientConfig.baseUrl ?? "",
       metadataUrl: app.clientConfig.metadataUrl ?? "",
       authorizationUrl: app.clientConfig.authorizationUrl ?? "",
@@ -171,10 +177,14 @@ export function OAuthClientPanel({
         data: {
           ...(providerForm.appId ? { appId: providerForm.appId } : {}),
           name: providerForm.name,
+          outboundEnabled: providerForm.outboundEnabled,
+          inboundEnabled: providerForm.inboundEnabled,
           issuerUrl: providerForm.issuerUrl,
           metadataUrl: providerForm.metadataUrl,
-          authorizationUrl: providerForm.authorizationUrl,
-          tokenUrl: providerForm.tokenUrl,
+          ...(providerForm.authorizationUrl
+            ? { authorizationUrl: providerForm.authorizationUrl }
+            : {}),
+          ...(providerForm.tokenUrl ? { tokenUrl: providerForm.tokenUrl } : {}),
           revocationUrl: providerForm.revocationUrl,
           clientId: providerForm.clientId,
           ...(providerForm.clientSecret ? { clientSecret: providerForm.clientSecret } : {}),
@@ -293,9 +303,14 @@ export function OAuthClientPanel({
   }
 
   function handleReceive(app: IntegrationSummary) {
-    if (app.inboundStatus === "connected") return;
+    if (app.inboundStatus === "connected") {
+      setDisconnectDirection("inbound");
+      setDisconnectTarget(app);
+      return;
+    }
+    if (!app.canReceive) return;
     toast.info(
-      `لبدء استقبال ${app.name}، ابدأ التفويض من التطبيق الشريك. سيظهر الاتصال هنا تلقائيًا بعد موافقة الحسابين.`,
+      `لبدء استقبال ${app.name}، ابدأ التفويض من حسابك في التطبيق الشريك. سيظهر الاتصال هنا تلقائيًا بعد إتمام الموافقة.`,
     );
   }
 
@@ -378,6 +393,31 @@ export function OAuthClientPanel({
                         onChange={(event) => updateProviderForm("name", event.target.value)}
                       />
                     </div>
+                    <div className="flex flex-wrap items-center gap-4 rounded-lg border p-3 text-sm sm:col-span-2">
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={providerForm.outboundEnabled}
+                          onChange={(event) =>
+                            updateProviderForm("outboundEnabled", event.target.checked)
+                          }
+                        />
+                        تفعيل «اتصال»
+                      </label>
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={providerForm.inboundEnabled}
+                          onChange={(event) =>
+                            updateProviderForm("inboundEnabled", event.target.checked)
+                          }
+                        />
+                        تفعيل «استقبال»
+                      </label>
+                      <span className="text-xs text-muted-foreground">
+                        الاستقبال يبدأ من حساب المستخدم في التطبيق الشريك.
+                      </span>
+                    </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="oauth-provider-issuer">Base URL / Issuer (اختياري)</Label>
                       <Input
@@ -424,7 +464,7 @@ export function OAuthClientPanel({
                         dir="ltr"
                         className="text-left"
                         value={providerForm.authorizationUrl}
-                        required
+                        required={providerForm.outboundEnabled}
                         onChange={(event) =>
                           updateProviderForm("authorizationUrl", event.target.value)
                         }
@@ -437,7 +477,7 @@ export function OAuthClientPanel({
                         dir="ltr"
                         className="text-left"
                         value={providerForm.tokenUrl}
-                        required
+                        required={providerForm.outboundEnabled}
                         onChange={(event) => updateProviderForm("tokenUrl", event.target.value)}
                       />
                     </div>
@@ -691,7 +731,7 @@ export function OAuthClientPanel({
                             <Button
                               className="h-10 w-full text-sm"
                               variant={app.inboundStatus === "connected" ? "outline" : "secondary"}
-                              disabled
+                              disabled={isBusy || !app.canReceive}
                               onClick={() => handleReceive(app)}
                             >
                               {isBusy ? (

@@ -79,6 +79,8 @@ export async function resolveOutboundConfig(
       grantTypes: ["authorization_code", "refresh_token"],
       responseTypes: ["code"],
       hasConfiguredSecret: Boolean(config.outboundClientSecret),
+      outboundEnabled: true,
+      inboundEnabled: true,
     };
   }
   return getOAuthProviderConfig(userId, workspaceId, appId, db);
@@ -152,8 +154,11 @@ export async function listWorkspaceIntegrations(
       grantTypes: ["authorization_code", "refresh_token"],
       responseTypes: ["code"],
       hasConfiguredSecret: Boolean(legacyConfig.outboundClientSecret),
+      outboundEnabled: true,
+      inboundEnabled: true,
     };
     const outboundReady = Boolean(
+      config.outboundEnabled &&
       config.clientAuthorizeUrl &&
       config.clientTokenUrl &&
       config.baseUrl &&
@@ -215,9 +220,11 @@ export async function listWorkspaceIntegrations(
       lastRefreshedAt: latestRefreshedAt,
       outboundConnectedAt: latestConnectedAt,
       inboundConnectedAt,
+      outboundEnabled: config.outboundEnabled,
+      inboundEnabled: config.inboundEnabled,
       canConnect: outboundReady,
-      // Receiving is initiated by the partner OAuth client.
-      canReceive: false,
+      // Receiving is initiated by the partner OAuth client; the button exposes its status and disconnect action.
+      canReceive: config.inboundEnabled,
     };
   });
   const resolvedIntegrations = (await Promise.all(integrations)).filter(
@@ -270,6 +277,8 @@ export async function listWorkspaceIntegrations(
       lastRefreshedAt: row.last_refreshed_at,
       outboundConnectedAt: row.connected_at,
       inboundConnectedAt: null,
+      outboundEnabled: true,
+      inboundEnabled: false,
       canConnect: Boolean(
         row.authorization_url &&
         row.token_url &&
@@ -296,7 +305,12 @@ export async function startOutboundOAuth(
   const db = dbArg ?? (await getAdminDb());
   const workspace = await ensureUserWorkspace(db, params.userId);
   const config = await resolveOutboundConfig(params.userId, workspace.id, params.appId, db);
-  if (!config?.clientAuthorizeUrl || !config.clientTokenUrl || !config.outboundClientId) {
+  if (
+    !config?.outboundEnabled ||
+    !config.clientAuthorizeUrl ||
+    !config.clientTokenUrl ||
+    !config.outboundClientId
+  ) {
     return {
       ok: false,
       code: "app_not_configured",

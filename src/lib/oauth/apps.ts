@@ -100,6 +100,8 @@ export type IntegrationSummary = {
   lastRefreshedAt: string | null;
   outboundConnectedAt: string | null;
   inboundConnectedAt: string | null;
+  outboundEnabled: boolean;
+  inboundEnabled: boolean;
   canConnect: boolean;
   canReceive: boolean;
 };

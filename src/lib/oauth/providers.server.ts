@@ -10,10 +10,12 @@ export type OAuthTokenAuthMethod = "client_secret_basic" | "client_secret_post" 
 export type OAuthProviderInput = {
   appId?: string | undefined;
   name: string;
+  outboundEnabled?: boolean | undefined;
+  inboundEnabled?: boolean | undefined;
   issuerUrl?: string | undefined;
   metadataUrl?: string | undefined;
-  authorizationUrl: string;
-  tokenUrl: string;
+  authorizationUrl?: string | undefined;
+  tokenUrl?: string | undefined;
   revocationUrl?: string | undefined;
   clientId: string;
   clientSecret?: string | undefined;
@@ -39,6 +41,8 @@ export type OAuthProviderConfig = {
   grantTypes: ["authorization_code", "refresh_token"];
   responseTypes: ["code"];
   hasConfiguredSecret: boolean;
+  outboundEnabled: boolean;
+  inboundEnabled: boolean;
 };
 
 const SELECT_PROVIDER =
@@ -123,10 +127,18 @@ export function validateOAuthProviderInput(input: OAuthProviderInput): OAuthProv
   if (input.appId && !isCustomOAuthProviderId(input.appId) && !isApprovedAppId(input.appId)) {
     throw new Error("معرّف تطبيق OAuth غير معتمد.");
   }
+  if (input.outboundEnabled === false && input.inboundEnabled !== true) {
+    throw new Error("فعّل الاتصال أو الاستقبال على الأقل قبل حفظ إعداد التطبيق.");
+  }
   const issuerUrl = validateProviderUrl(input.issuerUrl, "Base URL / Issuer", true);
   const metadataUrl = validateProviderUrl(input.metadataUrl, "Discovery / Metadata URL", true);
-  const authorizationUrl = validateProviderUrl(input.authorizationUrl, "Authorization URL")!;
-  const tokenUrl = validateProviderUrl(input.tokenUrl, "Token URL")!;
+  const outboundDisabled = input.outboundEnabled === false;
+  const authorizationUrl = validateProviderUrl(
+    input.authorizationUrl,
+    "Authorization URL",
+    outboundDisabled,
+  );
+  const tokenUrl = validateProviderUrl(input.tokenUrl, "Token URL", outboundDisabled);
   const revocationUrl = validateProviderUrl(input.revocationUrl, "Revocation URL", true);
   if (input.tokenEndpointAuthMethod !== "none" && input.clearClientSecret && !input.clientSecret) {
     throw new Error("لا يمكن مسح Client Secret مع اختيار مصادقة تتطلب سرًا.");
@@ -139,8 +151,8 @@ export function validateOAuthProviderInput(input: OAuthProviderInput): OAuthProv
     clientSecret: input.clientSecret?.trim() || undefined,
     issuerUrl: issuerUrl ?? undefined,
     metadataUrl: metadataUrl ?? undefined,
-    authorizationUrl,
-    tokenUrl,
+    authorizationUrl: authorizationUrl ?? undefined,
+    tokenUrl: tokenUrl ?? undefined,
     revocationUrl: revocationUrl ?? undefined,
     scopes: normalizeScopes(input.scopes),
   };
@@ -285,7 +297,7 @@ async function saveCentralOAuthProvider(
   const willHaveSecret = input.clearClientSecret
     ? false
     : Boolean(input.clientSecret || hasOldSecret);
-  if (input.tokenEndpointAuthMethod !== "none" && !willHaveSecret) {
+  if (input.outboundEnabled !== false && input.tokenEndpointAuthMethod !== "none" && !willHaveSecret) {
     throw new Error("أدخل Client Secret أو اختر مصادقة بدون سر إذا كان المزوّد يدعمها.");
   }
 
@@ -298,14 +310,14 @@ async function saveCentralOAuthProvider(
         name: input.name,
         description: publicInfo.description,
         is_active: true,
-        outbound_enabled: true,
-        inbound_enabled: Boolean(prior?.inbound_enabled),
+        outbound_enabled: input.outboundEnabled !== false,
+        inbound_enabled: input.inboundEnabled === true,
         base_url: input.issuerUrl ?? null,
         metadata_url: input.metadataUrl ?? null,
-        authorization_url: input.authorizationUrl,
-        token_url: input.tokenUrl,
+        authorization_url: input.authorizationUrl ?? null,
+        token_url: input.tokenUrl ?? null,
         revocation_url: input.revocationUrl ?? null,
-        outbound_client_id: input.clientId,
+        outbound_client_id: input.outboundEnabled === false ? null : input.clientId,
         token_endpoint_auth_method: input.tokenEndpointAuthMethod,
         allowed_scopes: input.scopes,
         created_by: prior ? undefined : userId,
@@ -485,7 +497,6 @@ export async function getOAuthProviderConfig(
       )
       .eq("app_id", appId)
       .eq("is_active", true)
-      .eq("outbound_enabled", true)
       .maybeSingle();
     centralRow = result.data as CentralProviderRow | null;
     centralError = result.error;
@@ -523,6 +534,8 @@ export async function getOAuthProviderConfig(
       grantTypes: ["authorization_code", "refresh_token"],
       responseTypes: ["code"],
       hasConfiguredSecret: Boolean(secretRow?.client_secret_ciphertext),
+      outboundEnabled: centralRow.outbound_enabled,
+      inboundEnabled: centralRow.inbound_enabled,
     };
   }
   if (!isCustomOAuthProviderId(appId)) return null;
@@ -564,6 +577,8 @@ export async function getOAuthProviderConfig(
     grantTypes: ["authorization_code", "refresh_token"],
     responseTypes: ["code"],
     hasConfiguredSecret: Boolean(secretRow?.client_secret_ciphertext),
+    outboundEnabled: true,
+    inboundEnabled: false,
   };
 }
 
