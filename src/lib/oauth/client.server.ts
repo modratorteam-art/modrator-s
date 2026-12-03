@@ -59,6 +59,8 @@ export async function resolveOutboundConfig(
   db: AdminDb,
 ): Promise<OAuthProviderConfig | null> {
   if (isApprovedAppId(appId)) {
+    const centralConfig = await getOAuthProviderConfig(userId, workspaceId, appId, db);
+    if (centralConfig) return centralConfig;
     const config = getApprovedAppConfig(appId);
     return {
       appId,
@@ -119,79 +121,108 @@ export async function listWorkspaceIntegrations(
   if (error) throw error;
 
   const list = (rows ?? []) as ConnectionRow[];
-  const integrations: IntegrationSummary[] = APPROVED_APP_IDS.map(
-    (appId): IntegrationSummary | null => {
-      const config = getApprovedAppConfig(appId);
-      const outboundReady = Boolean(
-        config.clientAuthorizeUrl &&
-        config.clientTokenUrl &&
-        config.baseUrl &&
-        (config.outboundClientSecret ||
-          process.env[`OAUTH_${appId.toUpperCase()}_PUBLIC_CLIENT`] === "true"),
-      );
-      const inboundReady = Boolean(config.serverClientId && config.allowedRedirectUris.length > 0);
-      if (!outboundReady && !inboundReady) return null;
-      const appRows = list.filter((row) => row.app_id === appId);
-      const outboundRows = appRows.filter((row) => row.direction === "outbound");
-      const inboundRows = appRows.filter((row) => row.direction === "inbound");
-      const statusFor = (rows: ConnectionRow[]): IntegrationStatus =>
-        rows.some((row) => row.status === "connected")
-          ? "connected"
-          : rows.some((row) => row.status === "needs_reauth")
-            ? "needs_reauth"
-            : "disconnected";
-      const outboundStatus = statusFor(outboundRows);
-      const inboundStatus = statusFor(inboundRows);
-      const status: IntegrationStatus = outboundStatus;
+  let centralRegistryAvailable = true;
+  try {
+    const { error: registryError } = await db
+      .from("oauth_partner_providers")
+      .select("app_id")
+      .limit(1);
+    centralRegistryAvailable = !registryError;
+  } catch {
+    centralRegistryAvailable = false;
+  }
+  const integrations = APPROVED_APP_IDS.map(async (appId): Promise<IntegrationSummary | null> => {
+    const centralConfig = await getOAuthProviderConfig(userId, workspace.id, appId, db);
+    if (centralRegistryAvailable && !centralConfig) return null;
+    const legacyConfig = getApprovedAppConfig(appId);
+    const config: OAuthProviderConfig = centralConfig ?? {
+      appId,
+      name: legacyConfig.name,
+      description: legacyConfig.description,
+      baseUrl: legacyConfig.baseUrl,
+      metadataUrl: null,
+      clientAuthorizeUrl: legacyConfig.clientAuthorizeUrl,
+      clientTokenUrl: legacyConfig.clientTokenUrl,
+      clientRevokeUrl: legacyConfig.clientRevokeUrl,
+      outboundClientId: legacyConfig.outboundClientId,
+      outboundClientSecret: legacyConfig.outboundClientSecret,
+      defaultOutboundScopes: [...legacyConfig.defaultOutboundScopes],
+      tokenEndpointAuthMethod: legacyConfig.outboundClientSecret ? "client_secret_post" : "none",
+      pkceMethod: "S256",
+      grantTypes: ["authorization_code", "refresh_token"],
+      responseTypes: ["code"],
+      hasConfiguredSecret: Boolean(legacyConfig.outboundClientSecret),
+    };
+    const outboundReady = Boolean(
+      config.clientAuthorizeUrl &&
+      config.clientTokenUrl &&
+      config.baseUrl &&
+      (config.outboundClientSecret || config.tokenEndpointAuthMethod === "none"),
+    );
+    if (!outboundReady) return null;
+    const appRows = list.filter((row) => row.app_id === appId);
+    const outboundRows = appRows.filter((row) => row.direction === "outbound");
+    const inboundRows = appRows.filter((row) => row.direction === "inbound");
+    const statusFor = (rows: ConnectionRow[]): IntegrationStatus =>
+      rows.some((row) => row.status === "connected")
+        ? "connected"
+        : rows.some((row) => row.status === "needs_reauth")
+          ? "needs_reauth"
+          : "disconnected";
+    const outboundStatus = statusFor(outboundRows);
+    const inboundStatus = statusFor(inboundRows);
+    const status: IntegrationStatus = outboundStatus;
 
-      const latest = (rows: ConnectionRow[], field: "connected_at" | "last_refreshed_at") =>
-        rows
-          .filter((row) => row.status === "connected")
-          .map((row) => row[field])
-          .filter((val): val is string => Boolean(val))
-          .sort()
-          .at(-1) ?? null;
-      const latestConnectedAt = latest(outboundRows, "connected_at");
-      const inboundConnectedAt = latest(inboundRows, "connected_at");
-      const latestRefreshedAt = latest(outboundRows, "last_refreshed_at");
+    const latest = (rows: ConnectionRow[], field: "connected_at" | "last_refreshed_at") =>
+      rows
+        .filter((row) => row.status === "connected")
+        .map((row) => row[field])
+        .filter((val): val is string => Boolean(val))
+        .sort()
+        .at(-1) ?? null;
+    const latestConnectedAt = latest(outboundRows, "connected_at");
+    const inboundConnectedAt = latest(inboundRows, "connected_at");
+    const latestRefreshedAt = latest(outboundRows, "last_refreshed_at");
 
-      return {
-        appId,
-        name: config.name,
-        description: config.description,
-        tasks:
-          appId === "modrator"
-            ? ["نقل الطلبات", "تحديث حالات الطلبات", "مزامنة العملاء"]
-            : appId === "dafter"
-              ? ["نقل الطلبات", "تحديث حالات الطلبات", "مزامنة المنتجات"]
-              : ["نقل الطلبات", "تحديث حالات الطلبات", "مزامنة حالات الشحن"],
-        clientConfig: {
-          baseUrl: config.baseUrl,
-          metadataUrl: null,
-          authorizationUrl: config.clientAuthorizeUrl,
-          tokenUrl: config.clientTokenUrl,
-          revocationUrl: config.clientRevokeUrl,
-          clientId: config.outboundClientId,
-          clientSecretConfigured: Boolean(config.outboundClientSecret),
-          scopes: [...config.defaultOutboundScopes],
-          pkceMethod: "S256",
-          grantTypes: ["authorization_code", "refresh_token"],
-          responseTypes: ["code"],
-          tokenEndpointAuthMethod: config.outboundClientSecret ? "client_secret_post" : "none",
-        },
-        status,
-        outboundStatus,
-        inboundStatus,
-        connectedAt: latestConnectedAt,
-        lastRefreshedAt: latestRefreshedAt,
-        outboundConnectedAt: latestConnectedAt,
-        inboundConnectedAt,
-        canConnect: outboundReady,
-        // Receiving is initiated by the partner OAuth client.
-        canReceive: inboundReady,
-      };
-    },
-  ).filter((summary): summary is IntegrationSummary => summary !== null);
+    return {
+      appId,
+      name: config.name,
+      description: config.description,
+      tasks:
+        appId === "modrator"
+          ? ["نقل الطلبات", "تحديث حالات الطلبات", "مزامنة العملاء"]
+          : appId === "dafter"
+            ? ["نقل الطلبات", "تحديث حالات الطلبات", "مزامنة المنتجات"]
+            : ["نقل الطلبات", "تحديث حالات الطلبات", "مزامنة حالات الشحن"],
+      clientConfig: {
+        baseUrl: config.baseUrl,
+        metadataUrl: null,
+        authorizationUrl: config.clientAuthorizeUrl,
+        tokenUrl: config.clientTokenUrl,
+        revocationUrl: config.clientRevokeUrl,
+        clientId: config.outboundClientId,
+        clientSecretConfigured: Boolean(config.outboundClientSecret),
+        scopes: [...config.defaultOutboundScopes],
+        pkceMethod: "S256",
+        grantTypes: ["authorization_code", "refresh_token"],
+        responseTypes: ["code"],
+        tokenEndpointAuthMethod: config.outboundClientSecret ? "client_secret_post" : "none",
+      },
+      status,
+      outboundStatus,
+      inboundStatus,
+      connectedAt: latestConnectedAt,
+      lastRefreshedAt: latestRefreshedAt,
+      outboundConnectedAt: latestConnectedAt,
+      inboundConnectedAt,
+      canConnect: outboundReady,
+      // Receiving is initiated by the partner OAuth client.
+      canReceive: false,
+    };
+  });
+  const resolvedIntegrations = (await Promise.all(integrations)).filter(
+    (summary): summary is IntegrationSummary => summary !== null,
+  );
 
   // Keep legacy custom provider summaries for administrative compatibility only.
   const customRows = list.filter(
@@ -212,7 +243,7 @@ export async function listWorkspaceIntegrations(
     if (!row.provider_name) continue;
     const hasSecret = configuredSecretIds.has(row.id);
     const scopes = Array.isArray(row.scopes) ? row.scopes : [];
-    integrations.push({
+    resolvedIntegrations.push({
       appId: row.app_id,
       name: row.provider_name,
       description: "مزود OAuth محفوظ ضمن مساحة العمل.",
@@ -250,7 +281,7 @@ export async function listWorkspaceIntegrations(
   }
 
   // User-facing integrations intentionally filter these legacy rows in the component.
-  return integrations;
+  return resolvedIntegrations;
 }
 
 export async function startOutboundOAuth(

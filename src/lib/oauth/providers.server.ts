@@ -1,6 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { decryptOAuthSecret, encryptOAuthSecret, randomBase64Url } from "./crypto";
+import { getApprovedAppPublicInfo, isApprovedAppId } from "./apps";
 import { getOAuthEncryptionKey } from "./registry.server";
 import { ensureUserWorkspace, getAdminDb, type AdminDb } from "./workspace.server";
 
@@ -119,8 +120,8 @@ export function validateOAuthProviderInput(input: OAuthProviderInput): OAuthProv
   if (!clientId || clientId.length > 512) throw new Error("Client ID مطلوب (512 حرفًا كحد أقصى).");
   if (input.clientSecret && input.clientSecret.length > 4096)
     throw new Error("Client Secret طويل جدًا.");
-  if (input.appId && !isCustomOAuthProviderId(input.appId)) {
-    throw new Error("لا يمكن تعديل تطبيق مدمج من خلال إعدادات المزود اليدوية.");
+  if (input.appId && !isCustomOAuthProviderId(input.appId) && !isApprovedAppId(input.appId)) {
+    throw new Error("معرّف تطبيق OAuth غير معتمد.");
   }
   const issuerUrl = validateProviderUrl(input.issuerUrl, "Base URL / Issuer", true);
   const metadataUrl = validateProviderUrl(input.metadataUrl, "Discovery / Metadata URL", true);
@@ -236,6 +237,108 @@ export async function readOAuthResponseText(response: Response, maxBytes: number
   return new TextDecoder().decode(merged);
 }
 
+type CentralProviderRow = {
+  id: string;
+  app_id: string;
+  name: string;
+  description: string | null;
+  is_active: boolean;
+  outbound_enabled: boolean;
+  inbound_enabled: boolean;
+  base_url: string | null;
+  metadata_url: string | null;
+  authorization_url: string | null;
+  token_url: string | null;
+  revocation_url: string | null;
+  outbound_client_id: string | null;
+  token_endpoint_auth_method: OAuthTokenAuthMethod;
+  allowed_scopes: string[] | null;
+};
+
+async function saveCentralOAuthProvider(
+  userId: string,
+  input: OAuthProviderInput,
+  db: AdminDb,
+): Promise<{ appId: string; secretConfigured: boolean }> {
+  if (!input.appId || !isApprovedAppId(input.appId)) {
+    throw new Error("اختر تطبيقًا معتمدًا من المنصة قبل حفظ الإعداد.");
+  }
+  const publicInfo = getApprovedAppPublicInfo(input.appId);
+  const { data: prior, error: priorError } = await db
+    .from("oauth_partner_providers")
+    .select(
+      "id, app_id, name, description, is_active, outbound_enabled, inbound_enabled, base_url, metadata_url, authorization_url, token_url, revocation_url, outbound_client_id, token_endpoint_auth_method, allowed_scopes",
+    )
+    .eq("app_id", input.appId)
+    .maybeSingle();
+  if (priorError) throw priorError;
+
+  const { data: oldSecret, error: oldSecretError } = prior
+    ? await db
+        .from("oauth_partner_provider_secrets")
+        .select("client_secret_ciphertext")
+        .eq("provider_id", prior.id)
+        .maybeSingle()
+    : { data: null, error: null };
+  if (oldSecretError) throw oldSecretError;
+  const hasOldSecret = Boolean(oldSecret?.client_secret_ciphertext);
+  const willHaveSecret = input.clearClientSecret
+    ? false
+    : Boolean(input.clientSecret || hasOldSecret);
+  if (input.tokenEndpointAuthMethod !== "none" && !willHaveSecret) {
+    throw new Error("أدخل Client Secret أو اختر مصادقة بدون سر إذا كان المزوّد يدعمها.");
+  }
+
+  const { data: saved, error: saveError } = await db
+    .from("oauth_partner_providers")
+    .upsert(
+      {
+        ...(prior?.id ? { id: prior.id } : {}),
+        app_id: input.appId,
+        name: input.name,
+        description: publicInfo.description,
+        is_active: true,
+        outbound_enabled: true,
+        inbound_enabled: Boolean(prior?.inbound_enabled),
+        base_url: input.issuerUrl ?? null,
+        metadata_url: input.metadataUrl ?? null,
+        authorization_url: input.authorizationUrl,
+        token_url: input.tokenUrl,
+        revocation_url: input.revocationUrl ?? null,
+        outbound_client_id: input.clientId,
+        token_endpoint_auth_method: input.tokenEndpointAuthMethod,
+        allowed_scopes: input.scopes,
+        created_by: prior ? undefined : userId,
+        updated_by: userId,
+      },
+      { onConflict: "app_id" },
+    )
+    .select("id")
+    .single();
+  if (saveError) throw saveError;
+
+  let ciphertext = oldSecret?.client_secret_ciphertext ?? null;
+  if (input.clearClientSecret) ciphertext = null;
+  else if (input.clientSecret)
+    ciphertext = await encryptOAuthSecret(input.clientSecret, await getOAuthEncryptionKey(db));
+  if (ciphertext) {
+    const { error } = await db
+      .from("oauth_partner_provider_secrets")
+      .upsert(
+        { provider_id: saved.id, client_secret_ciphertext: ciphertext },
+        { onConflict: "provider_id" },
+      );
+    if (error) throw error;
+  } else if (oldSecret?.client_secret_ciphertext) {
+    const { error } = await db
+      .from("oauth_partner_provider_secrets")
+      .update({ client_secret_ciphertext: null })
+      .eq("provider_id", saved.id);
+    if (error) throw error;
+  }
+  return { appId: input.appId, secretConfigured: Boolean(ciphertext) };
+}
+
 export async function saveOAuthProvider(
   userId: string,
   rawInput: OAuthProviderInput,
@@ -243,6 +346,9 @@ export async function saveOAuthProvider(
 ): Promise<{ appId: string; secretConfigured: boolean }> {
   const input = validateOAuthProviderInput(rawInput);
   const db = dbArg ?? (await getAdminDb());
+  if (input.appId && isApprovedAppId(input.appId)) {
+    return saveCentralOAuthProvider(userId, input, db);
+  }
   const workspace = await ensureUserWorkspace(db, userId);
   const appId = input.appId ?? `custom_${crypto.randomUUID()}`;
 
@@ -368,8 +474,58 @@ export async function getOAuthProviderConfig(
   appId: string,
   dbArg?: AdminDb,
 ): Promise<OAuthProviderConfig | null> {
-  if (!isCustomOAuthProviderId(appId)) return null;
   const db = dbArg ?? (await getAdminDb());
+  let centralRow: CentralProviderRow | null = null;
+  let centralError: unknown = null;
+  try {
+    const result = await db
+      .from("oauth_partner_providers")
+      .select(
+        "id, app_id, name, description, is_active, outbound_enabled, inbound_enabled, base_url, metadata_url, authorization_url, token_url, revocation_url, outbound_client_id, token_endpoint_auth_method, allowed_scopes",
+      )
+      .eq("app_id", appId)
+      .eq("is_active", true)
+      .eq("outbound_enabled", true)
+      .maybeSingle();
+    centralRow = result.data as CentralProviderRow | null;
+    centralError = result.error;
+  } catch (error) {
+    // Older deployments may not have the registry migration yet; use the legacy path below.
+    centralError = error;
+  }
+  if (!centralError && centralRow) {
+    const { data: secretRow, error: secretError } = await db
+      .from("oauth_partner_provider_secrets")
+      .select("client_secret_ciphertext")
+      .eq("provider_id", centralRow.id)
+      .maybeSingle();
+    if (secretError) throw secretError;
+    const clientSecret = secretRow?.client_secret_ciphertext
+      ? await decryptOAuthSecret(
+          secretRow.client_secret_ciphertext,
+          await getOAuthEncryptionKey(db),
+        )
+      : null;
+    return {
+      appId,
+      name: centralRow.name,
+      description: centralRow.description ?? "",
+      baseUrl: centralRow.base_url,
+      metadataUrl: centralRow.metadata_url,
+      clientAuthorizeUrl: centralRow.authorization_url,
+      clientTokenUrl: centralRow.token_url,
+      clientRevokeUrl: centralRow.revocation_url,
+      outboundClientId: centralRow.outbound_client_id ?? "",
+      outboundClientSecret: clientSecret,
+      defaultOutboundScopes: centralRow.allowed_scopes ?? [],
+      tokenEndpointAuthMethod: centralRow.token_endpoint_auth_method,
+      pkceMethod: "S256",
+      grantTypes: ["authorization_code", "refresh_token"],
+      responseTypes: ["code"],
+      hasConfiguredSecret: Boolean(secretRow?.client_secret_ciphertext),
+    };
+  }
+  if (!isCustomOAuthProviderId(appId)) return null;
   const { data: row, error } = await db
     .from("oauth_connections")
     .select(SELECT_PROVIDER)

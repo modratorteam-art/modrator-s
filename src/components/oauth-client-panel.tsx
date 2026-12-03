@@ -25,7 +25,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { IntegrationSummary } from "@/lib/oauth/apps";
+import { APPROVED_APP_IDS, type IntegrationSummary } from "@/lib/oauth/apps";
 import {
   disconnectIntegrationFn,
   listIntegrationsFn,
@@ -349,6 +349,25 @@ export function OAuthClientPanel({
                 </div>
                 <form className="space-y-4" onSubmit={(event) => void saveProviderSettings(event)}>
                   <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="oauth-provider-app">التطبيق المعتمد</Label>
+                      <select
+                        id="oauth-provider-app"
+                        className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                        value={providerForm.appId ?? ""}
+                        required
+                        onChange={(event) =>
+                          updateProviderForm("appId", event.target.value || null)
+                        }
+                      >
+                        <option value="">اختر التطبيق</option>
+                        {APPROVED_APP_IDS.map((appId) => (
+                          <option key={appId} value={appId}>
+                            {appId}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="oauth-provider-name">اسم الاتصال</Label>
                       <Input
