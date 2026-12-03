@@ -1,6 +1,7 @@
 import {
   APPROVED_APP_IDS,
   isApprovedAppId,
+  isCustomOAuthProviderId,
   type ApprovedAppId,
   type IntegrationStatus,
   type IntegrationSummary,
@@ -26,7 +27,6 @@ import {
 import {
   assertPublicOAuthDestination,
   getOAuthProviderConfig,
-  isCustomOAuthProviderId,
   readOAuthResponseText,
   type OAuthDestinationResolver,
   type OAuthProviderConfig,
@@ -122,23 +122,28 @@ export async function listWorkspaceIntegrations(
   const integrations: IntegrationSummary[] = APPROVED_APP_IDS.map((appId) => {
     const config = getApprovedAppConfig(appId);
     const appRows = list.filter((row) => row.app_id === appId);
-    const connected = appRows.filter((row) => row.status === "connected");
-    const needsReauth = appRows.some((row) => row.status === "needs_reauth");
-    const status: IntegrationStatus =
-      connected.length > 0 ? "connected" : needsReauth ? "needs_reauth" : "disconnected";
+    const outboundRows = appRows.filter((row) => row.direction === "outbound");
+    const inboundRows = appRows.filter((row) => row.direction === "inbound");
+    const statusFor = (rows: ConnectionRow[]): IntegrationStatus =>
+      rows.some((row) => row.status === "connected")
+        ? "connected"
+        : rows.some((row) => row.status === "needs_reauth")
+          ? "needs_reauth"
+          : "disconnected";
+    const outboundStatus = statusFor(outboundRows);
+    const inboundStatus = statusFor(inboundRows);
+    const status: IntegrationStatus = outboundStatus;
 
-    const latestConnectedAt =
-      connected
-        .map((row) => row.connected_at)
+    const latest = (rows: ConnectionRow[], field: "connected_at" | "last_refreshed_at") =>
+      rows
+        .filter((row) => row.status === "connected")
+        .map((row) => row[field])
         .filter((val): val is string => Boolean(val))
         .sort()
         .at(-1) ?? null;
-    const latestRefreshedAt =
-      connected
-        .map((row) => row.last_refreshed_at)
-        .filter((val): val is string => Boolean(val))
-        .sort()
-        .at(-1) ?? null;
+    const latestConnectedAt = latest(outboundRows, "connected_at");
+    const inboundConnectedAt = latest(inboundRows, "connected_at");
+    const latestRefreshedAt = latest(outboundRows, "last_refreshed_at");
 
     return {
       appId,
@@ -159,12 +164,20 @@ export async function listWorkspaceIntegrations(
         tokenEndpointAuthMethod: config.outboundClientSecret ? "client_secret_post" : "none",
       },
       status,
+      outboundStatus,
+      inboundStatus,
       connectedAt: latestConnectedAt,
       lastRefreshedAt: latestRefreshedAt,
+      outboundConnectedAt: latestConnectedAt,
+      inboundConnectedAt,
       canConnect: Boolean(config.clientAuthorizeUrl && config.clientTokenUrl),
+      // Receiving is enabled only when the application is registered as an active OAuth client.
+      // The actual authorization is initiated by the partner application.
+      canReceive: Boolean(config.serverClientId && config.allowedRedirectUris.length > 0),
     };
   });
 
+  // Keep legacy custom provider summaries for administrative compatibility only.
   const customRows = list.filter(
     (row) => row.direction === "outbound" && isCustomOAuthProviderId(row.app_id),
   );
@@ -179,7 +192,6 @@ export async function listWorkspaceIntegrations(
     if (secretError) throw secretError;
     for (const secret of secretRows ?? []) configuredSecretIds.add(secret.connection_id);
   }
-
   for (const row of customRows) {
     if (!row.provider_name) continue;
     const hasSecret = configuredSecretIds.has(row.id);
@@ -204,16 +216,23 @@ export async function listWorkspaceIntegrations(
           row.token_endpoint_auth_method ?? (hasSecret ? "client_secret_post" : "none"),
       },
       status: row.status,
+      outboundStatus: row.status,
+      inboundStatus: "disconnected",
       connectedAt: row.connected_at,
       lastRefreshedAt: row.last_refreshed_at,
+      outboundConnectedAt: row.connected_at,
+      inboundConnectedAt: null,
       canConnect: Boolean(
         row.authorization_url &&
         row.token_url &&
         row.client_id &&
         (hasSecret || row.token_endpoint_auth_method === "none"),
       ),
+      canReceive: false,
     });
   }
+
+  // User-facing integrations intentionally filter these legacy rows in the component.
   return integrations;
 }
 
@@ -649,7 +668,7 @@ export async function getValidOutboundAccessToken(
 }
 
 export async function disconnectAppIntegration(
-  params: { userId: string; appId: string },
+  params: { userId: string; appId: string; direction?: "inbound" | "outbound" },
   deps?: { db?: AdminDb; fetchImpl?: typeof fetch; lookupImpl?: OAuthDestinationResolver },
 ): Promise<{ ok: true; appId: string } | { ok: false; code: string; message: string }> {
   if (!isApprovedAppId(params.appId) && !isCustomOAuthProviderId(params.appId)) {
@@ -659,9 +678,38 @@ export async function disconnectAppIntegration(
   const db = deps?.db ?? (await getAdminDb());
   const fetchImpl = deps?.fetchImpl ?? fetch;
   const workspace = await ensureUserWorkspace(db, params.userId);
+  const direction = params.direction ?? "outbound";
   const config = await resolveOutboundConfig(params.userId, workspace.id, params.appId, db);
   if (!config) return { ok: false, code: "provider_not_found", message: "إعداد المزود غير موجود." };
   const nowIso = new Date().toISOString();
+
+  if (direction === "inbound") {
+    const { error: tokenError } = await db
+      .from("oauth_server_tokens")
+      .update({ revoked_at: nowIso })
+      .eq("workspace_id", workspace.id)
+      .eq("owner_user_id", params.userId)
+      .eq("app_id", config.appId)
+      .is("revoked_at", null);
+    if (tokenError) throw tokenError;
+    const { error: connectionError } = await db
+      .from("oauth_connections")
+      .update({ status: "disconnected", revoked_at: nowIso })
+      .eq("workspace_id", workspace.id)
+      .eq("owner_user_id", params.userId)
+      .eq("app_id", config.appId)
+      .eq("direction", "inbound");
+    if (connectionError) throw connectionError;
+    await logOAuthAuditEvent(db, {
+      workspaceId: workspace.id,
+      ownerUserId: params.userId,
+      actorUserId: params.userId,
+      appId: config.appId,
+      direction: "inbound",
+      eventType: "integration_disconnected",
+    });
+    return { ok: true, appId: config.appId };
+  }
 
   // 1. Revoke & wipe outbound client secrets if present
   const { data: outboundConn } = await db
@@ -723,33 +771,6 @@ export async function disconnectAppIntegration(
       .from("oauth_connections")
       .update({ status: "disconnected", revoked_at: nowIso, token_expires_at: null })
       .eq("id", outboundConn.id);
-  }
-
-  // 2. Legacy fixed app integrations can also have inbound OAuth server records.
-  if (isApprovedAppId(params.appId)) {
-    await db
-      .from("oauth_server_tokens")
-      .update({ revoked_at: nowIso })
-      .eq("workspace_id", workspace.id)
-      .eq("owner_user_id", params.userId)
-      .eq("app_id", config.appId)
-      .is("revoked_at", null);
-
-    await db
-      .from("oauth_authorization_codes")
-      .update({ consumed_at: nowIso })
-      .eq("workspace_id", workspace.id)
-      .eq("owner_user_id", params.userId)
-      .eq("app_id", config.appId)
-      .is("consumed_at", null);
-
-    await db
-      .from("oauth_connections")
-      .update({ status: "disconnected", revoked_at: nowIso })
-      .eq("workspace_id", workspace.id)
-      .eq("owner_user_id", params.userId)
-      .eq("app_id", config.appId)
-      .eq("direction", "inbound");
   }
 
   await logOAuthAuditEvent(db, {

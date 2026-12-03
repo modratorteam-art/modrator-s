@@ -44,6 +44,8 @@ type OAuthClientPanelProps = {
   callbackUrl?: string | null;
   title?: string;
   subtitle?: string;
+  /** The provider editor is administrative and must never render in the user integrations page. */
+  adminMode?: boolean;
 };
 
 type ProviderFormState = {
@@ -116,6 +118,7 @@ export function OAuthClientPanel({
   callbackUrl,
   title = "عميل OAuth — الاتصال بمزوّد خارجي",
   subtitle = "يستخدم هذا المسار إعدادات الخادم والتطبيقات المعتمدة فقط؛ لا تُعرض أسرار العميل أو الرموز للمتصفح.",
+  adminMode = false,
 }: OAuthClientPanelProps) {
   const queryClient = useQueryClient();
   const { data } = useSuspenseQuery(oauthIntegrationsQueryOptions);
@@ -126,12 +129,15 @@ export function OAuthClientPanel({
   const testProvider = useServerFn(testOAuthProviderFn);
   const [busyApp, setBusyApp] = useState<string | null>(null);
   const [disconnectTarget, setDisconnectTarget] = useState<IntegrationSummary | null>(null);
+  const [disconnectDirection, setDisconnectDirection] = useState<"inbound" | "outbound">(
+    "outbound",
+  );
   const [providerForm, setProviderForm] = useState<ProviderFormState>(emptyProviderForm);
   const [providerBusy, setProviderBusy] = useState(false);
-  const [showAdditionalProviders, setShowAdditionalProviders] = useState(false);
-  const connectedIntegrations = data.integrations.filter((app) => app.status === "connected");
-  const additionalIntegrations = data.integrations.filter((app) => app.status !== "connected");
-  const visibleIntegrations = showAdditionalProviders ? data.integrations : connectedIntegrations;
+  // Every approved and configured application is visible, including disconnected ones.
+  const visibleIntegrations = adminMode
+    ? data.integrations
+    : data.integrations.filter((app) => !app.appId.startsWith("custom_"));
 
   function updateProviderForm<K extends keyof ProviderFormState>(
     key: K,
@@ -286,12 +292,21 @@ export function OAuthClientPanel({
     }
   }
 
+  function handleReceive(app: IntegrationSummary) {
+    if (app.inboundStatus === "connected") return;
+    toast.info(
+      `لبدء استقبال ${app.name}، ابدأ التفويض من التطبيق الشريك. سيظهر الاتصال هنا تلقائيًا بعد موافقة الحسابين.`,
+    );
+  }
+
   async function confirmDisconnect() {
     if (!disconnectTarget) return;
     const target = disconnectTarget;
     setBusyApp(target.appId);
     try {
-      const result = await disconnectApp({ data: { appId: target.appId } });
+      const result = await disconnectApp({
+        data: { appId: target.appId, direction: disconnectDirection },
+      });
       if (!result.ok) {
         toast.error(result.message);
         return;
@@ -315,243 +330,254 @@ export function OAuthClientPanel({
       <div className="space-y-3 pt-4">
         <p className="text-sm text-muted-foreground">{subtitle}</p>
 
-        <details className="rounded-xl border border-border bg-card p-4">
-          <summary className="cursor-pointer list-none text-sm font-semibold [&::-webkit-details-marker]:hidden">
-            إعداد مزود OAuth يدويًا
-            <span className="mr-2 text-xs font-normal text-muted-foreground">(اختياري)</span>
-          </summary>
-        <Card className="mt-4">
-          <CardContent className="space-y-4 p-4">
-            <div>
-              <h3 className="font-semibold">
-                {providerForm.appId ? "تعديل إعدادات المزود" : "إضافة مزود OAuth يدويًا"}
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                انسخ القيم من OAuth Server لدى المزود. رابط Callback أدناه ثابت لهذا النشر، ويُسجّل
-                لدى خادم المزود. السر لا يظهر بعد الحفظ.
-              </p>
-            </div>
-            <form className="space-y-4" onSubmit={(event) => void saveProviderSettings(event)}>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="oauth-provider-name">اسم الاتصال</Label>
-                  <Input
-                    id="oauth-provider-name"
-                    value={providerForm.name}
-                    maxLength={120}
-                    required
-                    onChange={(event) => updateProviderForm("name", event.target.value)}
-                  />
+        {adminMode && (
+          <details className="rounded-xl border border-border bg-card p-4">
+            <summary className="cursor-pointer list-none text-sm font-semibold [&::-webkit-details-marker]:hidden">
+              إعداد مزود OAuth يدويًا
+              <span className="mr-2 text-xs font-normal text-muted-foreground">(اختياري)</span>
+            </summary>
+            <Card className="mt-4">
+              <CardContent className="space-y-4 p-4">
+                <div>
+                  <h3 className="font-semibold">
+                    {providerForm.appId ? "تعديل إعدادات المزود" : "إضافة مزود OAuth يدويًا"}
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    انسخ القيم من OAuth Server لدى المزود. رابط Callback أدناه ثابت لهذا النشر،
+                    ويُسجّل لدى خادم المزود. السر لا يظهر بعد الحفظ.
+                  </p>
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="oauth-provider-issuer">Base URL / Issuer (اختياري)</Label>
-                  <Input
-                    id="oauth-provider-issuer"
-                    dir="ltr"
-                    className="text-left"
-                    placeholder="https://auth.example.com"
-                    value={providerForm.issuerUrl}
-                    onChange={(event) => updateProviderForm("issuerUrl", event.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5 sm:col-span-2">
-                  <Label htmlFor="oauth-provider-metadata">
-                    Discovery / Metadata URL (اختياري)
-                  </Label>
-                  <div className="flex flex-col gap-2 sm:flex-row">
-                    <Input
-                      id="oauth-provider-metadata"
-                      dir="ltr"
-                      className="text-left"
-                      placeholder="https://auth.example.com/.well-known/oauth-authorization-server"
-                      value={providerForm.metadataUrl}
-                      onChange={(event) => updateProviderForm("metadataUrl", event.target.value)}
-                    />
+                <form className="space-y-4" onSubmit={(event) => void saveProviderSettings(event)}>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="oauth-provider-name">اسم الاتصال</Label>
+                      <Input
+                        id="oauth-provider-name"
+                        value={providerForm.name}
+                        maxLength={120}
+                        required
+                        onChange={(event) => updateProviderForm("name", event.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="oauth-provider-issuer">Base URL / Issuer (اختياري)</Label>
+                      <Input
+                        id="oauth-provider-issuer"
+                        dir="ltr"
+                        className="text-left"
+                        placeholder="https://auth.example.com"
+                        value={providerForm.issuerUrl}
+                        onChange={(event) => updateProviderForm("issuerUrl", event.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <Label htmlFor="oauth-provider-metadata">
+                        Discovery / Metadata URL (اختياري)
+                      </Label>
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <Input
+                          id="oauth-provider-metadata"
+                          dir="ltr"
+                          className="text-left"
+                          placeholder="https://auth.example.com/.well-known/oauth-authorization-server"
+                          value={providerForm.metadataUrl}
+                          onChange={(event) =>
+                            updateProviderForm("metadataUrl", event.target.value)
+                          }
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={providerBusy || !providerForm.metadataUrl.trim()}
+                          onClick={() => void importMetadata()}
+                        >
+                          قراءة Metadata
+                        </Button>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        القراءة تجلب Metadata عبر الخادم؛ راجع القيم المستوردة قبل حفظها.
+                      </p>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="oauth-provider-authorize">Authorization URL</Label>
+                      <Input
+                        id="oauth-provider-authorize"
+                        dir="ltr"
+                        className="text-left"
+                        value={providerForm.authorizationUrl}
+                        required
+                        onChange={(event) =>
+                          updateProviderForm("authorizationUrl", event.target.value)
+                        }
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="oauth-provider-token">Token URL</Label>
+                      <Input
+                        id="oauth-provider-token"
+                        dir="ltr"
+                        className="text-left"
+                        value={providerForm.tokenUrl}
+                        required
+                        onChange={(event) => updateProviderForm("tokenUrl", event.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="oauth-provider-revoke">Revocation URL (اختياري)</Label>
+                      <Input
+                        id="oauth-provider-revoke"
+                        dir="ltr"
+                        className="text-left"
+                        value={providerForm.revocationUrl}
+                        onChange={(event) =>
+                          updateProviderForm("revocationUrl", event.target.value)
+                        }
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="oauth-provider-client-id">Client ID</Label>
+                      <Input
+                        id="oauth-provider-client-id"
+                        dir="ltr"
+                        className="text-left"
+                        value={providerForm.clientId}
+                        required
+                        autoComplete="off"
+                        onChange={(event) => updateProviderForm("clientId", event.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="oauth-provider-client-secret">Client Secret</Label>
+                      <Input
+                        id="oauth-provider-client-secret"
+                        type="password"
+                        dir="ltr"
+                        className="text-left"
+                        value={providerForm.clientSecret}
+                        autoComplete="new-password"
+                        placeholder={
+                          providerForm.appId ? "اتركه فارغًا للإبقاء على السر الحالي" : "أدخل السر"
+                        }
+                        onChange={(event) => updateProviderForm("clientSecret", event.target.value)}
+                      />
+                      {providerForm.appId && (
+                        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                          <input
+                            type="checkbox"
+                            checked={providerForm.clearClientSecret}
+                            onChange={(event) =>
+                              updateProviderForm("clearClientSecret", event.target.checked)
+                            }
+                          />
+                          مسح السر المخزن (يُتاح فقط عند اختيار مصادقة بدون سر)
+                        </label>
+                      )}
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="oauth-provider-auth-method">مصادقة Token Endpoint</Label>
+                      <select
+                        id="oauth-provider-auth-method"
+                        className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                        value={providerForm.tokenEndpointAuthMethod}
+                        onChange={(event) =>
+                          updateProviderForm(
+                            "tokenEndpointAuthMethod",
+                            event.target.value as ProviderFormState["tokenEndpointAuthMethod"],
+                          )
+                        }
+                      >
+                        <option value="client_secret_basic">client_secret_basic</option>
+                        <option value="client_secret_post">client_secret_post</option>
+                        <option value="none">none (عميل عام)</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <Label htmlFor="oauth-provider-scopes">
+                        Scopes (افصل بينها بمسافة أو فاصلة)
+                      </Label>
+                      <Textarea
+                        id="oauth-provider-scopes"
+                        dir="ltr"
+                        className="text-left"
+                        rows={2}
+                        value={providerForm.scopes}
+                        onChange={(event) => updateProviderForm("scopes", event.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2 border-t pt-3">
+                    <Button type="submit" disabled={providerBusy}>
+                      {providerForm.appId ? "حفظ التعديلات" : "حفظ إعداد المزود"}
+                    </Button>
                     <Button
                       type="button"
                       variant="outline"
-                      disabled={providerBusy || !providerForm.metadataUrl.trim()}
-                      onClick={() => void importMetadata()}
+                      disabled={
+                        providerBusy || !providerForm.authorizationUrl || !providerForm.tokenUrl
+                      }
+                      onClick={() => void testProviderEndpoints()}
                     >
-                      قراءة Metadata
+                      اختبار نقاط الخدمة
                     </Button>
+                    {providerForm.appId && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        disabled={providerBusy}
+                        onClick={() => setProviderForm(emptyProviderForm)}
+                      >
+                        إلغاء التعديل
+                      </Button>
+                    )}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    القراءة تجلب Metadata عبر الخادم؛ راجع القيم المستوردة قبل حفظها.
+                    هذا التنفيذ يدعم Authorization Code مع PKCE S256، وResponse Type ‏code، وGrant
+                    Types authorization_code وrefresh_token. لا تُرسل الأسرار أو الرموز إلى المتصفح
+                    بعد الحفظ.
                   </p>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="oauth-provider-authorize">Authorization URL</Label>
-                  <Input
-                    id="oauth-provider-authorize"
-                    dir="ltr"
-                    className="text-left"
-                    value={providerForm.authorizationUrl}
-                    required
-                    onChange={(event) => updateProviderForm("authorizationUrl", event.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="oauth-provider-token">Token URL</Label>
-                  <Input
-                    id="oauth-provider-token"
-                    dir="ltr"
-                    className="text-left"
-                    value={providerForm.tokenUrl}
-                    required
-                    onChange={(event) => updateProviderForm("tokenUrl", event.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="oauth-provider-revoke">Revocation URL (اختياري)</Label>
-                  <Input
-                    id="oauth-provider-revoke"
-                    dir="ltr"
-                    className="text-left"
-                    value={providerForm.revocationUrl}
-                    onChange={(event) => updateProviderForm("revocationUrl", event.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="oauth-provider-client-id">Client ID</Label>
-                  <Input
-                    id="oauth-provider-client-id"
-                    dir="ltr"
-                    className="text-left"
-                    value={providerForm.clientId}
-                    required
-                    autoComplete="off"
-                    onChange={(event) => updateProviderForm("clientId", event.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="oauth-provider-client-secret">Client Secret</Label>
-                  <Input
-                    id="oauth-provider-client-secret"
-                    type="password"
-                    dir="ltr"
-                    className="text-left"
-                    value={providerForm.clientSecret}
-                    autoComplete="new-password"
-                    placeholder={
-                      providerForm.appId ? "اتركه فارغًا للإبقاء على السر الحالي" : "أدخل السر"
-                    }
-                    onChange={(event) => updateProviderForm("clientSecret", event.target.value)}
-                  />
-                  {providerForm.appId && (
-                    <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <input
-                        type="checkbox"
-                        checked={providerForm.clearClientSecret}
-                        onChange={(event) =>
-                          updateProviderForm("clearClientSecret", event.target.checked)
-                        }
-                      />
-                      مسح السر المخزن (يُتاح فقط عند اختيار مصادقة بدون سر)
-                    </label>
-                  )}
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="oauth-provider-auth-method">مصادقة Token Endpoint</Label>
-                  <select
-                    id="oauth-provider-auth-method"
-                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                    value={providerForm.tokenEndpointAuthMethod}
-                    onChange={(event) =>
-                      updateProviderForm(
-                        "tokenEndpointAuthMethod",
-                        event.target.value as ProviderFormState["tokenEndpointAuthMethod"],
-                      )
-                    }
-                  >
-                    <option value="client_secret_basic">client_secret_basic</option>
-                    <option value="client_secret_post">client_secret_post</option>
-                    <option value="none">none (عميل عام)</option>
-                  </select>
-                </div>
-                <div className="space-y-1.5 sm:col-span-2">
-                  <Label htmlFor="oauth-provider-scopes">Scopes (افصل بينها بمسافة أو فاصلة)</Label>
-                  <Textarea
-                    id="oauth-provider-scopes"
-                    dir="ltr"
-                    className="text-left"
-                    rows={2}
-                    value={providerForm.scopes}
-                    onChange={(event) => updateProviderForm("scopes", event.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-2 border-t pt-3">
-                <Button type="submit" disabled={providerBusy}>
-                  {providerForm.appId ? "حفظ التعديلات" : "حفظ إعداد المزود"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={
-                    providerBusy || !providerForm.authorizationUrl || !providerForm.tokenUrl
-                  }
-                  onClick={() => void testProviderEndpoints()}
-                >
-                  اختبار نقاط الخدمة
-                </Button>
-                {providerForm.appId && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    disabled={providerBusy}
-                    onClick={() => setProviderForm(emptyProviderForm)}
-                  >
-                    إلغاء التعديل
-                  </Button>
-                )}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                هذا التنفيذ يدعم Authorization Code مع PKCE S256، وResponse Type ‏code، وGrant Types
-                authorization_code وrefresh_token. لا تُرسل الأسرار أو الرموز إلى المتصفح بعد الحفظ.
-              </p>
-            </form>
-          </CardContent>
-        </Card>
-        </details>
+                </form>
+              </CardContent>
+            </Card>
+          </details>
+        )}
 
         {callbackUrl !== undefined && (
           <details className="rounded-xl border border-border bg-card p-4">
             <summary className="cursor-pointer list-none text-sm font-semibold [&::-webkit-details-marker]:hidden">
               رابط Callback الخاص بـ Modrator
             </summary>
-          <Card className="mt-4">
-            <CardContent className="space-y-3 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-sm font-medium">
-                  Redirect URI / Callback URL الخاص بـ Modrator
-                </span>
-                {callbackUrl && (
-                  <Button type="button" variant="outline" size="sm" onClick={copyCallback}>
-                    <Clipboard className="ml-2 h-4 w-4" />
-                    نسخ الرابط
-                  </Button>
+            <Card className="mt-4">
+              <CardContent className="space-y-3 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-medium">
+                    Redirect URI / Callback URL الخاص بـ Modrator
+                  </span>
+                  {callbackUrl && (
+                    <Button type="button" variant="outline" size="sm" onClick={copyCallback}>
+                      <Clipboard className="ml-2 h-4 w-4" />
+                      نسخ الرابط
+                    </Button>
+                  )}
+                </div>
+                {callbackUrl ? (
+                  <code
+                    dir="ltr"
+                    className="block w-full overflow-x-auto rounded-md bg-muted p-3 text-left text-sm"
+                  >
+                    {callbackUrl}
+                  </code>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    رابط Callback غير متاح حتى يُضبط عنوان النشر العام الموثوق لهذه البيئة.
+                  </p>
                 )}
-              </div>
-              {callbackUrl ? (
-                <code
-                  dir="ltr"
-                  className="block w-full overflow-x-auto rounded-md bg-muted p-3 text-left text-sm"
-                >
-                  {callbackUrl}
-                </code>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  رابط Callback غير متاح حتى يُضبط عنوان النشر العام الموثوق لهذه البيئة.
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  سجّل هذا الرابط لدى إعدادات Redirect URI / Authorized Redirect URIs لكل مزوّد خارجي
+                  على حدة. وهو المسار نفسه المستخدم لبدء التفويض والتحقق من الرجوع، ويُشتق من عنوان
+                  النشر الموثوق.
                 </p>
-              )}
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                سجّل هذا الرابط لدى إعدادات Redirect URI / Authorized Redirect URIs لكل مزوّد خارجي
-                على حدة. وهو المسار نفسه المستخدم لبدء التفويض والتحقق من الرجوع، ويُشتق من عنوان
-                النشر الموثوق.
-              </p>
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
           </details>
         )}
 
@@ -559,171 +585,169 @@ export function OAuthClientPanel({
           <summary className="cursor-pointer list-none text-sm font-semibold [&::-webkit-details-marker]:hidden">
             المزودات والاتصالات الحالية
           </summary>
-        <div className="space-y-3 pt-4">
-        <p className="text-xs text-muted-foreground">
-          تظهر التطبيقات المدمجة وإعدادات المزودات التي أضفتها هنا. لا يُعرض Client Secret أو أي رمز
-          محفوظ؛ تعديل اتصال قائم متاح من بطاقته.
-        </p>
-
-        {additionalIntegrations.length > 0 && (
-          <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/30 p-3">
-            <p className="text-sm text-muted-foreground">
-              {connectedIntegrations.length
-                ? `${connectedIntegrations.length} اتصال فعال ظاهر. توجد ${additionalIntegrations.length} مزودات إضافية غير متصلة.`
-                : "لا يوجد اتصال فعال حاليًا. اعرض المزودات الإضافية لبدء الربط."}
+          <div className="space-y-3 pt-4">
+            <p className="text-xs text-muted-foreground">
+              تظهر هنا التطبيقات المعتمدة والمهيأة فقط. تُدار إعدادات OAuth من مساحة الأدمن، ولا يُطلب
+              من المستخدم إدخال Client Secret أو أي بيانات تهيئة.
             </p>
-            <Button type="button" variant="outline" size="sm" onClick={() => setShowAdditionalProviders((value) => !value)}>
-              {showAdditionalProviders ? "إخفاء المزودات الإضافية" : "عرض المزودات الإضافية"}
-            </Button>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              {visibleIntegrations.map((app) => {
+                const isBusy = busyApp === app.appId;
+                const connectedDate = formatConnectionDate(app.connectedAt);
+                const refreshedDate = formatConnectionDate(app.lastRefreshedAt);
+                return (
+                  <Card key={app.appId} className="border-border bg-card">
+                    <CardContent className="flex h-full flex-col justify-between gap-5 p-4 sm:p-5">
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                              <Blocks className="h-5 w-5" />
+                            </div>
+                            <div>
+                              <h3 className="break-words text-lg font-bold text-foreground">
+                                {app.name}
+                              </h3>
+                              {connectedDate && (
+                                <p className="text-xs text-muted-foreground">
+                                  متصل منذ {connectedDate}
+                                </p>
+                              )}
+                              {refreshedDate && (
+                                <p className="text-xs text-muted-foreground">
+                                  آخر تحديث للرمز: {refreshedDate}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                        <p className="text-sm leading-relaxed text-muted-foreground">
+                          {app.description}
+                        </p>
+                        <dl className="grid gap-2 rounded-md bg-muted/50 p-3 text-xs sm:grid-cols-2">
+                          <div className="min-w-0">
+                            <dt className="font-semibold text-foreground">عنوان الخدمة</dt>
+                            <dd dir="ltr" className="break-all text-left text-muted-foreground">
+                              {app.clientConfig.baseUrl ?? "غير محدد"}
+                            </dd>
+                          </div>
+                          <div className="min-w-0">
+                            <dt className="font-semibold text-foreground">Authorization URL</dt>
+                            <dd dir="ltr" className="break-all text-left text-muted-foreground">
+                              {app.clientConfig.authorizationUrl ?? "غير مهيأ"}
+                            </dd>
+                          </div>
+                          <div className="min-w-0">
+                            <dt className="font-semibold text-foreground">Token URL</dt>
+                            <dd dir="ltr" className="break-all text-left text-muted-foreground">
+                              {app.clientConfig.tokenUrl ?? "غير مهيأ"}
+                            </dd>
+                          </div>
+                          <div className="min-w-0">
+                            <dt className="font-semibold text-foreground">Revocation URL</dt>
+                            <dd dir="ltr" className="break-all text-left text-muted-foreground">
+                              {app.clientConfig.revocationUrl ?? "غير مهيأ"}
+                            </dd>
+                          </div>
+                          <div className="min-w-0">
+                            <dt className="font-semibold text-foreground">Client ID</dt>
+                            <dd dir="ltr" className="break-all text-left text-muted-foreground">
+                              {app.clientConfig.clientId || "غير مهيأ"}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="font-semibold text-foreground">Client Secret</dt>
+                            <dd className="text-muted-foreground">
+                              {app.clientConfig.clientSecretConfigured
+                                ? "مهيأ على الخادم"
+                                : "غير مهيأ"}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="font-semibold text-foreground">Scopes</dt>
+                            <dd dir="ltr" className="break-words text-left text-muted-foreground">
+                              {app.clientConfig.scopes.length
+                                ? app.clientConfig.scopes.join(" ")
+                                : "لا توجد"}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="font-semibold text-foreground">التدفق والحماية</dt>
+                            <dd dir="ltr" className="break-words text-left text-muted-foreground">
+                              {app.clientConfig.grantTypes.join(", ")} ·{" "}
+                              {app.clientConfig.pkceMethod} ·{" "}
+                              {app.clientConfig.tokenEndpointAuthMethod}
+                            </dd>
+                          </div>
+                        </dl>
+                        {!app.canConnect && app.status !== "connected" && (
+                          <p className="text-xs text-amber-700 dark:text-amber-300">
+                            بيانات المزوّد غير مهيأة على الخادم؛ لا يمكن بدء التفويض الآن.
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
+                        <div className="space-y-2">
+                          <Button
+                            className="h-10 w-full text-sm"
+                            variant={app.outboundStatus === "connected" ? "outline" : "default"}
+                            disabled={isBusy || !app.canConnect}
+                            onClick={() => {
+                              if (app.outboundStatus === "connected") {
+                                setDisconnectDirection("outbound");
+                                setDisconnectTarget(app);
+                              } else void handleConnect(app);
+                            }}
+                          >
+                            {isBusy ? (
+                              <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />
+                            ) : (
+                              <Link2 className="ml-2 h-4 w-4" />
+                            )}
+                            {app.outboundStatus === "connected"
+                              ? "فصل الاتصال"
+                              : app.outboundStatus === "needs_reauth"
+                                ? "إعادة الاتصال"
+                                : "اتصال"}
+                          </Button>
+                          <div className="text-center">
+                            <StatusBadge status={app.outboundStatus} />
+                          </div>
+                        </div>
+                        <div className="space-y-2">
+                          <Button
+                            className="h-10 w-full text-sm"
+                            variant={app.inboundStatus === "connected" ? "outline" : "secondary"}
+                            disabled={isBusy || !app.canReceive}
+                            onClick={() => {
+                              if (app.inboundStatus === "connected") {
+                                setDisconnectDirection("inbound");
+                                setDisconnectTarget(app);
+                              } else handleReceive(app);
+                            }}
+                          >
+                            {isBusy ? (
+                              <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />
+                            ) : app.inboundStatus === "connected" ? (
+                              <Unlink className="ml-2 h-4 w-4" />
+                            ) : (
+                              <Link2 className="ml-2 h-4 w-4" />
+                            )}
+                            {app.inboundStatus === "connected" ? "فصل الاستقبال" : "استقبال"}
+                          </Button>
+                          <div className="text-center">
+                            <StatusBadge status={app.inboundStatus} />
+                          </div>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
           </div>
-        )}
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          {visibleIntegrations.map((app) => {
-            const isBusy = busyApp === app.appId;
-            const connectedDate = formatConnectionDate(app.connectedAt);
-            const refreshedDate = formatConnectionDate(app.lastRefreshedAt);
-            return (
-              <Card key={app.appId} className="border-border bg-card">
-                <CardContent className="flex h-full flex-col justify-between gap-5 p-4 sm:p-5">
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                          <Blocks className="h-5 w-5" />
-                        </div>
-                        <div>
-                          <h3 className="break-words text-lg font-bold text-foreground">
-                            {app.name}
-                          </h3>
-                          {connectedDate && (
-                            <p className="text-xs text-muted-foreground">
-                              متصل منذ {connectedDate}
-                            </p>
-                          )}
-                          {refreshedDate && (
-                            <p className="text-xs text-muted-foreground">
-                              آخر تحديث للرمز: {refreshedDate}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                      <StatusBadge status={app.status} />
-                    </div>
-                    <p className="text-sm leading-relaxed text-muted-foreground">
-                      {app.description}
-                    </p>
-                    <dl className="grid gap-2 rounded-md bg-muted/50 p-3 text-xs sm:grid-cols-2">
-                      <div className="min-w-0">
-                        <dt className="font-semibold text-foreground">عنوان الخدمة</dt>
-                        <dd dir="ltr" className="break-all text-left text-muted-foreground">
-                          {app.clientConfig.baseUrl ?? "غير محدد"}
-                        </dd>
-                      </div>
-                      <div className="min-w-0">
-                        <dt className="font-semibold text-foreground">Authorization URL</dt>
-                        <dd dir="ltr" className="break-all text-left text-muted-foreground">
-                          {app.clientConfig.authorizationUrl ?? "غير مهيأ"}
-                        </dd>
-                      </div>
-                      <div className="min-w-0">
-                        <dt className="font-semibold text-foreground">Token URL</dt>
-                        <dd dir="ltr" className="break-all text-left text-muted-foreground">
-                          {app.clientConfig.tokenUrl ?? "غير مهيأ"}
-                        </dd>
-                      </div>
-                      <div className="min-w-0">
-                        <dt className="font-semibold text-foreground">Revocation URL</dt>
-                        <dd dir="ltr" className="break-all text-left text-muted-foreground">
-                          {app.clientConfig.revocationUrl ?? "غير مهيأ"}
-                        </dd>
-                      </div>
-                      <div className="min-w-0">
-                        <dt className="font-semibold text-foreground">Client ID</dt>
-                        <dd dir="ltr" className="break-all text-left text-muted-foreground">
-                          {app.clientConfig.clientId || "غير مهيأ"}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="font-semibold text-foreground">Client Secret</dt>
-                        <dd className="text-muted-foreground">
-                          {app.clientConfig.clientSecretConfigured ? "مهيأ على الخادم" : "غير مهيأ"}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="font-semibold text-foreground">Scopes</dt>
-                        <dd dir="ltr" className="break-words text-left text-muted-foreground">
-                          {app.clientConfig.scopes.length
-                            ? app.clientConfig.scopes.join(" ")
-                            : "لا توجد"}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="font-semibold text-foreground">التدفق والحماية</dt>
-                        <dd dir="ltr" className="break-words text-left text-muted-foreground">
-                          {app.clientConfig.grantTypes.join(", ")} · {app.clientConfig.pkceMethod} ·{" "}
-                          {app.clientConfig.tokenEndpointAuthMethod}
-                        </dd>
-                      </div>
-                    </dl>
-                    {!app.canConnect && app.status !== "connected" && (
-                      <p className="text-xs text-amber-700 dark:text-amber-300">
-                        بيانات المزوّد غير مهيأة على الخادم؛ لا يمكن بدء التفويض الآن.
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
-                    {app.appId.startsWith("custom_") && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="h-10"
-                        disabled={isBusy || providerBusy}
-                        onClick={() => editProvider(app)}
-                      >
-                        تعديل الإعدادات
-                      </Button>
-                    )}
-                    {app.status === "connected" ? (
-                      <Button
-                        variant="outline"
-                        className="h-10 w-full border-destructive/30 text-sm text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        disabled={isBusy}
-                        onClick={() => setDisconnectTarget(app)}
-                      >
-                        {isBusy ? (
-                          <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />
-                        ) : (
-                          <Unlink className="ml-2 h-4 w-4" />
-                        )}
-                        فصل
-                      </Button>
-                    ) : (
-                      <Button
-                        className="h-10 w-full text-sm"
-                        disabled={isBusy || !app.canConnect}
-                        onClick={() => void handleConnect(app)}
-                      >
-                        {isBusy ? (
-                          <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />
-                        ) : (
-                          <Link2 className="ml-2 h-4 w-4" />
-                        )}
-                        {!app.canConnect
-                          ? "غير مهيأ على الخادم"
-                          : app.status === "needs_reauth"
-                            ? "إعادة الاتصال"
-                            : "بدء الاتصال"}
-                      </Button>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
-        </div>
         </details>
 
         <Dialog

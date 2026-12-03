@@ -51,6 +51,10 @@ export function isApprovedAppId(value: unknown): value is ApprovedAppId {
   return typeof value === "string" && approvedAppSet.has(value);
 }
 
+export function isCustomOAuthProviderId(value: unknown): boolean {
+  return typeof value === "string" && /^custom_[0-9a-f-]{36}$/i.test(value);
+}
+
 export function isKnownOAuthScope(value: string): value is OAuthScope {
   return scopeSet.has(value);
 }
@@ -83,8 +87,14 @@ export type IntegrationSummary = {
     responseTypes: ["code"];
     tokenEndpointAuthMethod: "client_secret_basic" | "client_secret_post" | "none";
   };
+  /** Legacy aggregate status kept for compatibility; use direction-specific statuses in new UI. */
   status: IntegrationStatus;
+  outboundStatus: IntegrationStatus;
+  inboundStatus: IntegrationStatus;
   connectedAt: string | null;
   lastRefreshedAt: string | null;
+  outboundConnectedAt: string | null;
+  inboundConnectedAt: string | null;
   canConnect: boolean;
+  canReceive: boolean;
 };

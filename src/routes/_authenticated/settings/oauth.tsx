@@ -105,7 +105,9 @@ function OAuthAdminPage() {
   const activeClients = data.clients.filter((client) => client.isActive);
   const displayedClients = showInactiveClients ? data.clients : activeClients;
   const selectedClient =
-    (showInactiveClients ? data.clients.find((client) => client.id === selectedId) : activeClients.find((client) => client.id === selectedId)) ??
+    (showInactiveClients
+      ? data.clients.find((client) => client.id === selectedId)
+      : activeClients.find((client) => client.id === selectedId)) ??
     activeClients[0] ??
     data.clients[0] ??
     null;
@@ -338,7 +340,7 @@ function OAuthAdminPage() {
           </div>
         </header>
 
-        <OAuthClientPanel callbackUrl={data.clientCallbackUrl} />
+        <OAuthClientPanel adminMode callbackUrl={data.clientCallbackUrl} />
 
         <details className="rounded-xl border border-border bg-card p-4 sm:p-5" dir="rtl">
           <summary className="flex cursor-pointer list-none flex-col gap-1 sm:flex-row sm:items-center sm:justify-between [&::-webkit-details-marker]:hidden">
@@ -435,100 +437,106 @@ function OAuthAdminPage() {
                   title="إعدادات خادم Modrator"
                   subtitle="مصدرها Metadata نفسه؛ لا تُنشأ من Host يرسله العميل."
                 />
-              <Card>
-                <CardContent className="grid gap-4 p-4 sm:grid-cols-2">
-                  <CopyField
-                    label="Base URL / OAuth Issuer"
-                    value={data.issuer ?? "غير متاح في بيئة التشغيل الحالية"}
-                    onCopy={() => data.issuer && copyValue(data.issuer, "Issuer")}
-                  />
-                  <CopyField
-                    label="Authorization URL"
-                    value={data.metadata?.authorization_endpoint ?? "—"}
-                    onCopy={() =>
-                      data.metadata?.authorization_endpoint &&
-                      copyValue(data.metadata.authorization_endpoint, "Authorization URL")
-                    }
-                  />
-                  <CopyField
-                    label="Token URL"
-                    value={data.metadata?.token_endpoint ?? "—"}
-                    onCopy={() =>
-                      data.metadata?.token_endpoint &&
-                      copyValue(data.metadata.token_endpoint, "Token URL")
-                    }
-                  />
-                  <CopyField
-                    label="Revocation URL"
-                    value={data.metadata?.revocation_endpoint ?? "—"}
-                    onCopy={() =>
-                      data.metadata?.revocation_endpoint &&
-                      copyValue(data.metadata.revocation_endpoint, "Revoke URL")
-                    }
-                  />
-                  <CopyField
-                    label="Discovery / Metadata URL"
-                    value={data.metadataUrl ?? "—"}
-                    onCopy={() => data.metadataUrl && copyValue(data.metadataUrl, "Discovery URL")}
-                  />
-                  <CopyField
-                    label="مسار الموافقة"
-                    value={
-                      data.issuer
-                        ? `${data.issuer}/oauth/authorize`
-                        : "/oauth/authorize (المضيف غير مكتشف)"
-                    }
-                    onCopy={() =>
-                      data.issuer && copyValue(`${data.issuer}/oauth/authorize`, "مسار الموافقة")
-                    }
-                  />
-                  <div className="sm:col-span-2 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
-                    <span>OAuth 2.0 Authorization Code + Refresh Token</span>
-                    <span>PKCE إلزامي: S256 فقط</span>
-                    <span>HTTPS: {data.issuer?.startsWith("https://") ? "مطلوب" : "غير مؤكد"}</span>
-                    <span>
-                      المصادقة: client_secret_basic / client_secret_post / none للعملاء العامة
-                    </span>
-                  </div>
-                  <div className="sm:col-span-2 flex flex-wrap gap-2">
-                    {data.scopes.map((item) => (
-                      <span key={item.scope} className="rounded-full bg-muted px-3 py-1 text-xs">
-                        <b dir="ltr">{item.scope}</b> — {item.description}
+                <Card>
+                  <CardContent className="grid gap-4 p-4 sm:grid-cols-2">
+                    <CopyField
+                      label="Base URL / OAuth Issuer"
+                      value={data.issuer ?? "غير متاح في بيئة التشغيل الحالية"}
+                      onCopy={() => data.issuer && copyValue(data.issuer, "Issuer")}
+                    />
+                    <CopyField
+                      label="Authorization URL"
+                      value={data.metadata?.authorization_endpoint ?? "—"}
+                      onCopy={() =>
+                        data.metadata?.authorization_endpoint &&
+                        copyValue(data.metadata.authorization_endpoint, "Authorization URL")
+                      }
+                    />
+                    <CopyField
+                      label="Token URL"
+                      value={data.metadata?.token_endpoint ?? "—"}
+                      onCopy={() =>
+                        data.metadata?.token_endpoint &&
+                        copyValue(data.metadata.token_endpoint, "Token URL")
+                      }
+                    />
+                    <CopyField
+                      label="Revocation URL"
+                      value={data.metadata?.revocation_endpoint ?? "—"}
+                      onCopy={() =>
+                        data.metadata?.revocation_endpoint &&
+                        copyValue(data.metadata.revocation_endpoint, "Revoke URL")
+                      }
+                    />
+                    <CopyField
+                      label="Discovery / Metadata URL"
+                      value={data.metadataUrl ?? "—"}
+                      onCopy={() =>
+                        data.metadataUrl && copyValue(data.metadataUrl, "Discovery URL")
+                      }
+                    />
+                    <CopyField
+                      label="مسار الموافقة"
+                      value={
+                        data.issuer
+                          ? `${data.issuer}/oauth/authorize`
+                          : "/oauth/authorize (المضيف غير مكتشف)"
+                      }
+                      onCopy={() =>
+                        data.issuer && copyValue(`${data.issuer}/oauth/authorize`, "مسار الموافقة")
+                      }
+                    />
+                    <div className="sm:col-span-2 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
+                      <span>OAuth 2.0 Authorization Code + Refresh Token</span>
+                      <span>PKCE إلزامي: S256 فقط</span>
+                      <span>
+                        HTTPS: {data.issuer?.startsWith("https://") ? "مطلوب" : "غير مؤكد"}
                       </span>
-                    ))}
-                  </div>
-                  {data.metadata && (
-                    <div className="sm:col-span-2 flex flex-wrap gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() =>
-                          copyValue(JSON.stringify(data.metadata, null, 2), "Metadata كاملة")
-                        }
-                      >
-                        <Copy className="ml-2 h-4 w-4" />
-                        نسخ Metadata
-                      </Button>
-                      <a
-                        href={data.metadataUrl ?? undefined}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex h-9 items-center rounded-md border px-3 text-sm hover:bg-accent"
-                      >
-                        <Link2 className="ml-2 h-4 w-4" />
-                        فتح Discovery
-                      </a>
+                      <span>
+                        المصادقة: client_secret_basic / client_secret_post / none للعملاء العامة
+                      </span>
                     </div>
-                  )}
-                </CardContent>
-              </Card>
+                    <div className="sm:col-span-2 flex flex-wrap gap-2">
+                      {data.scopes.map((item) => (
+                        <span key={item.scope} className="rounded-full bg-muted px-3 py-1 text-xs">
+                          <b dir="ltr">{item.scope}</b> — {item.description}
+                        </span>
+                      ))}
+                    </div>
+                    {data.metadata && (
+                      <div className="sm:col-span-2 flex flex-wrap gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            copyValue(JSON.stringify(data.metadata, null, 2), "Metadata كاملة")
+                          }
+                        >
+                          <Copy className="ml-2 h-4 w-4" />
+                          نسخ Metadata
+                        </Button>
+                        <a
+                          href={data.metadataUrl ?? undefined}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex h-9 items-center rounded-md border px-3 text-sm hover:bg-accent"
+                        >
+                          <Link2 className="ml-2 h-4 w-4" />
+                          فتح Discovery
+                        </a>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
               </section>
             </details>
 
             <details className="rounded-xl border border-border bg-card p-4">
               <summary className="cursor-pointer list-none text-sm font-semibold [&::-webkit-details-marker]:hidden">
                 {editing ? `تعديل تسجيل: ${editing.name}` : "تسجيل تطبيق طرفي"}
-                <span className="mr-2 text-xs font-normal text-muted-foreground">إضافة أو تعديل تطبيق</span>
+                <span className="mr-2 text-xs font-normal text-muted-foreground">
+                  إضافة أو تعديل تطبيق
+                </span>
               </summary>
               <Card className="mt-4">
                 <CardContent className="p-4 md:p-6">
@@ -708,145 +716,150 @@ function OAuthAdminPage() {
                 </span>
               </summary>
               <section className="space-y-3 pt-4">
-              <SectionTitle
-                title="التسجيلات المُدارة"
-                subtitle={`${displayedClients.length} من ${data.clients.length} تسجيل ظاهر — الأسرار لا تُرسل في قائمة التسجيلات.`}
-              />
-              {data.clients.length > 0 && (
-                <label className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Switch checked={showInactiveClients} onCheckedChange={setShowInactiveClients} />
-                  {showInactiveClients ? "عرض كل التطبيقات" : "الفعالة فقط"}
-                </label>
-              )}
-              {displayedClients.length === 0 ? (
-                <Card>
-                  <CardContent className="p-5 text-sm text-muted-foreground">
-                    لا توجد تسجيلات فعالة حاليًا. فعّل «عرض كل التطبيقات» لرؤية التسجيلات المعطلة،
-                    أو أنشئ تسجيلًا جديدًا أعلاه.
-                  </CardContent>
-                </Card>
-              ) : (
-                <div className="grid gap-4 lg:grid-cols-2">
-                  {displayedClients.map((client) => (
-                    <Card key={client.id} className={client.isActive ? "" : "opacity-75"}>
-                      <CardContent className="space-y-4 p-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <h3 className="text-lg font-bold">{client.name}</h3>
-                              <span
-                                className={`rounded-full px-2.5 py-1 text-xs ${client.isActive ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}
-                              >
-                                {client.isActive ? "فعال" : "معطل"}
-                              </span>
+                <SectionTitle
+                  title="التسجيلات المُدارة"
+                  subtitle={`${displayedClients.length} من ${data.clients.length} تسجيل ظاهر — الأسرار لا تُرسل في قائمة التسجيلات.`}
+                />
+                {data.clients.length > 0 && (
+                  <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Switch
+                      checked={showInactiveClients}
+                      onCheckedChange={setShowInactiveClients}
+                    />
+                    {showInactiveClients ? "عرض كل التطبيقات" : "الفعالة فقط"}
+                  </label>
+                )}
+                {displayedClients.length === 0 ? (
+                  <Card>
+                    <CardContent className="p-5 text-sm text-muted-foreground">
+                      لا توجد تسجيلات فعالة حاليًا. فعّل «عرض كل التطبيقات» لرؤية التسجيلات المعطلة،
+                      أو أنشئ تسجيلًا جديدًا أعلاه.
+                    </CardContent>
+                  </Card>
+                ) : (
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    {displayedClients.map((client) => (
+                      <Card key={client.id} className={client.isActive ? "" : "opacity-75"}>
+                        <CardContent className="space-y-4 p-4">
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <h3 className="text-lg font-bold">{client.name}</h3>
+                                <span
+                                  className={`rounded-full px-2.5 py-1 text-xs ${client.isActive ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}
+                                >
+                                  {client.isActive ? "فعال" : "معطل"}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                أنشئ في {formatDate(client.createdAt)}
+                                {client.lastSecretRotatedAt
+                                  ? ` · آخر تدوير ${formatDate(client.lastSecretRotatedAt)}`
+                                  : ""}
+                              </p>
+                              <p className="mt-1 text-sm text-muted-foreground">
+                                {client.description || "دون وصف"}
+                              </p>
                             </div>
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              أنشئ في {formatDate(client.createdAt)}
-                              {client.lastSecretRotatedAt
-                                ? ` · آخر تدوير ${formatDate(client.lastSecretRotatedAt)}`
-                                : ""}
-                            </p>
-                            <p className="mt-1 text-sm text-muted-foreground">
-                              {client.description || "دون وصف"}
-                            </p>
+                            <div className="flex gap-1">
+                              <Button variant="outline" size="sm" onClick={() => beginEdit(client)}>
+                                تعديل
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label={client.isActive ? "تعطيل" : "تفعيل"}
+                                title={client.isActive ? "تعطيل وإبطال الاتصالات" : "تفعيل"}
+                                onClick={() => toggleActive(client)}
+                                disabled={busy}
+                              >
+                                {client.isActive ? (
+                                  <ShieldOff className="h-4 w-4 text-destructive" />
+                                ) : (
+                                  <ShieldCheck className="h-4 w-4 text-primary" />
+                                )}
+                              </Button>
+                            </div>
                           </div>
-                          <div className="flex gap-1">
-                            <Button variant="outline" size="sm" onClick={() => beginEdit(client)}>
-                              تعديل
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              aria-label={client.isActive ? "تعطيل" : "تفعيل"}
-                              title={client.isActive ? "تعطيل وإبطال الاتصالات" : "تفعيل"}
-                              onClick={() => toggleActive(client)}
-                              disabled={busy}
-                            >
-                              {client.isActive ? (
-                                <ShieldOff className="h-4 w-4 text-destructive" />
-                              ) : (
-                                <ShieldCheck className="h-4 w-4 text-primary" />
-                              )}
-                            </Button>
-                          </div>
-                        </div>
-                        <CopyField
-                          label="Client ID"
-                          value={client.clientId}
-                          onCopy={() => copyValue(client.clientId, "Client ID")}
-                        />
-                        <div className="space-y-1">
-                          <p className="text-xs font-medium text-muted-foreground">Redirect URIs</p>
-                          {client.redirectUris.map((uri) => (
-                            <p
-                              key={uri}
-                              dir="ltr"
-                              className="break-all rounded bg-muted/60 px-2 py-1 text-left text-xs"
-                            >
-                              {uri}
+                          <CopyField
+                            label="Client ID"
+                            value={client.clientId}
+                            onCopy={() => copyValue(client.clientId, "Client ID")}
+                          />
+                          <div className="space-y-1">
+                            <p className="text-xs font-medium text-muted-foreground">
+                              Redirect URIs
                             </p>
-                          ))}
-                        </div>
-                        <div className="flex flex-wrap gap-1">
-                          {client.allowedScopes.map((scope) => (
-                            <span
-                              key={scope}
-                              dir="ltr"
-                              className="rounded bg-muted px-2 py-1 text-xs"
-                            >
-                              {scope}
-                            </span>
-                          ))}
-                        </div>
-                        <div className="flex flex-col gap-2 border-t pt-3 sm:flex-row sm:flex-wrap">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              setSelectedId(client.id);
-                            }}
-                          >
-                            <Clipboard className="ml-2 h-4 w-4" />
-                            اختيار لحزمة التسليم
-                          </Button>
-                          {!client.isPublic && (
+                            {client.redirectUris.map((uri) => (
+                              <p
+                                key={uri}
+                                dir="ltr"
+                                className="break-all rounded bg-muted/60 px-2 py-1 text-left text-xs"
+                              >
+                                {uri}
+                              </p>
+                            ))}
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {client.allowedScopes.map((scope) => (
+                              <span
+                                key={scope}
+                                dir="ltr"
+                                className="rounded bg-muted px-2 py-1 text-xs"
+                              >
+                                {scope}
+                              </span>
+                            ))}
+                          </div>
+                          <div className="flex flex-col gap-2 border-t pt-3 sm:flex-row sm:flex-wrap">
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={() => toggleReveal(client)}
-                              disabled={busy}
+                              onClick={() => {
+                                setSelectedId(client.id);
+                              }}
                             >
-                              {visibleSecrets[client.id] ? (
-                                <EyeOff className="ml-2 h-4 w-4" />
-                              ) : (
-                                <Eye className="ml-2 h-4 w-4" />
-                              )}
-                              {visibleSecrets[client.id] ? "إخفاء السر" : "كشف Client Secret"}
+                              <Clipboard className="ml-2 h-4 w-4" />
+                              اختيار لحزمة التسليم
                             </Button>
+                            {!client.isPublic && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => toggleReveal(client)}
+                                disabled={busy}
+                              >
+                                {visibleSecrets[client.id] ? (
+                                  <EyeOff className="ml-2 h-4 w-4" />
+                                ) : (
+                                  <Eye className="ml-2 h-4 w-4" />
+                                )}
+                                {visibleSecrets[client.id] ? "إخفاء السر" : "كشف Client Secret"}
+                              </Button>
+                            )}
+                            {!client.isPublic && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => rotate(client)}
+                                disabled={busy}
+                              >
+                                <RefreshCw className="ml-2 h-4 w-4" />
+                                تدوير السر
+                              </Button>
+                            )}
+                          </div>
+                          {selectedClient?.id === client.id && (
+                            <p className="flex items-center gap-1 text-xs text-primary">
+                              <Check className="h-3.5 w-3.5" />
+                              محدد في حزمة التسليم أدناه
+                            </p>
                           )}
-                          {!client.isPublic && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => rotate(client)}
-                              disabled={busy}
-                            >
-                              <RefreshCw className="ml-2 h-4 w-4" />
-                              تدوير السر
-                            </Button>
-                          )}
-                        </div>
-                        {selectedClient?.id === client.id && (
-                          <p className="flex items-center gap-1 text-xs text-primary">
-                            <Check className="h-3.5 w-3.5" />
-                            محدد في حزمة التسليم أدناه
-                          </p>
-                        )}
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-              )}
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                )}
               </section>
             </details>
 
@@ -855,10 +868,18 @@ function OAuthAdminPage() {
                 <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
                 <div className="min-w-0 flex-1 space-y-2">
                   <p className="font-semibold">توجد تسجيلات قديمة تحتاج نقلًا</p>
-                  <p className="text-xs opacity-80">انقلها إلى الإدارة الحديثة للحفاظ على التوافق دون إبقاء قسم قديم مفتوح.</p>
+                  <p className="text-xs opacity-80">
+                    انقلها إلى الإدارة الحديثة للحفاظ على التوافق دون إبقاء قسم قديم مفتوح.
+                  </p>
                   <div className="flex flex-wrap gap-2">
                     {unimportedLegacyClients.map((client) => (
-                      <Button key={client.appId} variant="outline" size="sm" disabled={busy || !client.redirectUris.length} onClick={() => importLegacy(client.appId)}>
+                      <Button
+                        key={client.appId}
+                        variant="outline"
+                        size="sm"
+                        disabled={busy || !client.redirectUris.length}
+                        onClick={() => importLegacy(client.appId)}
+                      >
                         {busy && <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />}
                         نقل {client.name}
                       </Button>
@@ -871,7 +892,9 @@ function OAuthAdminPage() {
               <details className="rounded-xl border border-primary/30 bg-primary/5 p-4">
                 <summary className="cursor-pointer list-none text-sm font-semibold text-primary [&::-webkit-details-marker]:hidden">
                   حزمة الربط الجاهزة للتسليم
-                  <span className="mr-2 text-xs font-normal text-muted-foreground">نسخ الروابط وClient ID</span>
+                  <span className="mr-2 text-xs font-normal text-muted-foreground">
+                    نسخ الروابط وClient ID
+                  </span>
                 </summary>
                 <Card className="mt-4">
                   <CardContent className="space-y-4 p-4 md:p-6">

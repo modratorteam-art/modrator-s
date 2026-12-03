@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireAdmin } from "@/lib/admin/admin.functions";
 import { getOAuthClientCallbackUrl } from "./metadata.server";
 import { getOAuthScopeLabel, type IntegrationSummary } from "./apps";
 
@@ -56,7 +57,7 @@ export const listIntegrationsFn = createServerFn({ method: "GET" })
   });
 
 export const saveOAuthProviderFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireAdmin])
   .inputValidator((data) => providerInputSchema.parse(data))
   .handler(async ({ data, context }) => {
     const { saveOAuthProvider } = await import("./providers.server");
@@ -64,7 +65,7 @@ export const saveOAuthProviderFn = createServerFn({ method: "POST" })
   });
 
 export const readOAuthProviderMetadataFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireAdmin])
   .inputValidator((data) => z.object({ metadataUrl: z.string().max(2048).url() }).parse(data))
   .handler(async ({ data }) => {
     const { readOAuthProviderMetadata } = await import("./providers.server");
@@ -72,7 +73,7 @@ export const readOAuthProviderMetadataFn = createServerFn({ method: "POST" })
   });
 
 export const testOAuthProviderFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireAdmin])
   .inputValidator((data) =>
     z
       .object({
@@ -127,12 +128,17 @@ export const completeIntegrationCallbackFn = createServerFn({ method: "POST" })
 
 export const disconnectIntegrationFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data) => appIdSchema.parse(data))
+  .inputValidator((data) =>
+    appIdSchema
+      .extend({ direction: z.enum(["inbound", "outbound"]).default("outbound") })
+      .parse(data),
+  )
   .handler(async ({ data, context }) => {
     const { disconnectAppIntegration } = await import("./client.server");
     return disconnectAppIntegration({
       userId: context.userId,
       appId: data.appId,
+      direction: data.direction,
     });
   });
 
