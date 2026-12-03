@@ -119,63 +119,79 @@ export async function listWorkspaceIntegrations(
   if (error) throw error;
 
   const list = (rows ?? []) as ConnectionRow[];
-  const integrations: IntegrationSummary[] = APPROVED_APP_IDS.map((appId) => {
-    const config = getApprovedAppConfig(appId);
-    const appRows = list.filter((row) => row.app_id === appId);
-    const outboundRows = appRows.filter((row) => row.direction === "outbound");
-    const inboundRows = appRows.filter((row) => row.direction === "inbound");
-    const statusFor = (rows: ConnectionRow[]): IntegrationStatus =>
-      rows.some((row) => row.status === "connected")
-        ? "connected"
-        : rows.some((row) => row.status === "needs_reauth")
-          ? "needs_reauth"
-          : "disconnected";
-    const outboundStatus = statusFor(outboundRows);
-    const inboundStatus = statusFor(inboundRows);
-    const status: IntegrationStatus = outboundStatus;
+  const integrations: IntegrationSummary[] = APPROVED_APP_IDS.map(
+    (appId): IntegrationSummary | null => {
+      const config = getApprovedAppConfig(appId);
+      const outboundReady = Boolean(
+        config.clientAuthorizeUrl &&
+        config.clientTokenUrl &&
+        config.baseUrl &&
+        (config.outboundClientSecret ||
+          process.env[`OAUTH_${appId.toUpperCase()}_PUBLIC_CLIENT`] === "true"),
+      );
+      const inboundReady = Boolean(config.serverClientId && config.allowedRedirectUris.length > 0);
+      if (!outboundReady && !inboundReady) return null;
+      const appRows = list.filter((row) => row.app_id === appId);
+      const outboundRows = appRows.filter((row) => row.direction === "outbound");
+      const inboundRows = appRows.filter((row) => row.direction === "inbound");
+      const statusFor = (rows: ConnectionRow[]): IntegrationStatus =>
+        rows.some((row) => row.status === "connected")
+          ? "connected"
+          : rows.some((row) => row.status === "needs_reauth")
+            ? "needs_reauth"
+            : "disconnected";
+      const outboundStatus = statusFor(outboundRows);
+      const inboundStatus = statusFor(inboundRows);
+      const status: IntegrationStatus = outboundStatus;
 
-    const latest = (rows: ConnectionRow[], field: "connected_at" | "last_refreshed_at") =>
-      rows
-        .filter((row) => row.status === "connected")
-        .map((row) => row[field])
-        .filter((val): val is string => Boolean(val))
-        .sort()
-        .at(-1) ?? null;
-    const latestConnectedAt = latest(outboundRows, "connected_at");
-    const inboundConnectedAt = latest(inboundRows, "connected_at");
-    const latestRefreshedAt = latest(outboundRows, "last_refreshed_at");
+      const latest = (rows: ConnectionRow[], field: "connected_at" | "last_refreshed_at") =>
+        rows
+          .filter((row) => row.status === "connected")
+          .map((row) => row[field])
+          .filter((val): val is string => Boolean(val))
+          .sort()
+          .at(-1) ?? null;
+      const latestConnectedAt = latest(outboundRows, "connected_at");
+      const inboundConnectedAt = latest(inboundRows, "connected_at");
+      const latestRefreshedAt = latest(outboundRows, "last_refreshed_at");
 
-    return {
-      appId,
-      name: config.name,
-      description: config.description,
-      clientConfig: {
-        baseUrl: config.baseUrl,
-        metadataUrl: null,
-        authorizationUrl: config.clientAuthorizeUrl,
-        tokenUrl: config.clientTokenUrl,
-        revocationUrl: config.clientRevokeUrl,
-        clientId: config.outboundClientId,
-        clientSecretConfigured: Boolean(config.outboundClientSecret),
-        scopes: [...config.defaultOutboundScopes],
-        pkceMethod: "S256",
-        grantTypes: ["authorization_code", "refresh_token"],
-        responseTypes: ["code"],
-        tokenEndpointAuthMethod: config.outboundClientSecret ? "client_secret_post" : "none",
-      },
-      status,
-      outboundStatus,
-      inboundStatus,
-      connectedAt: latestConnectedAt,
-      lastRefreshedAt: latestRefreshedAt,
-      outboundConnectedAt: latestConnectedAt,
-      inboundConnectedAt,
-      canConnect: Boolean(config.clientAuthorizeUrl && config.clientTokenUrl),
-      // Receiving is enabled only when the application is registered as an active OAuth client.
-      // The actual authorization is initiated by the partner application.
-      canReceive: Boolean(config.serverClientId && config.allowedRedirectUris.length > 0),
-    };
-  });
+      return {
+        appId,
+        name: config.name,
+        description: config.description,
+        tasks:
+          appId === "modrator"
+            ? ["نقل الطلبات", "تحديث حالات الطلبات", "مزامنة العملاء"]
+            : appId === "dafter"
+              ? ["نقل الطلبات", "تحديث حالات الطلبات", "مزامنة المنتجات"]
+              : ["نقل الطلبات", "تحديث حالات الطلبات", "مزامنة حالات الشحن"],
+        clientConfig: {
+          baseUrl: config.baseUrl,
+          metadataUrl: null,
+          authorizationUrl: config.clientAuthorizeUrl,
+          tokenUrl: config.clientTokenUrl,
+          revocationUrl: config.clientRevokeUrl,
+          clientId: config.outboundClientId,
+          clientSecretConfigured: Boolean(config.outboundClientSecret),
+          scopes: [...config.defaultOutboundScopes],
+          pkceMethod: "S256",
+          grantTypes: ["authorization_code", "refresh_token"],
+          responseTypes: ["code"],
+          tokenEndpointAuthMethod: config.outboundClientSecret ? "client_secret_post" : "none",
+        },
+        status,
+        outboundStatus,
+        inboundStatus,
+        connectedAt: latestConnectedAt,
+        lastRefreshedAt: latestRefreshedAt,
+        outboundConnectedAt: latestConnectedAt,
+        inboundConnectedAt,
+        canConnect: outboundReady,
+        // Receiving is initiated by the partner OAuth client.
+        canReceive: inboundReady,
+      };
+    },
+  ).filter((summary): summary is IntegrationSummary => summary !== null);
 
   // Keep legacy custom provider summaries for administrative compatibility only.
   const customRows = list.filter(
@@ -200,6 +216,7 @@ export async function listWorkspaceIntegrations(
       appId: row.app_id,
       name: row.provider_name,
       description: "مزود OAuth محفوظ ضمن مساحة العمل.",
+      tasks: ["نقل البيانات المصرح بها", "تحديث الحالات"],
       clientConfig: {
         baseUrl: row.issuer_url ?? null,
         metadataUrl: row.metadata_url ?? null,

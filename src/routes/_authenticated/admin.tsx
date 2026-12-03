@@ -25,7 +25,7 @@ const TABS = [
   { to: "/admin/pricing", label: "التسعير" },
   { to: "/admin/openai", label: "إعدادات OpenAI" },
   { to: "/admin/meta", label: "تطبيق Meta" },
-  { to: "/admin/oauth", label: "إدارة OAuth" },
+  { to: "/settings/oauth", label: "إدارة OAuth" },
   { to: "/admin/payments", label: "طلبات الشحن" },
   { to: "/admin/accounts", label: "الحسابات" },
   { to: "/admin/support-codes", label: "أكواد الدعم" },

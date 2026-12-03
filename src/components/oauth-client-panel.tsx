@@ -581,174 +581,122 @@ export function OAuthClientPanel({
           </details>
         )}
 
-        <details className="rounded-xl border border-border bg-card p-4">
-          <summary className="cursor-pointer list-none text-sm font-semibold [&::-webkit-details-marker]:hidden">
-            المزودات والاتصالات الحالية
-          </summary>
-          <div className="space-y-3 pt-4">
-            <p className="text-xs text-muted-foreground">
-              تظهر هنا التطبيقات المعتمدة والمهيأة فقط. تُدار إعدادات OAuth من مساحة الأدمن، ولا يُطلب
-              من المستخدم إدخال Client Secret أو أي بيانات تهيئة.
-            </p>
+        {!adminMode && (
+          <details className="rounded-xl border border-border bg-card p-4">
+            <summary className="cursor-pointer list-none text-sm font-semibold [&::-webkit-details-marker]:hidden">
+              التطبيقات المعتمدة والتكاملات
+            </summary>
+            <div className="space-y-3 pt-4">
+              <p className="text-xs text-muted-foreground">
+                تظهر هنا التطبيقات المعتمدة والمهيأة فقط. تُدار إعدادات OAuth من مساحة الأدمن، ولا
+                يُطلب من المستخدم إدخال Client Secret أو أي بيانات تهيئة.
+              </p>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              {visibleIntegrations.map((app) => {
-                const isBusy = busyApp === app.appId;
-                const connectedDate = formatConnectionDate(app.connectedAt);
-                const refreshedDate = formatConnectionDate(app.lastRefreshedAt);
-                return (
-                  <Card key={app.appId} className="border-border bg-card">
-                    <CardContent className="flex h-full flex-col justify-between gap-5 p-4 sm:p-5">
-                      <div className="space-y-3">
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="flex min-w-0 items-center gap-3">
-                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                              <Blocks className="h-5 w-5" />
+              <div className="space-y-3">
+                {visibleIntegrations.map((app) => {
+                  const isBusy = busyApp === app.appId;
+                  const connectedDate = formatConnectionDate(app.connectedAt);
+                  const refreshedDate = formatConnectionDate(app.lastRefreshedAt);
+                  return (
+                    <Card key={app.appId} className="border-border bg-card">
+                      <CardContent className="flex h-full flex-col justify-between gap-5 p-4 sm:p-5">
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-3">
+                              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                                <Blocks className="h-5 w-5" />
+                              </div>
+                              <div>
+                                <h3 className="break-words text-lg font-bold text-foreground">
+                                  {app.name}
+                                </h3>
+                                {connectedDate && (
+                                  <p className="text-xs text-muted-foreground">
+                                    متصل منذ {connectedDate}
+                                  </p>
+                                )}
+                                {refreshedDate && (
+                                  <p className="text-xs text-muted-foreground">
+                                    آخر تحديث للرمز: {refreshedDate}
+                                  </p>
+                                )}
+                              </div>
                             </div>
-                            <div>
-                              <h3 className="break-words text-lg font-bold text-foreground">
-                                {app.name}
-                              </h3>
-                              {connectedDate && (
-                                <p className="text-xs text-muted-foreground">
-                                  متصل منذ {connectedDate}
-                                </p>
-                              )}
-                              {refreshedDate && (
-                                <p className="text-xs text-muted-foreground">
-                                  آخر تحديث للرمز: {refreshedDate}
-                                </p>
-                              )}
-                            </div>
                           </div>
-                        </div>
-                        <p className="text-sm leading-relaxed text-muted-foreground">
-                          {app.description}
-                        </p>
-                        <dl className="grid gap-2 rounded-md bg-muted/50 p-3 text-xs sm:grid-cols-2">
-                          <div className="min-w-0">
-                            <dt className="font-semibold text-foreground">عنوان الخدمة</dt>
-                            <dd dir="ltr" className="break-all text-left text-muted-foreground">
-                              {app.clientConfig.baseUrl ?? "غير محدد"}
-                            </dd>
-                          </div>
-                          <div className="min-w-0">
-                            <dt className="font-semibold text-foreground">Authorization URL</dt>
-                            <dd dir="ltr" className="break-all text-left text-muted-foreground">
-                              {app.clientConfig.authorizationUrl ?? "غير مهيأ"}
-                            </dd>
-                          </div>
-                          <div className="min-w-0">
-                            <dt className="font-semibold text-foreground">Token URL</dt>
-                            <dd dir="ltr" className="break-all text-left text-muted-foreground">
-                              {app.clientConfig.tokenUrl ?? "غير مهيأ"}
-                            </dd>
-                          </div>
-                          <div className="min-w-0">
-                            <dt className="font-semibold text-foreground">Revocation URL</dt>
-                            <dd dir="ltr" className="break-all text-left text-muted-foreground">
-                              {app.clientConfig.revocationUrl ?? "غير مهيأ"}
-                            </dd>
-                          </div>
-                          <div className="min-w-0">
-                            <dt className="font-semibold text-foreground">Client ID</dt>
-                            <dd dir="ltr" className="break-all text-left text-muted-foreground">
-                              {app.clientConfig.clientId || "غير مهيأ"}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="font-semibold text-foreground">Client Secret</dt>
-                            <dd className="text-muted-foreground">
-                              {app.clientConfig.clientSecretConfigured
-                                ? "مهيأ على الخادم"
-                                : "غير مهيأ"}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="font-semibold text-foreground">Scopes</dt>
-                            <dd dir="ltr" className="break-words text-left text-muted-foreground">
-                              {app.clientConfig.scopes.length
-                                ? app.clientConfig.scopes.join(" ")
-                                : "لا توجد"}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="font-semibold text-foreground">التدفق والحماية</dt>
-                            <dd dir="ltr" className="break-words text-left text-muted-foreground">
-                              {app.clientConfig.grantTypes.join(", ")} ·{" "}
-                              {app.clientConfig.pkceMethod} ·{" "}
-                              {app.clientConfig.tokenEndpointAuthMethod}
-                            </dd>
-                          </div>
-                        </dl>
-                        {!app.canConnect && app.status !== "connected" && (
-                          <p className="text-xs text-amber-700 dark:text-amber-300">
-                            بيانات المزوّد غير مهيأة على الخادم؛ لا يمكن بدء التفويض الآن.
+                          <p className="text-sm leading-relaxed text-muted-foreground">
+                            {app.description}
                           </p>
-                        )}
-                      </div>
-
-                      <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
-                        <div className="space-y-2">
-                          <Button
-                            className="h-10 w-full text-sm"
-                            variant={app.outboundStatus === "connected" ? "outline" : "default"}
-                            disabled={isBusy || !app.canConnect}
-                            onClick={() => {
-                              if (app.outboundStatus === "connected") {
-                                setDisconnectDirection("outbound");
-                                setDisconnectTarget(app);
-                              } else void handleConnect(app);
-                            }}
-                          >
-                            {isBusy ? (
-                              <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />
-                            ) : (
-                              <Link2 className="ml-2 h-4 w-4" />
-                            )}
-                            {app.outboundStatus === "connected"
-                              ? "فصل الاتصال"
-                              : app.outboundStatus === "needs_reauth"
-                                ? "إعادة الاتصال"
-                                : "اتصال"}
-                          </Button>
-                          <div className="text-center">
-                            <StatusBadge status={app.outboundStatus} />
+                          <div className="rounded-lg bg-muted/50 p-3">
+                            <p className="mb-2 text-xs font-semibold text-foreground">
+                              ما الذي ينجزه التكامل؟
+                            </p>
+                            <ul className="space-y-1 text-sm text-muted-foreground">
+                              {app.tasks.map((task) => (
+                                <li key={task} className="flex items-center gap-2">
+                                  <CheckCircle2 className="h-3.5 w-3.5 text-primary" />
+                                  {task}
+                                </li>
+                              ))}
+                            </ul>
                           </div>
                         </div>
-                        <div className="space-y-2">
-                          <Button
-                            className="h-10 w-full text-sm"
-                            variant={app.inboundStatus === "connected" ? "outline" : "secondary"}
-                            disabled={isBusy || !app.canReceive}
-                            onClick={() => {
-                              if (app.inboundStatus === "connected") {
-                                setDisconnectDirection("inbound");
-                                setDisconnectTarget(app);
-                              } else handleReceive(app);
-                            }}
-                          >
-                            {isBusy ? (
-                              <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />
-                            ) : app.inboundStatus === "connected" ? (
-                              <Unlink className="ml-2 h-4 w-4" />
-                            ) : (
-                              <Link2 className="ml-2 h-4 w-4" />
-                            )}
-                            {app.inboundStatus === "connected" ? "فصل الاستقبال" : "استقبال"}
-                          </Button>
-                          <div className="text-center">
-                            <StatusBadge status={app.inboundStatus} />
+                        <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
+                          <div className="space-y-2">
+                            <Button
+                              className="h-10 w-full text-sm"
+                              variant={app.outboundStatus === "connected" ? "outline" : "default"}
+                              disabled={isBusy || !app.canConnect}
+                              onClick={() => {
+                                if (app.outboundStatus === "connected") {
+                                  setDisconnectDirection("outbound");
+                                  setDisconnectTarget(app);
+                                } else void handleConnect(app);
+                              }}
+                            >
+                              {isBusy ? (
+                                <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />
+                              ) : (
+                                <Link2 className="ml-2 h-4 w-4" />
+                              )}
+                              {app.outboundStatus === "connected"
+                                ? "فصل الاتصال"
+                                : app.outboundStatus === "needs_reauth"
+                                  ? "إعادة الاتصال"
+                                  : "اتصال"}
+                            </Button>
+                            <div className="text-center">
+                              <StatusBadge status={app.outboundStatus} />
+                            </div>
+                          </div>
+                          <div className="space-y-2">
+                            <Button
+                              className="h-10 w-full text-sm"
+                              variant={app.inboundStatus === "connected" ? "outline" : "secondary"}
+                              disabled
+                              onClick={() => handleReceive(app)}
+                            >
+                              {isBusy ? (
+                                <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />
+                              ) : app.inboundStatus === "connected" ? (
+                                <Unlink className="ml-2 h-4 w-4" />
+                              ) : (
+                                <Link2 className="ml-2 h-4 w-4" />
+                              )}
+                              استقبال
+                            </Button>
+                            <div className="text-center">
+                              <StatusBadge status={app.inboundStatus} />
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                );
-              })}
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        </details>
+          </details>
+        )}
 
         <Dialog
           open={disconnectTarget !== null}

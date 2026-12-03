@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { ShieldCheck, Link2, ServerCog } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,6 +16,9 @@ export const Route = createFileRoute("/_authenticated/admin/oauth")({
       { name: "description", content: "تشخيص وإدارة عملاء OAuth في Modrator." },
     ],
   }),
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/oauth" });
+  },
   loader: ({ context }) => context.queryClient.ensureQueryData(overviewQuery),
   component: OAuthAdminPage,
 });

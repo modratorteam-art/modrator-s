@@ -16,6 +16,7 @@ export type ApprovedAppPublicInfo = {
   appId: ApprovedAppId;
   name: string;
   description: string;
+  tasks: readonly string[];
 };
 
 export const APPROVED_APPS_PUBLIC: Record<ApprovedAppId, ApprovedAppPublicInfo> = {
@@ -23,16 +24,19 @@ export const APPROVED_APPS_PUBLIC: Record<ApprovedAppId, ApprovedAppPublicInfo> 
     appId: "modrator",
     name: "Modrator",
     description: "ربط مباشر وآمن بين Dafter وتطبيق Modrator.",
+    tasks: ["نقل الطلبات", "تحديث حالات الطلبات", "مزامنة العملاء"],
   },
   dafter: {
     appId: "dafter",
     name: "Dafter",
     description: "ربط مباشر وآمن بين Modrator وتطبيق Dafter.",
+    tasks: ["نقل الطلبات", "تحديث حالات الطلبات", "مزامنة المنتجات"],
   },
   kassebni: {
     appId: "kassebni",
     name: "Kassebni",
-    description: "ربط مباشر وآمن بين Dafter وتطبيق Kassebni.",
+    description: "ربط مباشر وآمن بين Modrator وتطبيق Kassebni.",
+    tasks: ["نقل الطلبات", "تحديث حالات الطلبات", "مزامنة حالات الشحن"],
   },
 };
 
@@ -73,6 +77,7 @@ export type IntegrationSummary = {
   appId: string;
   name: string;
   description: string;
+  tasks: readonly string[];
   clientConfig: {
     baseUrl: string | null;
     metadataUrl: string | null;
