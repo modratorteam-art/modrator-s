@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState, type FormEvent } from "react";
@@ -27,6 +27,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { OAuthClientPanel, oauthIntegrationsQueryOptions } from "@/components/oauth-client-panel";
+import { getPlatformRole } from "@/lib/billing.functions";
 import { OAUTH_SCOPES, type ApprovedAppId } from "@/lib/oauth/apps";
 import type { ManagedOAuthClient } from "@/lib/oauth/admin.server";
 import {
@@ -54,6 +55,10 @@ export const Route = createFileRoute("/_authenticated/settings/oauth")({
       },
     ],
   }),
+  beforeLoad: async () => {
+    const role = await getPlatformRole();
+    if (!role.isAdmin) throw redirect({ to: "/app" });
+  },
   loader: async ({ context }) => {
     await Promise.all([
       context.queryClient.ensureQueryData(overviewQueryOptions),

@@ -349,7 +349,7 @@ export async function exchangeAuthorizationCode(
         last_refreshed_at: nowIso,
         revoked_at: null,
       },
-      { onConflict: "workspace_id,app_id,direction" },
+      { onConflict: "workspace_id,owner_user_id,app_id,direction" },
     )
     .select("id")
     .single();

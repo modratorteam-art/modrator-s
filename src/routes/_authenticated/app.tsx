@@ -167,7 +167,6 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
     { to: "/app/api", label: "الاتصال بالـ API" },
     { to: "/app/settings", label: "الإعدادات" },
     { to: "/settings/integrations", label: "تكاملات OAuth" },
-    { to: "/settings/oauth", label: "إدارة OAuth" },
   ];
   const nav = [
     { to: "/app", label: "الرئيسية", exact: true },

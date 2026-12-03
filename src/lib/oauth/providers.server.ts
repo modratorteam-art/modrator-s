@@ -440,7 +440,7 @@ export async function saveOAuthProvider(
         grant_types: ["authorization_code", "refresh_token"],
         response_types: ["code"],
       },
-      { onConflict: "workspace_id,app_id,direction" },
+      { onConflict: "workspace_id,owner_user_id,app_id,direction" },
     )
     .select("id")
     .single();
