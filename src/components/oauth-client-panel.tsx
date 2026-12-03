@@ -307,15 +307,20 @@ export function OAuthClientPanel({
   }
 
   return (
-    <section className="rounded-xl border border-border bg-card p-4 sm:p-5" dir="rtl">
-      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+    <details className="rounded-xl border border-border bg-card p-4 sm:p-5" dir="rtl">
+      <summary className="flex cursor-pointer list-none flex-col gap-1 sm:flex-row sm:items-center sm:justify-between [&::-webkit-details-marker]:hidden">
         <span className="text-lg font-semibold text-foreground">{title}</span>
         <span className="text-xs text-muted-foreground">إدارة الاتصال بالمزودات الخارجية</span>
-      </div>
+      </summary>
       <div className="space-y-3 pt-4">
         <p className="text-sm text-muted-foreground">{subtitle}</p>
 
-        <Card>
+        <details className="rounded-xl border border-border bg-card p-4">
+          <summary className="cursor-pointer list-none text-sm font-semibold [&::-webkit-details-marker]:hidden">
+            إعداد مزود OAuth يدويًا
+            <span className="mr-2 text-xs font-normal text-muted-foreground">(اختياري)</span>
+          </summary>
+        <Card className="mt-4">
           <CardContent className="space-y-4 p-4">
             <div>
               <h3 className="font-semibold">
@@ -508,9 +513,14 @@ export function OAuthClientPanel({
             </form>
           </CardContent>
         </Card>
+        </details>
 
         {callbackUrl !== undefined && (
-          <Card>
+          <details className="rounded-xl border border-border bg-card p-4">
+            <summary className="cursor-pointer list-none text-sm font-semibold [&::-webkit-details-marker]:hidden">
+              رابط Callback الخاص بـ Modrator
+            </summary>
+          <Card className="mt-4">
             <CardContent className="space-y-3 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-medium">
@@ -542,8 +552,14 @@ export function OAuthClientPanel({
               </p>
             </CardContent>
           </Card>
+          </details>
         )}
 
+        <details className="rounded-xl border border-border bg-card p-4">
+          <summary className="cursor-pointer list-none text-sm font-semibold [&::-webkit-details-marker]:hidden">
+            المزودات والاتصالات الحالية
+          </summary>
+        <div className="space-y-3 pt-4">
         <p className="text-xs text-muted-foreground">
           تظهر التطبيقات المدمجة وإعدادات المزودات التي أضفتها هنا. لا يُعرض Client Secret أو أي رمز
           محفوظ؛ تعديل اتصال قائم متاح من بطاقته.
@@ -707,6 +723,8 @@ export function OAuthClientPanel({
             );
           })}
         </div>
+        </div>
+        </details>
 
         <Dialog
           open={disconnectTarget !== null}
@@ -741,6 +759,6 @@ export function OAuthClientPanel({
           </DialogContent>
         </Dialog>
       </div>
-    </section>
+    </details>
   );
 }

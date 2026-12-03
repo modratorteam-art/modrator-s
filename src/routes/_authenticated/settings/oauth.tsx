@@ -525,12 +525,12 @@ function OAuthAdminPage() {
               </section>
             </details>
 
-            <section className="space-y-3">
-              <SectionTitle
-                title={editing ? `تعديل تسجيل: ${editing.name}` : "تسجيل تطبيق طرفي"}
-                subtitle="كل تطبيق يحصل على Client ID وسر مستقلين وروابط عودة وصلاحيات محددة."
-              />
-              <Card>
+            <details className="rounded-xl border border-border bg-card p-4">
+              <summary className="cursor-pointer list-none text-sm font-semibold [&::-webkit-details-marker]:hidden">
+                {editing ? `تعديل تسجيل: ${editing.name}` : "تسجيل تطبيق طرفي"}
+                <span className="mr-2 text-xs font-normal text-muted-foreground">إضافة أو تعديل تطبيق</span>
+              </summary>
+              <Card className="mt-4">
                 <CardContent className="p-4 md:p-6">
                   <form onSubmit={submitForm} className="space-y-4">
                     <div className="grid gap-4 sm:grid-cols-2">
@@ -668,7 +668,7 @@ function OAuthAdminPage() {
                   </form>
                 </CardContent>
               </Card>
-            </section>
+            </details>
 
             {secretText && (
               <div className="rounded-xl border border-primary/30 bg-primary/5 p-4">
@@ -700,7 +700,14 @@ function OAuthAdminPage() {
               </div>
             )}
 
-            <section className="space-y-3">
+            <details className="rounded-xl border border-border bg-card p-4">
+              <summary className="cursor-pointer list-none text-sm font-semibold [&::-webkit-details-marker]:hidden">
+                التسجيلات المُدارة
+                <span className="mr-2 text-xs font-normal text-muted-foreground">
+                  {displayedClients.length} من {data.clients.length} ظاهر
+                </span>
+              </summary>
+              <section className="space-y-3 pt-4">
               <SectionTitle
                 title="التسجيلات المُدارة"
                 subtitle={`${displayedClients.length} من ${data.clients.length} تسجيل ظاهر — الأسرار لا تُرسل في قائمة التسجيلات.`}
@@ -840,7 +847,8 @@ function OAuthAdminPage() {
                   ))}
                 </div>
               )}
-            </section>
+              </section>
+            </details>
 
             {unimportedLegacyClients.length > 0 && (
               <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
@@ -860,12 +868,12 @@ function OAuthAdminPage() {
               </div>
             )}
             {selectedClient && transferBundle && (
-              <section className="space-y-3">
-                <SectionTitle
-                  title="حزمة الربط الجاهزة للتسليم"
-                  subtitle="العنصر الأساسي للتسليم: انسخ كل الروابط وClient ID دفعة واحدة. Client Secret لا يُضمَّن إلا بعد كشفه صراحة."
-                />
-                <Card>
+              <details className="rounded-xl border border-primary/30 bg-primary/5 p-4">
+                <summary className="cursor-pointer list-none text-sm font-semibold text-primary [&::-webkit-details-marker]:hidden">
+                  حزمة الربط الجاهزة للتسليم
+                  <span className="mr-2 text-xs font-normal text-muted-foreground">نسخ الروابط وClient ID</span>
+                </summary>
+                <Card className="mt-4">
                   <CardContent className="space-y-4 p-4 md:p-6">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
@@ -950,7 +958,7 @@ function OAuthAdminPage() {
                     </p>
                   </CardContent>
                 </Card>
-              </section>
+              </details>
             )}
 
             <div className="flex items-start gap-2 rounded-lg border p-3 text-xs text-muted-foreground">
