@@ -123,19 +123,8 @@ export async function listWorkspaceIntegrations(
   if (error) throw error;
 
   const list = (rows ?? []) as ConnectionRow[];
-  let centralRegistryAvailable = true;
-  try {
-    const { error: registryError } = await db
-      .from("oauth_partner_providers")
-      .select("app_id")
-      .limit(1);
-    centralRegistryAvailable = !registryError;
-  } catch {
-    centralRegistryAvailable = false;
-  }
   const integrations = APPROVED_APP_IDS.map(async (appId): Promise<IntegrationSummary | null> => {
     const centralConfig = await getOAuthProviderConfig(userId, workspace.id, appId, db);
-    if (centralRegistryAvailable && !centralConfig) return null;
     const legacyConfig = getApprovedAppConfig(appId);
     const config: OAuthProviderConfig = centralConfig ?? {
       appId,
@@ -155,7 +144,7 @@ export async function listWorkspaceIntegrations(
       responseTypes: ["code"],
       hasConfiguredSecret: Boolean(legacyConfig.outboundClientSecret),
       outboundEnabled: true,
-      inboundEnabled: true,
+      inboundEnabled: legacyConfig.allowedRedirectUris.length > 0,
     };
     const outboundReady = Boolean(
       config.outboundEnabled &&
@@ -164,7 +153,7 @@ export async function listWorkspaceIntegrations(
       config.baseUrl &&
       (config.outboundClientSecret || config.tokenEndpointAuthMethod === "none"),
     );
-    if (!outboundReady) return null;
+    if (!outboundReady && !config.inboundEnabled) return null;
     const appRows = list.filter((row) => row.app_id === appId);
     const outboundRows = appRows.filter((row) => row.direction === "outbound");
     const inboundRows = appRows.filter((row) => row.direction === "inbound");
@@ -230,6 +219,63 @@ export async function listWorkspaceIntegrations(
   const resolvedIntegrations = (await Promise.all(integrations)).filter(
     (summary): summary is IntegrationSummary => summary !== null,
   );
+
+  // Active OAuth Server clients are already approved by an administrator for inbound access.
+  // Expose them to the account owner even when no outbound partner registry row exists.
+  const { data: inboundApps, error: inboundAppsError } = await db
+    .from("oauth_server_clients")
+    .select("app_id, name, description, allowed_scopes, is_active")
+    .eq("is_active", true)
+    .limit(100);
+  if (inboundAppsError) throw inboundAppsError;
+  for (const app of inboundApps ?? []) {
+    const appId = String(app.app_id);
+    if (resolvedIntegrations.some((item) => item.appId === appId)) continue;
+    const inboundRows = list.filter((row) => row.app_id === appId && row.direction === "inbound");
+    const inboundStatus: IntegrationStatus = inboundRows.some((row) => row.status === "connected")
+      ? "connected"
+      : inboundRows.some((row) => row.status === "needs_reauth")
+        ? "needs_reauth"
+        : "disconnected";
+    const inboundConnectedAt = inboundRows
+      .filter((row) => row.status === "connected")
+      .map((row) => row.connected_at)
+      .filter((value): value is string => Boolean(value))
+      .sort()
+      .at(-1) ?? null;
+    const scopes = Array.isArray(app.allowed_scopes) ? app.allowed_scopes.map(String) : [];
+    resolvedIntegrations.push({
+      appId,
+      name: String(app.name),
+      description: String(app.description ?? "تطبيق معتمد لاستقبال البيانات من حسابك."),
+      tasks: ["استقبال البيانات المصرح بها", "إدارة الاتصال الوارد"],
+      clientConfig: {
+        baseUrl: null,
+        metadataUrl: null,
+        authorizationUrl: null,
+        tokenUrl: null,
+        revocationUrl: null,
+        clientId: "",
+        clientSecretConfigured: false,
+        scopes,
+        pkceMethod: "S256",
+        grantTypes: ["authorization_code", "refresh_token"],
+        responseTypes: ["code"],
+        tokenEndpointAuthMethod: "none",
+      },
+      status: inboundStatus,
+      outboundStatus: "disconnected",
+      inboundStatus,
+      connectedAt: inboundConnectedAt,
+      lastRefreshedAt: null,
+      outboundConnectedAt: null,
+      inboundConnectedAt,
+      outboundEnabled: false,
+      inboundEnabled: true,
+      canConnect: false,
+      canReceive: true,
+    });
+  }
 
   // Keep legacy custom provider summaries for administrative compatibility only.
   const customRows = list.filter(
@@ -733,7 +779,8 @@ export async function disconnectAppIntegration(
   params: { userId: string; appId: string; direction?: "inbound" | "outbound" },
   deps?: { db?: AdminDb; fetchImpl?: typeof fetch; lookupImpl?: OAuthDestinationResolver },
 ): Promise<{ ok: true; appId: string } | { ok: false; code: string; message: string }> {
-  if (!isApprovedAppId(params.appId) && !isCustomOAuthProviderId(params.appId)) {
+  const isInboundServerClient = /^partner_[A-Za-z0-9_-]{8,}$/i.test(params.appId);
+  if (!isApprovedAppId(params.appId) && !isCustomOAuthProviderId(params.appId) && !isInboundServerClient) {
     return { ok: false, code: "unapproved_app", message: "معرّف مزود OAuth غير صالح." };
   }
 
@@ -741,8 +788,6 @@ export async function disconnectAppIntegration(
   const fetchImpl = deps?.fetchImpl ?? fetch;
   const workspace = await ensureUserWorkspace(db, params.userId);
   const direction = params.direction ?? "outbound";
-  const config = await resolveOutboundConfig(params.userId, workspace.id, params.appId, db);
-  if (!config) return { ok: false, code: "provider_not_found", message: "إعداد المزود غير موجود." };
   const nowIso = new Date().toISOString();
 
   if (direction === "inbound") {
@@ -751,7 +796,7 @@ export async function disconnectAppIntegration(
       .update({ revoked_at: nowIso })
       .eq("workspace_id", workspace.id)
       .eq("owner_user_id", params.userId)
-      .eq("app_id", config.appId)
+      .eq("app_id", params.appId)
       .is("revoked_at", null);
     if (tokenError) throw tokenError;
     const { error: connectionError } = await db
@@ -759,19 +804,22 @@ export async function disconnectAppIntegration(
       .update({ status: "disconnected", revoked_at: nowIso })
       .eq("workspace_id", workspace.id)
       .eq("owner_user_id", params.userId)
-      .eq("app_id", config.appId)
+      .eq("app_id", params.appId)
       .eq("direction", "inbound");
     if (connectionError) throw connectionError;
     await logOAuthAuditEvent(db, {
       workspaceId: workspace.id,
       ownerUserId: params.userId,
       actorUserId: params.userId,
-      appId: config.appId,
+      appId: params.appId,
       direction: "inbound",
       eventType: "integration_disconnected",
     });
-    return { ok: true, appId: config.appId };
+    return { ok: true, appId: params.appId };
   }
+
+  const config = await resolveOutboundConfig(params.userId, workspace.id, params.appId, db);
+  if (!config) return { ok: false, code: "provider_not_found", message: "إعداد المزود غير موجود." };
 
   // 1. Revoke & wipe outbound client secrets if present
   const { data: outboundConn } = await db

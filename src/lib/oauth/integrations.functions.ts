@@ -10,14 +10,14 @@ const appIdSchema = z.object({
   appId: z
     .string()
     .max(64)
-    .regex(/^(modrator|dafter|kassebni|custom_[0-9a-f-]{36})$/i),
+    .regex(/^(modrator|dafter|kassebni|custom_[0-9a-f-]{36}|partner_[A-Za-z0-9_-]{8,})$/i),
 });
 
 const providerInputSchema = z.object({
   appId: z.string().max(64).optional(),
   name: z.string().trim().min(1).max(120),
   outboundEnabled: z.boolean().optional().default(true),
-  inboundEnabled: z.boolean().optional().default(false),
+  inboundEnabled: z.boolean().optional().default(true),
   issuerUrl: z.string().max(2048).optional(),
   metadataUrl: z.string().max(2048).optional(),
   authorizationUrl: z.string().max(2048).optional(),
