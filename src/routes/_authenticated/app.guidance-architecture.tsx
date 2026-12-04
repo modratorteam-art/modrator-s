@@ -4,8 +4,10 @@ import { useScope } from "@/lib/scope";
 import { guidanceCapabilitiesQuery } from "@/lib/guidance";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { PageHeader } from "@/components/app/states";
 import { GUIDANCE_ARCHITECTURE_STEPS } from "@/core/guidance/architecture";
+import { ChevronDown } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/app/guidance-architecture")({
   head: () => ({
@@ -21,99 +23,109 @@ function GuidanceArchitecturePage() {
   const scope = useScope();
   const q = useQuery(guidanceCapabilitiesQuery(scope));
   return (
-    <div dir="rtl" className="min-w-0 max-w-full space-y-5 overflow-x-hidden">
+    <div dir="rtl" className="w-full min-w-0 max-w-full space-y-4">
       <PageHeader
         title="معمارية إنشاء بطاقات التوجيه"
-        subtitle="مرآة تنفيذية للمسار الفعلي: المصدر المشترك نفسه يعرّف الكود وتعليمات AI والحقول التي تعرضها هذه الصفحة."
+        subtitle="تعرّف على كيفية تحويل تعليمات متجرك إلى توجيهات تساعد فريقك في الرد على العملاء."
       />
       <div className="space-y-4">
         {GUIDANCE_ARCHITECTURE_STEPS.map((step) => (
-          <Card key={step.id} className="min-w-0 border border-border/70">
-            <div className="border-b bg-muted/20 p-4 sm:p-5">
+          <Card
+            key={step.id}
+            className="w-full min-w-0 overflow-hidden rounded-xl border border-border/70"
+          >
+            <div className="border-b bg-muted/20 p-3 sm:p-5">
               <div className="flex items-start gap-3">
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
                   {step.number}
                 </span>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="font-display text-lg font-bold">{step.name}</h2>
-                    {step.aiInstructions ? <Badge>تحتوي على AI</Badge> : null}
+                    <h2 className="min-w-0 break-words font-display text-lg font-bold [overflow-wrap:anywhere]">
+                      {step.name}
+                    </h2>
+                    {step.aiInstructions ? <Badge>تحليل ذكي</Badge> : null}
                   </div>
                   <p className="mt-2 text-sm leading-7 text-muted-foreground">{step.philosophy}</p>
                 </div>
               </div>
             </div>
-            <div className="grid gap-4 p-4 sm:p-5 lg:grid-cols-2">
-              <ArchitectureInputs fields={step.inputs} />
-              <ArchitectureList title="المخرجات الفعلية" items={step.outputs} />
-              {step.aiInstructions ? (
-                <div className="lg:col-span-2">
-                  <h3 className="mb-2 text-sm font-bold">تعليمات الـ AI الفعلية</h3>
-                  <pre className="max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg border bg-muted/30 p-3 text-xs leading-6 text-muted-foreground">
-                    {step.aiInstructions}
-                  </pre>
-                </div>
-              ) : null}
-              <ArchitectureList title="مواضع التنفيذ في الكود" items={step.codePaths} mono />
-              {step.databasePaths ? (
-                <ArchitectureList
-                  title="مواضع التنفيذ في قاعدة البيانات"
-                  items={step.databasePaths}
-                  mono
-                />
-              ) : null}
+            <div className="grid w-full min-w-0 gap-3 p-3 sm:p-5 lg:grid-cols-2">
+              <BusinessInputs fields={step.businessInputs} />
+              <ArchitectureList title="ما الذي ينجزه النظام؟" items={step.businessOutputs} />
+              <Collapsible className="min-w-0 lg:col-span-2">
+                <CollapsibleTrigger className="flex w-full min-w-0 items-center justify-between gap-3 rounded-lg border bg-muted/20 p-3 text-right text-sm font-semibold hover:bg-muted/40">
+                  <span className="min-w-0 flex-1">تفاصيل تقنية للمطورين والمراجعة الهندسية</span>
+                  <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
+                </CollapsibleTrigger>
+                <CollapsibleContent className="mt-3 min-w-0 space-y-4">
+                  <ArchitectureInputs fields={step.inputs} />
+                  <ArchitectureList title="المخرجات التقنية" items={step.outputs} />
+                  {step.aiInstructions ? (
+                    <div className="min-w-0">
+                      <h3 className="mb-2 text-sm font-bold">تعليمات التحليل الآلي</h3>
+                      <pre
+                        dir="ltr"
+                        className="w-full min-w-0 max-w-full whitespace-pre-wrap break-all [overflow-wrap:anywhere] rounded-lg border bg-muted/30 p-3 text-left text-xs leading-6 text-muted-foreground"
+                      >
+                        {step.aiInstructions}
+                      </pre>
+                    </div>
+                  ) : null}
+                  <ArchitectureList title="مسارات التنفيذ البرمجية" items={step.codePaths} mono />
+                  {step.databasePaths ? (
+                    <ArchitectureList
+                      title="مواضع التنفيذ في قاعدة البيانات"
+                      items={step.databasePaths}
+                      mono
+                    />
+                  ) : null}
+                </CollapsibleContent>
+              </Collapsible>
             </div>
           </Card>
         ))}
       </div>
-      <Card className="min-w-0 p-4 sm:p-5">
-        <h2 className="font-display text-lg font-bold">ما الذي تتكوّن منه بطاقة التوجيه؟</h2>
-        <p className="mt-2 text-sm leading-7 text-muted-foreground">
-          هذه هي المعلومات التي يحتاجها النظام لبناء بطاقة مفهومة وقابلة للتنفيذ، مكتوبة بلغة
-          المستخدم وليست بلغة البرمجة.
-        </p>
-        <div className="mt-4 grid min-w-0 gap-2 sm:grid-cols-2">
-          {(GUIDANCE_ARCHITECTURE_STEPS.at(2)?.inputs.slice(2) ?? []).map((field) => (
-            <div key={field.name} className="min-w-0 rounded-lg border bg-background p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-bold">{humanInputLabel(field.name)}</h3>
-                <Badge variant="outline">{field.required ? "مطلوبة" : "اختيارية"}</Badge>
-              </div>
-              <p className="mt-2 break-words text-sm leading-6 text-muted-foreground">
-                {humanInputDescription(field)}
-              </p>
-            </div>
-          ))}
-        </div>
-      </Card>
-      <Card className="p-4">
-        <h2 className="font-display text-lg font-bold">نقاط الفشل والحماية</h2>
-        <ul className="mt-3 list-inside list-disc space-y-2 text-sm leading-7 text-muted-foreground">
-          <li>مخرجات AI غير الصالحة تُرفض قبل الحفظ.</li>
-          <li>لا يمكن إسناد بطاقة إلى مرحلة غير موجودة في سجل القدرات.</li>
-          <li>بطاقة routing_override لا تنفذ إلا الإحالة الآمنة الحالية.</li>
+      <Card className="w-full min-w-0 overflow-hidden rounded-xl border border-border/70 p-3 sm:p-5">
+        <h2 className="font-display text-base font-bold sm:text-lg">
+          نقاط الأمان وضمان استقرار المتجر
+        </h2>
+        <ul className="mt-3 list-inside list-disc space-y-2 text-xs leading-6 text-muted-foreground sm:text-sm sm:leading-7">
           <li>
-            تبقى autoReplyGate وidempotency وClaims Verification ضوابط نهائية لا تتجاوزها البطاقات.
+            تجاهل أي مخرجات غير منطقية أو تالفة من الذكاء الاصطناعي قبل وصولها إلى قاعدة البيانات.
+          </li>
+          <li>منع حفظ أي بطاقة لا تنتمي إلى مسارات العمل المعتمدة داخل المتجر.</li>
+          <li>بطاقات التحويل لا تنفذ إلا الإحالة الآمنة المعتمدة إلى الموظف البشري.</li>
+          <li>
+            بوابة الإرسال، ومنع تكرار حفظ البطاقة، والتحقق من مطابقة الأسعار والوعود للكتالوج ضوابط
+            حتمية لا تتجاوزها أي بطاقة توجيه.
           </li>
         </ul>
       </Card>
-      <Card className="p-4">
-        <h2 className="font-display text-lg font-bold">سجل القدرات الفعلي</h2>
-        <div className="mt-3 grid gap-2 md:grid-cols-3">
+      <Card className="w-full min-w-0 overflow-hidden rounded-xl border border-border/70 p-3 sm:p-5">
+        <h2 className="font-display text-lg font-bold">المهام التي يستطيع النظام تنفيذها</h2>
+        <div className="mt-3 grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {(q.data ?? []).map((c) => (
-            <div key={c.id} className="rounded-lg border p-3 text-sm">
-              <div className="flex items-center justify-between">
-                <b>{c.id}</b>
-                <Badge variant="outline">{c.stage}</Badge>
-              </div>
-              <p className="mt-2 text-muted-foreground">{c.responsibility}</p>
-              <p className="mt-2 text-xs">التأثير: {c.effect}</p>
+            <div key={c.id} className="w-full min-w-0 rounded-lg border p-2.5 text-sm sm:p-3">
+              <p className="break-words [overflow-wrap:anywhere] font-semibold text-muted-foreground">
+                {c.responsibility}
+              </p>
+              <p className="mt-2 text-xs">المهمة: {capabilityEffectLabel(c.effect)}</p>
             </div>
           ))}
         </div>
       </Card>
     </div>
   );
+}
+
+function capabilityEffectLabel(effect: "facts" | "behavior" | "safe_routing") {
+  const labels = {
+    facts: "إضافة معلومات موثوقة إلى الرد",
+    behavior: "توجيه طريقة صياغة الرد",
+    safe_routing: "إحالة الحالة إلى موظف بأمان",
+  };
+  return labels[effect];
 }
 
 function ArchitectureList({
@@ -126,15 +138,37 @@ function ArchitectureList({
   mono?: boolean;
 }) {
   return (
-    <div>
+    <div className="w-full min-w-0">
       <h3 className="mb-2 text-sm font-bold">{title}</h3>
-      <ul dir={mono ? "ltr" : "rtl"} className="space-y-2">
+      <ul className="w-full min-w-0 space-y-2">
         {items.map((item) => (
           <li
             key={item}
-            className={`max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg border bg-background p-3 text-xs leading-6 ${mono ? "font-mono text-left" : ""}`}
+            dir={mono ? "ltr" : "rtl"}
+            className={`w-full min-w-0 max-w-full whitespace-pre-wrap break-all [overflow-wrap:anywhere] rounded-lg border bg-background p-3 text-xs leading-6 ${mono ? "font-mono text-left" : ""}`}
           >
             {item}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function BusinessInputs({ fields }: { fields: readonly { label: string; description: string }[] }) {
+  return (
+    <div className="w-full min-w-0">
+      <h3 className="mb-2 text-sm font-bold">ما الذي يحتاجه النظام؟</h3>
+      <ul className="w-full min-w-0 space-y-2">
+        {fields.map((field) => (
+          <li
+            key={field.label}
+            className="w-full min-w-0 rounded-lg border bg-background p-3 text-xs leading-6"
+          >
+            <p className="break-words font-semibold [overflow-wrap:anywhere]">{field.label}</p>
+            <p className="mt-1 break-words text-muted-foreground [overflow-wrap:anywhere]">
+              {field.description}
+            </p>
           </li>
         ))}
       </ul>
@@ -152,12 +186,19 @@ function ArchitectureInputs({
       <h3 className="mb-2 text-sm font-bold">المدخلات</h3>
       <div className="space-y-2">
         {fields.map((field) => (
-          <div key={field.name} className="min-w-0 rounded-lg border bg-background p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="font-bold">{humanInputLabel(field.name)}</h4>
-              <Badge variant="outline">{field.required ? "مطلوبة" : "اختيارية"}</Badge>
+          <div
+            key={field.name}
+            className="w-full min-w-0 rounded-lg border bg-background p-2.5 sm:p-3"
+          >
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+              <h4 className="min-w-0 flex-1 break-words font-bold [overflow-wrap:anywhere]">
+                {humanInputLabel(field.name)}
+              </h4>
+              <Badge className="shrink-0" variant="outline">
+                {field.required ? "مطلوبة" : "اختيارية"}
+              </Badge>
             </div>
-            <p className="mt-1 break-words text-xs leading-6 text-muted-foreground">
+            <p className="mt-1 break-words text-xs leading-6 text-muted-foreground [overflow-wrap:anywhere]">
               {humanInputDescription(field)}
             </p>
           </div>

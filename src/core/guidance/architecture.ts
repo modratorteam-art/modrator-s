@@ -12,6 +12,8 @@ export type GuidanceArchitectureStep = {
   number: string;
   name: string;
   philosophy: string;
+  businessInputs: { label: string; description: string }[];
+  businessOutputs: string[];
   inputs: ArchitectureField[];
   outputs: string[];
   aiInstructions?: string;
@@ -78,9 +80,21 @@ export const GUIDANCE_ARCHITECTURE_STEPS: readonly GuidanceArchitectureStep[] = 
   {
     id: "receive",
     number: "01",
-    name: "الاستقبال وإنشاء سجل المصدر",
+    name: "استلام تعليمات المتجر",
     philosophy:
-      "لا نحلل نصًا مجهول المصدر: نحفظ النص الأصلي أولًا ونربطه بمساحة العمل والمستخدم حتى تبقى كل بطاقة قابلة للتتبع.",
+      "نحفظ ما يكتبه المدير أولًا حتى تبقى كل بطاقة مرتبطة بمصدرها ويمكن الرجوع إليها لاحقًا.",
+    businessInputs: [
+      { label: "تعليمات المتجر", description: "النص الذي يضيفه المدير لتحويله إلى توجيهات عملية." },
+      { label: "مساحة العمل", description: "المتجر الذي ستُحفظ فيه التعليمات وبطاقاتها." },
+      {
+        label: "صلاحية الإدارة",
+        description: "تأكيد أن من يضيف التعليمات مخوّل بإدارة إعدادات المتجر.",
+      },
+    ],
+    businessOutputs: [
+      "حفظ نص التعليمات للرجوع إليه ومراجعة مصدر البطاقات.",
+      "إنشاء سجل متابعة يوضح حالة التحليل والحفظ.",
+    ],
     inputs: [
       {
         name: "workspaceId",
@@ -125,9 +139,20 @@ export const GUIDANCE_ARCHITECTURE_STEPS: readonly GuidanceArchitectureStep[] = 
   {
     id: "ai-analysis",
     number: "02",
-    name: "التحليل الطبيعي عبر AI",
+    name: "فهم تعليمات المتجر",
     philosophy:
-      "الذكاء الاصطناعي يحلل النص، لكنه لا يعرّف قدرات جديدة ولا يملك صلاحية تجاوز المسارات المنفذة.",
+      "يستخرج النظام معنى التعليمات ويقترح توجيهات مناسبة، بينما تبقى صلاحيات المتجر وقواعده ثابتة.",
+    businessInputs: [
+      { label: "نص المدير", description: "التوجيهات والمعلومات التي كتبها صاحب المتجر." },
+      {
+        label: "المنتجات المسجلة",
+        description: "أسماء المنتجات ومعرّفاتها لمساعدة النظام على ربط التوجيه بالمنتج الصحيح.",
+      },
+    ],
+    businessOutputs: [
+      "اقتراح بطاقات مستقلة للحقائق المشروطة وقواعد الرد والإحالة.",
+      "تسجيل استخدام التحليل لمتابعة التكلفة والنتيجة.",
+    ],
     inputs: [
       {
         name: "scope.workspace_id",
@@ -170,9 +195,17 @@ export const GUIDANCE_ARCHITECTURE_STEPS: readonly GuidanceArchitectureStep[] = 
   {
     id: "atomic-decomposition",
     number: "03",
-    name: "التفكيك إلى بطاقات ذرية",
+    name: "تقسيم التعليمات إلى بطاقات مستقلة",
     philosophy:
-      "كل معلومة أو قاعدة مستقلة تصبح سجلًا مستقلًا قابلًا للتعديل والتفعيل والتعطيل والحذف دون التأثير على البطاقات الأخرى.",
+      "تُفصل كل معلومة أو قاعدة في بطاقة مستقلة حتى يمكن تعديلها أو إيقافها دون التأثير على غيرها.",
+    businessInputs: [
+      { label: "التعليمات المحللة", description: "المعنى الذي استخلصه النظام من نص المدير." },
+      { label: "كل قاعدة أو معلومة", description: "تُفحص كل بطاقة على حدة قبل قبولها." },
+    ],
+    businessOutputs: [
+      "بطاقة مستقلة لكل معلومة أو قاعدة حتى يسهل تعديلها أو إيقافها.",
+      "الاحتفاظ بتوجيه آمن عند تعذر فهم النص، دون عرض أخطاء تقنية للمدير.",
+    ],
     inputs: [
       {
         name: "result.text",
@@ -202,9 +235,24 @@ export const GUIDANCE_ARCHITECTURE_STEPS: readonly GuidanceArchitectureStep[] = 
   {
     id: "classification",
     number: "04",
-    name: "التصنيف وربط القدرة التنفيذية",
+    name: "تحديد نوع التوجيه ومكان تطبيقه",
     philosophy:
-      "النوع والنطاق ليسا وصفًا بصريًا فقط؛ كل بطاقة يجب أن ترتبط بمسار موجود فعلًا في Capability Registry.",
+      "يحدد النظام نوع التوجيه والموقف الذي ينطبق فيه، ثم يربطه بمهمة معتمدة داخل المتجر.",
+    businessInputs: [
+      {
+        label: "نوع التوجيه",
+        description: "هل هي معلومة، قاعدة لطريقة الرد، أم إحالة إلى فريق العمل؟",
+      },
+      { label: "الموقف المقصود", description: "مثل منتج أو شحن أو شراء أو متابعة طلب أو استيضاح." },
+      {
+        label: "طريقة التطبيق",
+        description: "يربط النظام البطاقة بمهمة موجودة وآمنة داخل المتجر.",
+      },
+    ],
+    businessOutputs: [
+      "تحديد مكان تطبيق التوجيه داخل رحلة المحادثة.",
+      "منع إنشاء مسارات جديدة أو إحالات غير معتمدة من النص وحده.",
+    ],
     inputs: [
       {
         name: "card_type",
@@ -247,9 +295,21 @@ export const GUIDANCE_ARCHITECTURE_STEPS: readonly GuidanceArchitectureStep[] = 
   {
     id: "validation",
     number: "05",
-    name: "التحقق الأمني والمخطط",
+    name: "فحص صحة التوجيه وحماية البيانات",
     philosophy:
-      "التحقق يتم قبل الحفظ وعلى طبقتين: Zod في الكود ثم قيود PostgreSQL وRLS؛ البطاقة لا تصبح حقيقة لمجرد أن AI اقترحها.",
+      "تُراجع بيانات البطاقة والمنتج والصلاحيات قبل الحفظ؛ اقتراح النظام وحده لا يجعله حقيقة معتمدة.",
+    businessInputs: [
+      { label: "بيانات البطاقة", description: "عنوان واضح ونوع ونطاق ونص التوجيه وشروط تطبيقه." },
+      {
+        label: "المنتج المرتبط",
+        description: "إذا تعلقت البطاقة بمنتج، يجب أن يكون موجودًا ونشطًا في المتجر نفسه.",
+      },
+      { label: "صلاحيات المستخدم", description: "تُحفظ البطاقات وتُدار ضمن صلاحيات مساحة العمل." },
+    ],
+    businessOutputs: [
+      "قبول البطاقات المكتملة والمرتبطة ببيانات صحيحة فقط.",
+      "رفض أي منتج أو توجيه غير مسموح به في مساحة العمل.",
+    ],
     inputs: [
       {
         name: "guidanceCardInputSchema",
@@ -291,9 +351,16 @@ export const GUIDANCE_ARCHITECTURE_STEPS: readonly GuidanceArchitectureStep[] = 
   {
     id: "persistence",
     number: "06",
-    name: "الحفظ والتتبع",
-    philosophy:
-      "الحفظ يحافظ على علاقة المصدر بالبطاقات، ويجعل كل بطاقة سجلًا مستقلًا له lifecycle واضح.",
+    name: "حفظ البطاقات ومتابعة نتيجتها",
+    philosophy: "تُحفظ البطاقات مع مصدرها لتسهيل مراجعتها وإدارة كل واحدة منها بشكل مستقل.",
+    businessInputs: [
+      { label: "البطاقات المتحققة", description: "التوجيهات التي اجتازت فحوص الصحة والصلاحيات." },
+      { label: "صاحب التغيير", description: "حساب المدير الذي أنشأ البطاقات أو عدّلها." },
+    ],
+    businessOutputs: [
+      "حفظ كل بطاقة مع إمكانية مراجعتها وتعديلها بصورة مستقلة.",
+      "تسجيل اكتمال العملية أو سبب تعذر الحفظ لمراجعته لاحقًا.",
+    ],
     inputs: [
       { name: "workspace_id", type: "uuid", required: true, description: "من data.workspaceId" },
       { name: "prompt_id", type: "uuid", required: true, description: "من guidance_prompts.id" },
@@ -320,9 +387,21 @@ export const GUIDANCE_ARCHITECTURE_STEPS: readonly GuidanceArchitectureStep[] = 
   {
     id: "runtime",
     number: "07",
-    name: "التطبيق داخل محرك الرد الحالي",
+    name: "تطبيق التوجيه أثناء خدمة العميل",
     philosophy:
-      "بطاقات التوجيه تضيف سياقًا منضبطًا إلى runArchitecture ولا تنشئ محرك رد موازٍ ولا تتجاوز بوابات الأمان النهائية.",
+      "تُطبّق البطاقة المناسبة أثناء المحادثة ضمن مسار الرد المعتاد، دون تجاوز حماية الإرسال أو التأكد من الأسعار.",
+    businessInputs: [
+      { label: "رسالة العميل", description: "ما كتبه العميل وما يوضّح موضوع المحادثة." },
+      { label: "سياق المحادثة", description: "النية والمنتج والطلب السابق عند توفره." },
+      {
+        label: "التوجيهات الفعالة",
+        description: "البطاقات التي تنطبق على هذا العميل والموقف الحالي.",
+      },
+    ],
+    businessOutputs: [
+      "إضافة التوجيه المناسب إلى صياغة الرد أو إحالة الحالة لموظف عند الحاجة.",
+      "التحقق من الأسعار والوعود والحفاظ على بوابات الإرسال ومنع التكرار.",
+    ],
     inputs: [
       {
         name: "workspace_id",
