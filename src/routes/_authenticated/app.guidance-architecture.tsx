@@ -28,7 +28,7 @@ function GuidanceArchitecturePage() {
       />
       <div className="space-y-4">
         {GUIDANCE_ARCHITECTURE_STEPS.map((step) => (
-          <Card key={step.id} className="overflow-hidden border border-border/70">
+          <Card key={step.id} className="min-w-0 border border-border/70">
             <div className="border-b bg-muted/20 p-4 sm:p-5">
               <div className="flex items-start gap-3">
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
@@ -49,7 +49,7 @@ function GuidanceArchitecturePage() {
               {step.aiInstructions ? (
                 <div className="lg:col-span-2">
                   <h3 className="mb-2 text-sm font-bold">تعليمات الـ AI الفعلية</h3>
-                  <pre className="max-w-full overflow-hidden whitespace-pre-wrap break-words rounded-lg border bg-muted/30 p-3 text-xs leading-6 text-muted-foreground">
+                  <pre className="max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg border bg-muted/30 p-3 text-xs leading-6 text-muted-foreground">
                     {step.aiInstructions}
                   </pre>
                 </div>
@@ -132,7 +132,7 @@ function ArchitectureList({
         {items.map((item) => (
           <li
             key={item}
-            className={`max-w-full overflow-hidden whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg border bg-background p-3 text-xs leading-6 ${mono ? "font-mono" : ""}`}
+            className={`max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg border bg-background p-3 text-xs leading-6 ${mono ? "font-mono" : ""}`}
           >
             {item}
           </li>
