@@ -1,4 +1,4 @@
-// Full-screen form shell + collapsible sections, shared by guidance, learning, offer and policy cards.
+// Full-screen form shell + collapsible sections, shared by learning, offer and policy forms.
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Check, ChevronDown, X, type LucideIcon } from "lucide-react";

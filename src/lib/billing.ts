@@ -4,7 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import * as F from "./billing.functions";
 
 export const OP_LABEL: Record<string, string> = {
-  ai_intent_call: "تحليل نية", ai_reply_call: "صياغة رد", ai_card_review: "مراجعة بطاقة توجيه", ai_image_describe: "قراءة صورة", ai_voice_transcribe: "تفريغ صوت",
+  ai_intent_call: "تحليل نية", ai_reply_call: "صياغة رد", ai_image_describe: "قراءة صورة", ai_voice_transcribe: "تفريغ صوت",
 };
 export const FUNDING_LABEL: Record<string, string> = { free: "بدون تسعير", trial: "رصيد التجربة", paid: "الرصيد المدفوع" };
 export const DEPOSIT_STATUS: Record<string, string> = { pending: "قيد المراجعة", approved: "مقبول", rejected: "مرفوض" };
