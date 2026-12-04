@@ -68,10 +68,19 @@ export const createGuidanceCards = createServerFn({ method: "POST" })
       .single();
     if (prompt.error) throw new Error(prompt.error.message);
     try {
+      const catalog = await db
+        .from("catalog_items")
+        .select("id,name")
+        .eq("workspace_id", data.workspaceId)
+        .eq("status", "active")
+        .order("name")
+        .limit(200);
+      if (catalog.error) throw new Error(catalog.error.message);
       const cards = await extractGuidanceCards(
         { workspace_id: data.workspaceId, system: null },
         data.sourceText,
         `guidance:${prompt.data.id}`,
+        catalog.data ?? [],
       );
       const productIds = [
         ...new Set(cards.map((c) => c.product_id).filter((x): x is string => !!x)),
@@ -83,6 +92,7 @@ export const createGuidanceCards = createServerFn({ method: "POST" })
           .from("catalog_items")
           .select("id")
           .eq("workspace_id", data.workspaceId)
+          .eq("status", "active")
           .in("id", productIds)
           .limit(50);
         if (products.error) throw new Error(products.error.message);

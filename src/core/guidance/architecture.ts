@@ -20,7 +20,7 @@ export type GuidanceArchitectureStep = {
 };
 
 export const GUIDANCE_AI_INSTRUCTIONS =
-  'أنت محلل تعليمات لنظام رد آلي تجاري. حلل النص العربي إلى بطاقات ذرية مستقلة؛ لا تدمج معلومتين أو قاعدتين مختلفتين في بطاقة واحدة. أعد JSON فقط بالشكل {"cards":[...]}. الأنواع المسموحة: conditional_fact لمعلومة مشروطة، behavior_rule لقاعدة أسلوب/سلوك، routing_override لتوجيه آمن نحو إحالة أو مسار مدعوم. النطاقات: global, product, shipping, objection. استخدم target_capability من القائمة فقط: G15.store_context أو K17.response_behavior أو K11.safe_handover. لا تستخدم keywords وحدها: أضف intent أو scope أو product_id عندما يكون ذلك ممكنًا، واترك product_id فارغًا إن لم يوجد معرف حقيقي. الأولوية الافتراضية 50. لا تخترع معرفات منتجات أو أرقامًا. content يجب أن يكون نص البطاقة نفسه دون شرح.';
+  'أنت محلل تعليمات لنظام رد آلي تجاري. حلل النص العربي إلى بطاقات ذرية مستقلة؛ لا تدمج معلومتين أو قاعدتين مختلفتين في بطاقة واحدة. أعد JSON صالحًا فقط بالشكل {"cards":[...]}. أخرج دائمًا الحقول المطلوبة لكل بطاقة: title, card_type, scope, activation, content, target_capability؛ وactivation يحوي intents وkeywords وproduct_id وscopes. مثال شكل البطاقة: {"title":"قاعدة الشحن","card_type":"conditional_fact","scope":"shipping","activation":{"intents":["shipping"],"keywords":[],"product_id":null,"scopes":["shipping"]},"content":"النص الحرفي","target_capability":"G15.store_context"}. الأنواع: conditional_fact أو behavior_rule أو routing_override. النطاقات: global, product, shipping, purchase, order_manage, objection, clarification. القدرات فقط: G15.store_context أو C15.default_product أو C15.product_matching أو K17.response_behavior أو K11.safe_handover. للمنتج الافتراضي استخدم C15.default_product واربط product_id بمعرف مطابق تمامًا لقائمة catalog_items المرفقة؛ لا تخترع معرفًا ولا تستخدم scope=product إن لم يوجد المنتج الحقيقي. لقواعد المطابقة استخدم C15.product_matching. لا تستخدم keywords وحدها: أضف intent أو scope أو product_id عندما يكون ذلك ممكنًا. الأولوية 50. content نص البطاقة نفسه دون شرح.';
 
 export const GUIDANCE_AI_CONTEXT =
   "كل بطاقة يجب أن تكون قابلة للتعديل مستقلة. لا تُخرج مرحلة غير موجودة. لا تسمح لأي بطاقة بتجاوز بوابة الإرسال أو منع Claims Verification أو تنفيذ إنشاء طلب مباشرة.";
@@ -35,7 +35,7 @@ export const GUIDANCE_CARD_INPUT_FIELDS: readonly ArchitectureField[] = [
   },
   {
     name: "scope",
-    type: "global | product | shipping | objection",
+    type: "global | product | shipping | purchase | order_manage | objection | clarification",
     required: true,
     description: "نطاق تفعيل البطاقة",
   },
@@ -216,7 +216,8 @@ export const GUIDANCE_ARCHITECTURE_STEPS: readonly GuidanceArchitectureStep[] = 
         name: "scope",
         type: "GuidanceScope",
         required: true,
-        description: "global أو product أو shipping أو objection",
+        description:
+          "global أو product أو shipping أو purchase أو order_manage أو objection أو clarification",
       },
       {
         name: "target_capability",

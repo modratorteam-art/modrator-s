@@ -1,11 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { streamText } from "ai";
 import { extractJson } from "@/core/ai/json";
-import {
-  guidanceExtractionSchema,
-  guidanceCardInputSchema,
-  type GuidanceCard,
-} from "@/core/guidance/types";
+import { guidanceExtractionSchema, guidanceCardInputSchema } from "@/core/guidance/types";
 import { capabilityFor, isCapabilitySupported } from "@/core/guidance/capabilities";
 import {
   GUIDANCE_EXTRACTION_CONTEXT,
@@ -21,6 +17,12 @@ function validateCard(raw: unknown) {
   }
   if (card.card_type === "routing_override" && card.target_capability !== "K11.safe_handover") {
     throw new Error("توجيه المسار مسموح فقط للإحالة الآمنة الحالية");
+  }
+  if (
+    card.target_capability === "C15.default_product" &&
+    (card.scope !== "product" || !card.product_id)
+  ) {
+    throw new Error("المنتج الافتراضي يحتاج معرّف منتج حقيقي ونطاق product");
   }
   return card;
 }
@@ -41,12 +43,25 @@ export function fallbackGuidanceCard(sourceText: string) {
   });
 }
 
-function parseExtractedCards(text: string, sourceText: string) {
+export function parseExtractedCards(text: string, sourceText: string) {
   let raw: unknown;
   try {
     raw = extractJson(text);
   } catch {
-    return [fallbackGuidanceCard(sourceText)];
+    raw = null;
+  }
+  if (!Array.isArray((raw as { cards?: unknown } | null)?.cards)) {
+    // Bounded repair pass: remove common JSON wrappers and retry the existing safe parser.
+    const repaired = text
+      .replace(/^\s*```(?:json)?\s*/i, "")
+      .replace(/\s*```\s*$/, "")
+      .replace(/[“”]/g, '"')
+      .trim();
+    try {
+      raw = extractJson(repaired);
+    } catch {
+      return [fallbackGuidanceCard(sourceText)];
+    }
   }
 
   const parsed = guidanceExtractionSchema.safeParse(raw);
@@ -69,6 +84,7 @@ export async function extractGuidanceCards(
   scope: { workspace_id: string; system: any },
   sourceText: string,
   key: string,
+  catalogItems: { id: string; name: string }[] = [],
 ) {
   const { resolveAi } = await import("@/core/ai/lovable.server");
   const { billedAiCall } = await import("./billing.server");
@@ -87,7 +103,7 @@ export async function extractGuidanceCards(
       const response = streamText({
         model: provider.client.responses(provider.model),
         instructions: `${GUIDANCE_EXTRACTION_INSTRUCTIONS}\n${GUIDANCE_EXTRACTION_CONTEXT}`,
-        prompt: sourceText,
+        prompt: `catalog_items (معرفات وأسماء حقيقية فقط، لا تحتوي أسعارًا): ${JSON.stringify(catalogItems)}\n\nتعليمات التاجر المراد تفكيكها:\n${sourceText}`,
         maxRetries: 0,
         providerOptions:
           provider.provider === "lovable"
@@ -110,12 +126,18 @@ export async function extractGuidanceCards(
   return parseExtractedCards(result.text, sourceText);
 }
 
+export type NormalizedGuidanceCard = ReturnType<typeof guidanceCardInputSchema.parse> & {
+  workspace_id: string;
+  prompt_id: string;
+  created_by: string;
+};
+
 export function normalizeGuidanceCards(
   cards: unknown[],
   workspaceId: string,
   promptId: string,
   userId: string,
-): GuidanceCard[] {
+): NormalizedGuidanceCard[] {
   return cards.map((raw) => {
     const card = validateCard(raw);
     return {
@@ -123,6 +145,6 @@ export function normalizeGuidanceCards(
       workspace_id: workspaceId,
       prompt_id: promptId,
       created_by: userId,
-    } as GuidanceCard;
+    };
   });
 }

@@ -160,7 +160,9 @@ function GuidancePage() {
                   },
                 );
               }}
-              onToggle={(active) => actions.update.mutate({ id: card.id, patch: { active } })}
+              onToggle={(active: boolean) =>
+                actions.update.mutate({ id: card.id, patch: { active } })
+              }
               onDelete={() =>
                 actions.remove.mutate(card.id, {
                   onSuccess: () => toast.success("تم حذف البطاقة"),

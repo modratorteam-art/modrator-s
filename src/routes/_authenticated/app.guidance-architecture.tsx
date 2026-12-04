@@ -73,7 +73,7 @@ function GuidanceArchitecturePage() {
           المستخدم وليست بلغة البرمجة.
         </p>
         <div className="mt-4 grid min-w-0 gap-2 sm:grid-cols-2">
-          {GUIDANCE_ARCHITECTURE_STEPS[2].inputs.slice(2).map((field) => (
+          {(GUIDANCE_ARCHITECTURE_STEPS.at(2)?.inputs.slice(2) ?? []).map((field) => (
             <div key={field.name} className="min-w-0 rounded-lg border bg-background p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-bold">{humanInputLabel(field.name)}</h3>

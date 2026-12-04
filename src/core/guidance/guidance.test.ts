@@ -42,6 +42,20 @@ describe("guidance capabilities", () => {
         scope: "global",
       }),
     ).toBe(false);
+    expect(
+      isCapabilitySupported({
+        target_capability: "C15.default_product",
+        card_type: "behavior_rule",
+        scope: "product",
+      }),
+    ).toBe(true);
+    expect(
+      isCapabilitySupported({
+        target_capability: "C15.product_matching",
+        card_type: "behavior_rule",
+        scope: "purchase",
+      }),
+    ).toBe(true);
   });
 });
 
@@ -73,9 +87,31 @@ describe("guidance extraction schema", () => {
       Object.keys(guidanceExtractionSchema.shape.cards.element.shape).sort(),
     );
     expect(GUIDANCE_ARCHITECTURE_STEPS).toHaveLength(7);
-    expect(GUIDANCE_ARCHITECTURE_STEPS[1].aiInstructions).toBe(
+    expect(GUIDANCE_ARCHITECTURE_STEPS.at(1)?.aiInstructions).toBe(
       `${GUIDANCE_AI_INSTRUCTIONS}\n\n${GUIDANCE_AI_CONTEXT}`,
     );
+  });
+
+  it("preserves legacy scopes and accepts the expanded route scopes", () => {
+    const scopes = [
+      "global",
+      "product",
+      "shipping",
+      "objection",
+      "purchase",
+      "order_manage",
+      "clarification",
+    ];
+    expect(
+      scopes.every(
+        (scope) =>
+          guidanceExtractionSchema.shape.cards.element.shape.scope.safeParse(scope).success,
+      ),
+    ).toBe(true);
+    expect(
+      guidanceExtractionSchema.shape.cards.element.shape.activation.shape.scopes.safeParse(scopes)
+        .success,
+    ).toBe(true);
   });
 
   it("provides a safe fallback when the AI returns an empty card", () => {

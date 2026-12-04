@@ -5,7 +5,15 @@ export const guidanceCardTypeSchema = z.enum([
   "behavior_rule",
   "routing_override",
 ]);
-export const guidanceScopeSchema = z.enum(["global", "product", "shipping", "objection"]);
+export const guidanceScopeSchema = z.enum([
+  "global",
+  "product",
+  "shipping",
+  "purchase",
+  "order_manage",
+  "objection",
+  "clarification",
+]);
 export type GuidanceCardType = z.infer<typeof guidanceCardTypeSchema>;
 export type GuidanceScope = z.infer<typeof guidanceScopeSchema>;
 
@@ -13,7 +21,7 @@ export const activationSchema = z.object({
   intents: z.array(z.string().min(1).max(80)).max(12).default([]),
   keywords: z.array(z.string().min(1).max(120)).max(20).default([]),
   product_id: z.string().uuid().nullable().default(null),
-  scopes: z.array(guidanceScopeSchema).max(4).default([]),
+  scopes: z.array(guidanceScopeSchema).max(7).default([]),
 });
 export type GuidanceActivation = z.infer<typeof activationSchema>;
 
@@ -51,5 +59,8 @@ export const guidanceScopeLabels: Record<GuidanceScope, string> = {
   global: "عام",
   product: "منتج أو قسم",
   shipping: "الشحن",
+  purchase: "الشراء",
+  order_manage: "إدارة الطلب",
   objection: "اعتراضات",
+  clarification: "الاستيضاح",
 };
