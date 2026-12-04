@@ -4,6 +4,12 @@ import { GUIDANCE_CAPABILITIES, isCapabilitySupported } from "./capabilities";
 import { matchesGuidanceCard, selectGuidanceCards } from "./matcher";
 import { guidanceExtractionSchema } from "./types";
 import { fallbackGuidanceCard } from "@/lib/guidance.server";
+import {
+  GUIDANCE_AI_CONTEXT,
+  GUIDANCE_AI_INSTRUCTIONS,
+  GUIDANCE_ARCHITECTURE_STEPS,
+  GUIDANCE_CARD_INPUT_FIELDS,
+} from "./architecture";
 
 const card = (x: any = {}) => ({
   id: "1",
@@ -62,6 +68,16 @@ describe("guidance matcher", () => {
 });
 
 describe("guidance extraction schema", () => {
+  it("keeps the architecture field names synchronized with the backend schema", () => {
+    expect(GUIDANCE_CARD_INPUT_FIELDS.map((field) => field.name).sort()).toEqual(
+      Object.keys(guidanceExtractionSchema.shape.cards.element.shape).sort(),
+    );
+    expect(GUIDANCE_ARCHITECTURE_STEPS).toHaveLength(7);
+    expect(GUIDANCE_ARCHITECTURE_STEPS[1].aiInstructions).toBe(
+      `${GUIDANCE_AI_INSTRUCTIONS}\n\n${GUIDANCE_AI_CONTEXT}`,
+    );
+  });
+
   it("provides a safe fallback when the AI returns an empty card", () => {
     const result = fallbackGuidanceCard("عند السؤال عن الشحن استخدم المناطق المسجلة فقط");
     expect(result.card_type).toBe("behavior_rule");
