@@ -25,6 +25,46 @@ function validateCard(raw: unknown) {
   return card;
 }
 
+export function fallbackGuidanceCard(sourceText: string) {
+  return validateCard({
+    title: "تعليمة توجيه",
+    card_type: "behavior_rule",
+    scope: "global",
+    activation: { intents: [], keywords: [], product_id: null, scopes: ["global"] },
+    content: sourceText.trim().slice(0, 10000),
+    active: true,
+    priority: 50,
+    product_id: null,
+    section: null,
+    source_reference: null,
+    target_capability: "K17.response_behavior",
+  });
+}
+
+function parseExtractedCards(text: string, sourceText: string) {
+  let raw: unknown;
+  try {
+    raw = extractJson(text);
+  } catch {
+    return [fallbackGuidanceCard(sourceText)];
+  }
+
+  const parsed = guidanceExtractionSchema.safeParse(raw);
+  const candidates = parsed.success
+    ? parsed.data.cards
+    : Array.isArray((raw as { cards?: unknown[] } | null)?.cards)
+      ? ((raw as { cards: unknown[] }).cards ?? [])
+      : [];
+  const valid = candidates.flatMap((candidate) => {
+    try {
+      return [validateCard(candidate)];
+    } catch {
+      return [];
+    }
+  });
+  return valid.length ? valid : [fallbackGuidanceCard(sourceText)];
+}
+
 export async function extractGuidanceCards(
   scope: { workspace_id: string; system: any },
   sourceText: string,
@@ -67,9 +107,7 @@ export async function extractGuidanceCards(
     },
     (r) => r.usage,
   );
-  const parsed = guidanceExtractionSchema.parse(extractJson(result.text));
-  const cards = parsed.cards.map(validateCard);
-  return cards;
+  return parseExtractedCards(result.text, sourceText);
 }
 
 export function normalizeGuidanceCards(

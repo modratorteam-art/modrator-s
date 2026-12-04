@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { GUIDANCE_CAPABILITIES, isCapabilitySupported } from "./capabilities";
 import { matchesGuidanceCard, selectGuidanceCards } from "./matcher";
 import { guidanceExtractionSchema } from "./types";
+import { fallbackGuidanceCard } from "@/lib/guidance.server";
 
 const card = (x: any = {}) => ({
   id: "1",
@@ -61,6 +62,13 @@ describe("guidance matcher", () => {
 });
 
 describe("guidance extraction schema", () => {
+  it("provides a safe fallback when the AI returns an empty card", () => {
+    const result = fallbackGuidanceCard("عند السؤال عن الشحن استخدم المناطق المسجلة فقط");
+    expect(result.card_type).toBe("behavior_rule");
+    expect(result.target_capability).toBe("K17.response_behavior");
+    expect(result.content).toContain("المناطق المسجلة");
+  });
+
   it("rejects unsupported target capability and accepts independent cards", () => {
     expect(
       guidanceExtractionSchema.safeParse({
