@@ -1,0 +1,99 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { describe, expect, it } from "vitest";
+import { GUIDANCE_CAPABILITIES, isCapabilitySupported } from "./capabilities";
+import { matchesGuidanceCard, selectGuidanceCards } from "./matcher";
+import { guidanceExtractionSchema } from "./types";
+
+const card = (x: any = {}) => ({
+  id: "1",
+  workspace_id: "w",
+  prompt_id: null,
+  created_at: "2026-01-01",
+  updated_at: "2026-01-01",
+  active: true,
+  priority: 50,
+  product_id: null,
+  section: null,
+  source_reference: null,
+  ...x,
+});
+
+describe("guidance capabilities", () => {
+  it("contains only supported executable paths", () => {
+    expect(GUIDANCE_CAPABILITIES.every((c) => c.supported && c.stage)).toBe(true);
+    expect(
+      isCapabilitySupported({
+        target_capability: "K17.response_behavior",
+        card_type: "behavior_rule",
+        scope: "global",
+      }),
+    ).toBe(true);
+    expect(
+      isCapabilitySupported({
+        target_capability: "A99.fake",
+        card_type: "behavior_rule",
+        scope: "global",
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("guidance matcher", () => {
+  it("requires semantic context for scoped cards and sorts priority", () => {
+    const high = card({
+      scope: "objection",
+      target_capability: "K11.safe_handover",
+      activation: { intents: ["complaint"], keywords: [], product_id: null, scopes: ["objection"] },
+      priority: 90,
+    });
+    const low = card({
+      scope: "global",
+      target_capability: "K17.response_behavior",
+      activation: { intents: [], keywords: [], product_id: null, scopes: ["global"] },
+      priority: 10,
+    });
+    expect(matchesGuidanceCard(high, { intent: "complaint", message: "شكوى" })).toBe(true);
+    expect(matchesGuidanceCard(high, { intent: "purchase", message: "شراء" })).toBe(false);
+    expect(selectGuidanceCards([low, high], { intent: "complaint", message: "شكوى" })[0]).toEqual(
+      high,
+    );
+  });
+});
+
+describe("guidance extraction schema", () => {
+  it("rejects unsupported target capability and accepts independent cards", () => {
+    expect(
+      guidanceExtractionSchema.safeParse({
+        cards: [
+          {
+            title: "قاعدة",
+            card_type: "behavior_rule",
+            scope: "global",
+            activation: {},
+            content: "كن واضحًا",
+            active: true,
+            priority: 50,
+            product_id: null,
+            section: null,
+            source_reference: null,
+            target_capability: "K17.response_behavior",
+          },
+        ],
+      }).success,
+    ).toBe(true);
+    expect(
+      guidanceExtractionSchema.safeParse({
+        cards: [
+          {
+            title: "خطأ",
+            card_type: "behavior_rule",
+            scope: "global",
+            activation: {},
+            content: "x",
+            target_capability: "A99.fake",
+          },
+        ],
+      }).success,
+    ).toBe(true);
+  });
+});

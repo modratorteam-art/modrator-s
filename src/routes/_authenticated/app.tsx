@@ -172,6 +172,8 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
     { to: "/app", label: "الرئيسية", exact: true },
     { to: "/app/conversations", label: "المحادثات" },
     { to: "/app/architecture", label: "معمارية الرد الآلي" },
+    { to: "/app/guidance", label: "بطاقات التوجيه" },
+    { to: "/app/guidance-architecture", label: "معمارية إنشاء البطاقات" },
   ];
 
   return (

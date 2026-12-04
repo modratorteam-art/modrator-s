@@ -29,6 +29,8 @@ import { Route as AuthenticatedAdminSupportCodesRouteImport } from './routes/_au
 import { Route as AuthenticatedAppIndexRouteImport } from './routes/_authenticated/app.index'
 import { Route as AuthenticatedAppApiRouteImport } from './routes/_authenticated/app.api'
 import { Route as AuthenticatedAppArchitectureRouteImport } from './routes/_authenticated/app.architecture'
+import { Route as AuthenticatedAppGuidanceRouteImport } from './routes/_authenticated/app.guidance'
+import { Route as AuthenticatedAppGuidanceArchitectureRouteImport } from './routes/_authenticated/app.guidance-architecture'
 import { Route as AuthenticatedAppHealthRouteImport } from './routes/_authenticated/app.health'
 import { Route as AuthenticatedAppOperationsRouteImport } from './routes/_authenticated/app.operations'
 import { Route as AuthenticatedAppPoliciesRouteImport } from './routes/_authenticated/app.policies'
@@ -163,6 +165,18 @@ const AuthenticatedAppArchitectureRoute =
   AuthenticatedAppArchitectureRouteImport.update({
     id: '/architecture',
     path: '/architecture',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppGuidanceRoute =
+  AuthenticatedAppGuidanceRouteImport.update({
+    id: '/guidance',
+    path: '/guidance',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppGuidanceArchitectureRoute =
+  AuthenticatedAppGuidanceArchitectureRouteImport.update({
+    id: '/guidance-architecture',
+    path: '/guidance-architecture',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
 const AuthenticatedAppHealthRoute = AuthenticatedAppHealthRouteImport.update({
@@ -345,6 +359,8 @@ export interface FileRoutesByFullPath {
   '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
   '/app/api': typeof AuthenticatedAppApiRoute
   '/app/architecture': typeof AuthenticatedAppArchitectureRoute
+  '/app/guidance': typeof AuthenticatedAppGuidanceRoute
+  '/app/guidance-architecture': typeof AuthenticatedAppGuidanceArchitectureRoute
   '/app/health': typeof AuthenticatedAppHealthRoute
   '/app/operations': typeof AuthenticatedAppOperationsRoute
   '/app/policies': typeof AuthenticatedAppPoliciesRoute
@@ -392,6 +408,8 @@ export interface FileRoutesByTo {
   '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
   '/app/api': typeof AuthenticatedAppApiRoute
   '/app/architecture': typeof AuthenticatedAppArchitectureRoute
+  '/app/guidance': typeof AuthenticatedAppGuidanceRoute
+  '/app/guidance-architecture': typeof AuthenticatedAppGuidanceArchitectureRoute
   '/app/health': typeof AuthenticatedAppHealthRoute
   '/app/operations': typeof AuthenticatedAppOperationsRoute
   '/app/policies': typeof AuthenticatedAppPoliciesRoute
@@ -443,6 +461,8 @@ export interface FileRoutesById {
   '/_authenticated/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
   '/_authenticated/app/api': typeof AuthenticatedAppApiRoute
   '/_authenticated/app/architecture': typeof AuthenticatedAppArchitectureRoute
+  '/_authenticated/app/guidance': typeof AuthenticatedAppGuidanceRoute
+  '/_authenticated/app/guidance-architecture': typeof AuthenticatedAppGuidanceArchitectureRoute
   '/_authenticated/app/health': typeof AuthenticatedAppHealthRoute
   '/_authenticated/app/operations': typeof AuthenticatedAppOperationsRoute
   '/_authenticated/app/policies': typeof AuthenticatedAppPoliciesRoute
@@ -494,6 +514,8 @@ export interface FileRouteTypes {
     | '/admin/support-codes'
     | '/app/api'
     | '/app/architecture'
+    | '/app/guidance'
+    | '/app/guidance-architecture'
     | '/app/health'
     | '/app/operations'
     | '/app/policies'
@@ -541,6 +563,8 @@ export interface FileRouteTypes {
     | '/admin/support-codes'
     | '/app/api'
     | '/app/architecture'
+    | '/app/guidance'
+    | '/app/guidance-architecture'
     | '/app/health'
     | '/app/operations'
     | '/app/policies'
@@ -591,6 +615,8 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/support-codes'
     | '/_authenticated/app/api'
     | '/_authenticated/app/architecture'
+    | '/_authenticated/app/guidance'
+    | '/_authenticated/app/guidance-architecture'
     | '/_authenticated/app/health'
     | '/_authenticated/app/operations'
     | '/_authenticated/app/policies'
@@ -785,6 +811,20 @@ declare module '@tanstack/react-router' {
       path: '/architecture'
       fullPath: '/app/architecture'
       preLoaderRoute: typeof AuthenticatedAppArchitectureRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/guidance': {
+      id: '/_authenticated/app/guidance'
+      path: '/guidance'
+      fullPath: '/app/guidance'
+      preLoaderRoute: typeof AuthenticatedAppGuidanceRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/guidance-architecture': {
+      id: '/_authenticated/app/guidance-architecture'
+      path: '/guidance-architecture'
+      fullPath: '/app/guidance-architecture'
+      preLoaderRoute: typeof AuthenticatedAppGuidanceArchitectureRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
     '/_authenticated/app/health': {
@@ -1018,6 +1058,8 @@ const AuthenticatedAdminRouteWithChildren =
 interface AuthenticatedAppRouteChildren {
   AuthenticatedAppApiRoute: typeof AuthenticatedAppApiRoute
   AuthenticatedAppArchitectureRoute: typeof AuthenticatedAppArchitectureRoute
+  AuthenticatedAppGuidanceRoute: typeof AuthenticatedAppGuidanceRoute
+  AuthenticatedAppGuidanceArchitectureRoute: typeof AuthenticatedAppGuidanceArchitectureRoute
   AuthenticatedAppHealthRoute: typeof AuthenticatedAppHealthRoute
   AuthenticatedAppOperationsRoute: typeof AuthenticatedAppOperationsRoute
   AuthenticatedAppPoliciesRoute: typeof AuthenticatedAppPoliciesRoute
@@ -1036,6 +1078,9 @@ interface AuthenticatedAppRouteChildren {
 const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
   AuthenticatedAppApiRoute: AuthenticatedAppApiRoute,
   AuthenticatedAppArchitectureRoute: AuthenticatedAppArchitectureRoute,
+  AuthenticatedAppGuidanceRoute: AuthenticatedAppGuidanceRoute,
+  AuthenticatedAppGuidanceArchitectureRoute:
+    AuthenticatedAppGuidanceArchitectureRoute,
   AuthenticatedAppHealthRoute: AuthenticatedAppHealthRoute,
   AuthenticatedAppOperationsRoute: AuthenticatedAppOperationsRoute,
   AuthenticatedAppPoliciesRoute: AuthenticatedAppPoliciesRoute,
