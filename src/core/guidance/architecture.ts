@@ -108,8 +108,8 @@ export const GUIDANCE_ARCHITECTURE_STEPS: readonly GuidanceArchitectureStep[] = 
       },
     ],
     outputs: [
-      "إدخال guidance_prompts: workspace_id, source_text, status=processing, created_by",
-      "prompt.data.id يستخدم كـ promptId وكمفتاح idempotency: guidance:{promptId}",
+      "حفظ النص الأصلي في سجل خاص بالمساحة مع تسجيل صاحبه وحالة التحليل الحالية.",
+      "إنشاء رقم متابعة للعملية لربط النص الأصلي بالبطاقات الناتجة ومنع تكرار الإنشاء.",
     ],
     codePaths: [
       "src/lib/guidance.functions.ts:createGuidanceCards",
@@ -117,11 +117,9 @@ export const GUIDANCE_ARCHITECTURE_STEPS: readonly GuidanceArchitectureStep[] = 
       "canManage",
     ],
     databasePaths: [
-      "guidance_prompts.id",
-      "guidance_prompts.workspace_id",
-      "guidance_prompts.source_text",
-      "guidance_prompts.status",
-      "guidance_prompts.created_by",
+      "سجل النصوص الأصلية في قاعدة البيانات",
+      "ربط النص بمساحة العمل وصاحب العملية",
+      "حالة التحليل: جارٍ، مكتمل، أو فشل",
     ],
   },
   {
@@ -158,9 +156,8 @@ export const GUIDANCE_ARCHITECTURE_STEPS: readonly GuidanceArchitectureStep[] = 
       },
     ],
     outputs: [
-      "نص JSON من response.text",
-      "usage: model, inputTokens, outputTokens",
-      "الفوترة عبر billedAiCall بالعملية guidance_cards_extraction",
+      "نتيجة منظمة تحتوي على البطاقات التي فهمها الذكاء الاصطناعي من النص.",
+      "تسجيل معلومات الاستخدام والتكلفة لأغراض الفوترة والمتابعة.",
     ],
     aiInstructions: `${GUIDANCE_AI_INSTRUCTIONS}\n\n${GUIDANCE_AI_CONTEXT}`,
     codePaths: [
@@ -192,9 +189,9 @@ export const GUIDANCE_ARCHITECTURE_STEPS: readonly GuidanceArchitectureStep[] = 
       ...GUIDANCE_CARD_INPUT_FIELDS,
     ],
     outputs: [
-      "مصفوفة بطاقات مستقلة من guidanceExtractionSchema",
-      "البطاقة الاحتياطية عند JSON غير صالح: behavior_rule + global + K17.response_behavior + content=sourceText",
-      "المخرجات غير الصالحة لا تُسرّب كخطأ Zod للمستخدم",
+      "تحويل كل قاعدة أو معلومة مستقلة إلى بطاقة منفصلة.",
+      "استخدام بطاقة آمنة مبنية على النص الأصلي إذا تعذر فهم نتيجة الذكاء الاصطناعي.",
+      "منع ظهور رسائل تقنية للمستخدم عند وجود نتيجة ناقصة أو غير صالحة.",
     ],
     codePaths: [
       "src/lib/guidance.server.ts:parseExtractedCards",
@@ -235,9 +232,9 @@ export const GUIDANCE_ARCHITECTURE_STEPS: readonly GuidanceArchitectureStep[] = 
       },
     ],
     outputs: [
-      "بطاقة مرتبطة بقدرة مدعومة: G15.store_context أو K17.response_behavior أو K11.safe_handover",
-      "تصحيح تلقائي إلى capabilityFor عند عدم توافق النوع والنطاق",
-      "routing_override مقيد بـ K11.safe_handover فقط",
+      "ربط البطاقة بمسار تنفيذي موجود ومسموح به داخل النظام.",
+      "اختيار المسار المناسب تلقائيًا عندما لا يتوافق النوع مع الاختيار المقترح.",
+      "إحالات العملاء لا تذهب إلا إلى مسار الإحالة الآمنة.",
     ],
     codePaths: [
       "src/core/guidance/capabilities.ts",
@@ -274,10 +271,10 @@ export const GUIDANCE_ARCHITECTURE_STEPS: readonly GuidanceArchitectureStep[] = 
       },
     ],
     outputs: [
-      "بطاقة قابلة للإدراج وتلتزم بأنواع الحقول وحدودها",
-      "رفض بطاقة product بلا product_id",
-      "رفض المنتج الذي لا ينتمي إلى workspace_id الحالية",
-      "عزل القراءة والكتابة عبر is_workspace_member وhas_workspace_role",
+      "بطاقة مستوفية للبيانات المطلوبة وقابلة للحفظ.",
+      "رفض بطاقة مرتبطة بمنتج من دون اختيار منتج فعلي.",
+      "رفض أي منتج لا ينتمي إلى مساحة العمل الحالية.",
+      "حماية القراءة والتعديل والحذف بحسب عضوية المستخدم وصلاحيته.",
     ],
     codePaths: [
       "src/core/guidance/types.ts",
@@ -308,16 +305,15 @@ export const GUIDANCE_ARCHITECTURE_STEPS: readonly GuidanceArchitectureStep[] = 
       },
     ],
     outputs: [
-      "إدخال guidance_cards لكل بطاقة مستقلة ثم select(*) لإرجاع السجلات",
-      "تحديث guidance_prompts.status إلى completed عند النجاح",
-      "تحديث guidance_prompts.status إلى failed وerror_message عند الفشل",
+      "حفظ كل بطاقة كسجل مستقل وإعادتها للواجهة لمراجعتها.",
+      "تسجيل نجاح العملية بعد حفظ جميع البطاقات.",
+      "تسجيل سبب الفشل وإبقاء النص الأصلي قابلًا للتتبع عند حدوث مشكلة.",
     ],
     codePaths: ["src/lib/guidance.functions.ts:createGuidanceCards", "normalizeGuidanceCards"],
     databasePaths: [
-      "guidance_cards",
-      "guidance_prompts.status",
-      "guidance_prompts.error_message",
-      "guidance_cards.updated trigger",
+      "سجل مستقل لكل بطاقة توجيه",
+      "حالة عملية الإنشاء وسبب الفشل عند الحاجة",
+      "تحديث وقت تعديل البطاقة تلقائيًا",
     ],
   },
   {
@@ -354,10 +350,10 @@ export const GUIDANCE_ARCHITECTURE_STEPS: readonly GuidanceArchitectureStep[] = 
       },
     ],
     outputs: [
-      "بطاقات مطابقة مرتبة حسب priority بعد intent والسياق والمنتج والنطاق",
-      "تمرير السياق إلى F03 وK17 داخل runArchitecture",
-      "routing_override آمن فقط إلى K11.safe_handover",
-      "بقاء autoReplyGate وidempotency وverifyClaims كضوابط نهائية",
+      "اختيار البطاقات المناسبة بناءً على نية العميل وسياق الرسالة والمنتج والموقف.",
+      "إضافة التوجيهات المعتمدة إلى سياق الرد الحالي.",
+      "تطبيق الإحالة الآمنة فقط عندما تنطبق شروطها.",
+      "استمرار بوابات الإرسال ومنع التكرار والتحقق من صحة الادعاءات كحماية نهائية.",
     ],
     codePaths: [
       "src/lib/runtime.server.ts",

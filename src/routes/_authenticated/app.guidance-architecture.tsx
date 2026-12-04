@@ -128,11 +128,11 @@ function ArchitectureList({
   return (
     <div>
       <h3 className="mb-2 text-sm font-bold">{title}</h3>
-      <ul className="space-y-2">
+      <ul dir={mono ? "ltr" : "rtl"} className="space-y-2">
         {items.map((item) => (
           <li
             key={item}
-            className={`max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg border bg-background p-3 text-xs leading-6 ${mono ? "font-mono" : ""}`}
+            className={`max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg border bg-background p-3 text-xs leading-6 ${mono ? "font-mono text-left" : ""}`}
           >
             {item}
           </li>
