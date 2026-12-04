@@ -1,4 +1,4 @@
-import { createFileRoute, useBlocker } from "@tanstack/react-router";
+import { createFileRoute, Link, useBlocker } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Download, Link2, Minus, Plus, Redo2, Save, Trash2, Undo2 } from "lucide-react";
@@ -116,7 +116,15 @@ function Editor({ data }: { data: ArchitectureData }) {
 
   return (
     <div className="space-y-4 p-4 md:p-6">
-      <PageHeader title="معمارية الرد الآلي" subtitle={`${data.version.name} — نسخة ${data.version.version_number}`} />
+      <PageHeader
+        title="معمارية الرد الآلي"
+        subtitle={`${data.version.name} — نسخة ${data.version.version_number}`}
+        action={
+          <Button asChild variant="outline" size="sm">
+            <Link to="/app/guidance-architecture">معمارية إنشاء البطاقات</Link>
+          </Button>
+        }
+      />
       <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3">
         <Badge variant="secondary">{statusLabel}</Badge>
         {dirty > 0

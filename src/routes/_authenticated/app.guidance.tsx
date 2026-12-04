@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -59,6 +59,11 @@ function GuidancePage() {
       <PageHeader
         title="بطاقات التوجيه"
         subtitle="حوّل تعليماتك المكتوبة إلى بطاقات مستقلة يفهمها محرك الرد الآلي."
+        action={
+          <Button asChild variant="outline" size="sm">
+            <Link to="/app/guidance-architecture">كيف تُنشأ البطاقات؟</Link>
+          </Button>
+        }
       />
       {canEdit && (
         <Card className="overflow-hidden border-primary/20 bg-[image:var(--gradient-form-backdrop)] p-4 shadow-sm">
