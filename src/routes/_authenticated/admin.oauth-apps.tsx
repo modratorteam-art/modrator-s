@@ -30,6 +30,7 @@ function OAuthAppsAdmin() {
   );
   const [edits, setEdits] = useState<Record<string, string>>({});
   const create = useMutation({
+    gcTime: 0,
     mutationFn: () =>
       createOAuthClient({
         data: {
@@ -68,6 +69,7 @@ function OAuthAppsAdmin() {
     onError: (error) => toast.error(error.message),
   });
   const rotate = useMutation({
+    gcTime: 0,
     mutationFn: (clientId: string) => rotateOAuthClientSecret({ data: { clientId } }),
     onSuccess: async (result, clientId) => {
       setSecretOnce({ clientId, clientSecret: result.clientSecret });
@@ -76,6 +78,12 @@ function OAuthAppsAdmin() {
     },
     onError: (error) => toast.error(error.message),
   });
+
+  const dismissSecret = () => {
+    setSecretOnce(null);
+    create.reset();
+    rotate.reset();
+  };
 
   return (
     <div dir="rtl" className="space-y-5">
@@ -116,7 +124,7 @@ function OAuthAppsAdmin() {
               >
                 <Copy className="size-4" />
               </Button>
-              <Button variant="outline" onClick={() => setSecretOnce(null)}>
+              <Button variant="outline" onClick={dismissSecret}>
                 إخفاء
               </Button>
             </div>
@@ -130,7 +138,7 @@ function OAuthAppsAdmin() {
           create.mutate();
         }}
       >
-        <h2 className="font-bold">تسجيل تطبيق شريك</h2>
+        <h2 className="font-bold">إنشاء عميل OAuth جديد</h2>
         <Input
           required
           minLength={2}
@@ -148,13 +156,16 @@ function OAuthAppsAdmin() {
           rows={3}
           dir="ltr"
           className="w-full rounded-md border bg-background p-3 text-sm"
-          placeholder="https://dafter.app/oauth/callback/modrator"
+          placeholder="https://makhzan-shahn-asaasy.vercel.app/oauth/callback"
           value={redirectUris}
           onChange={(event) => setRedirectUris(event.target.value)}
         />
         <p className="text-xs text-muted-foreground">
           تُقبل HTTPS فقط، باستثناء HTTP على localhost للتطوير. يجب أن يطابق العنوان المرسل حرفياً أحد
           العناوين المسجلة.
+        </p>
+        <p className="text-xs text-muted-foreground">
+          لربط Dafter بـModrator، استخدم عنوان callback المسجل لدى Dafter كما هو، دون تغيير.
         </p>
         <Button type="submit" disabled={create.isPending}>
           <Plus className="ms-2 size-4" />
