@@ -426,17 +426,8 @@ export async function sweepIdleThrottled(db: DB, now = Date.now()) {
 
 /** Auto-close: open real conversations whose last message is our reply and older than 15 minutes. needs_human stays open. */
 export const AUTO_CLOSE_MS = 15 * 60_000;
-export async function closeIdleConversations(db: DB, limit = 100) {
-  const cutoff = new Date(Date.now() - AUTO_CLOSE_MS).toISOString();
-  const convs = must(await db.from("conversations").select("id").eq("status", "open").lte("last_message_at", cutoff).limit(limit));
-  let n = 0;
-  for (const c of convs) {
-    const last = must(await db.from("messages").select("direction").eq("conversation_id", c.id).order("created_at", { ascending: false }).limit(1))[0];
-    if (last?.direction !== "outbound") continue;
-    const r = await db.from("conversations").update({ status: "closed" }).eq("id", c.id).eq("status", "open").lte("last_message_at", cutoff).select("id");
-    if (r.data?.length) n++;
-  }
-  return n;
+export async function closeIdleConversations(db: DB) {
+  return must(await db.rpc("close_idle_conversations"));
 }
 
 

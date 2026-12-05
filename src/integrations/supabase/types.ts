@@ -5035,6 +5035,10 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      close_idle_conversations: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       create_deposit_request: {
         Args: {
           _amount: number

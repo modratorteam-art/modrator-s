@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { ArrowRight, PanelLeft } from "lucide-react";
+import { ArrowRight, Bot, BotOff, Lock, PanelLeft, Unlock } from "lucide-react";
 import { useScope } from "@/lib/scope";
 import { conversationQuery, useAddNote, useManualReply, useUpdateConversation } from "@/lib/crm";
 import { useSendDraft } from "@/lib/integrations";
@@ -63,6 +63,51 @@ function ConversationPage() {
           <div className="min-w-0 flex-1">
             <p className="truncate font-bold">{c.customers?.name ?? "عميل غير معروف"}</p>
             <p className="truncate text-xs text-muted-foreground">{CHANNEL[c.channel]} · {CONV_STATUS[c.status]}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <Button
+              size="sm"
+              variant={c.status === "closed" ? "default" : "outline"}
+              className="h-8 gap-1 px-2.5 text-xs whitespace-nowrap"
+              aria-label={c.status === "closed" ? "فتح المحادثة" : "إغلاق المحادثة"}
+              disabled={update.isPending}
+              onClick={() =>
+                c.status === "closed"
+                  ? run({ status: "open" }, "تم فتح المحادثة")
+                  : run({ status: "closed" }, "تم إغلاق المحادثة")
+              }
+            >
+              {c.status === "closed" ? <Unlock className="size-3.5" /> : <Lock className="size-3.5" />}
+              {c.status === "closed" ? "فتح" : "إغلاق"}
+            </Button>
+            <Button
+              size="sm"
+              variant={c.status === "open" ? "outline" : "secondary"}
+              className="h-8 gap-1 px-2.5 text-xs whitespace-nowrap"
+              aria-label={
+                c.status === "open"
+                  ? "إيقاف الرد الآلي"
+                  : c.status === "needs_human"
+                    ? "تفعيل الرد الآلي"
+                    : "المحادثة مغلقة"
+              }
+              title={c.status === "closed" ? "افتح المحادثة أولاً لتفعيل الرد الآلي" : undefined}
+              disabled={update.isPending || c.status === "closed"}
+              onClick={() =>
+                c.status === "open"
+                  ? run({ status: "needs_human" }, "تم إيقاف الرد الآلي وتحويل المحادثة للموظف")
+                  : run({ status: "open" }, "تم تفعيل الرد الآلي للذكاء الاصطناعي")
+              }
+            >
+              {c.status === "open" ? <Bot className="size-3.5" /> : <BotOff className="size-3.5" />}
+              <span className="hidden sm:inline">
+                الرد الآلي:{" "}
+                {c.status === "open" ? "مفعّل" : c.status === "needs_human" ? "معطّل" : "مغلق"}
+              </span>
+              <span className="sm:hidden">
+                {c.status === "open" ? "آلي" : c.status === "needs_human" ? "موظف" : "مغلق"}
+              </span>
+            </Button>
           </div>
           <Button size="icon" variant="ghost" aria-label="تفاصيل المحادثة" onClick={() => setDetails(true)}><PanelLeft /></Button>
         </>

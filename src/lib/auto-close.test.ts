@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { AUTO_CLOSE_MS, sweepIdleThrottled } from "./channels.server";
+import { AUTO_CLOSE_MS, closeIdleConversations, sweepIdleThrottled } from "./channels.server";
+
+const dbFor = (rpc: unknown) =>
+  ({ rpc }) as unknown as Parameters<typeof closeIdleConversations>[0];
 
 describe("conversation auto-close", () => {
   it("closes after 15 minutes without a customer reply", () => {
@@ -7,14 +10,24 @@ describe("conversation auto-close", () => {
   });
 
   it("an inbound message triggers the idle sweep, at most once per minute", async () => {
-    const limit = vi.fn(async () => ({ data: [], error: null }));
-    const chain: any = { select: () => chain, eq: () => chain, lte: () => chain, limit };
-    const db: any = { from: () => chain };
+    const rpc = vi.fn(async () => ({ data: 0, error: null }));
+    const db = dbFor(rpc);
     const t = 10_000_000_000;
     await sweepIdleThrottled(db, t);
     await sweepIdleThrottled(db, t + 30_000);
-    expect(limit).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("close_idle_conversations");
     await sweepIdleThrottled(db, t + 61_000);
-    expect(limit).toHaveBeenCalledTimes(2);
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns the number of rows closed by the atomic database operation", async () => {
+    const rpc = vi.fn(async () => ({ data: 3, error: null }));
+    await expect(closeIdleConversations(dbFor(rpc))).resolves.toBe(3);
+  });
+
+  it("surfaces database errors rather than reporting a successful sweep", async () => {
+    const rpc = vi.fn(async () => ({ data: null, error: { message: "database unavailable" } }));
+    await expect(closeIdleConversations(dbFor(rpc))).rejects.toThrow("database unavailable");
   });
 });
