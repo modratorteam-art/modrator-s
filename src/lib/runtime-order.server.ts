@@ -16,8 +16,6 @@ export async function saveRuntimeOrder(db: any, a: { workspaceId: string; conver
   if (saved.order && !saved.reused) {
     // The transactional draft/order pointer is the authoritative idempotency boundary.
     await db.from("architecture_action_executions").insert({ workspace_id: a.workspaceId, conversation_id: a.conversationId, action_type: "create_order", idempotency_key: key, mode: "live", status: "done", result: { orderId: saved.order.id, reference: saved.order.reference } });
-    const { notifyExternal } = await import("./api-connect.server");
-    await notifyExternal(db, a.workspaceId, "order.created", saved.order);
     try { const { dispatchPixelEvents } = await import("./pixel.server"); await dispatchPixelEvents(db, { workspaceId: a.workspaceId }); } catch { /* Queued events are retried by maintenance. */ }
   }
   return saved as { draft: OrderState; revision: number; order: { id: string; reference: string; subtotal: number; shipping_amount: number; total: number } | null; reused: boolean };
@@ -44,9 +42,5 @@ export async function manageRuntimeOrder(db: any, a: ManageRuntimeOrderInput) {
   });
   if (result.error) throw new Error(result.error.message);
   const value = result.data as { status: string; changed: boolean; order: Record<string, unknown>; item: string | null };
-  if (value.changed) {
-    const { notifyExternal } = await import("./api-connect.server");
-    await notifyExternal(db, a.workspaceId, "order.status_changed", value.order);
-  }
   return value;
 }

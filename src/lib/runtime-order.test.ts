@@ -3,7 +3,6 @@ const stream = vi.hoisted(() => vi.fn());
 vi.mock("ai", () => ({ streamText: stream }));
 vi.mock("@/core/ai/lovable.server", () => ({ resolveAi: async () => ({ provider: "openai", model: "test", client: { responses: () => ({}) } }) }));
 vi.mock("./billing.server", () => ({ billedAiCall: async (_: unknown, __: unknown, call: () => Promise<unknown>) => call() }));
-vi.mock("./api-connect.server", () => ({ notifyExternal: vi.fn() }));
 vi.mock("./pixel.server", () => ({ dispatchPixelEvents: vi.fn() }));
 import { runArchitecture } from "./runtime.server";
 import { emptyOrder, type OrderState } from "@/core/runtime/order";

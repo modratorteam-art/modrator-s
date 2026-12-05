@@ -122,9 +122,6 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
   const setWorkspace = useSetActiveWorkspace();
   const navigate = useNavigate();
   const role = usePlatformRole();
-  const oauthSettingsActive =
-    !!match({ to: "/settings/integrations", fuzzy: true }) ||
-    !!match({ to: "/settings/oauth", fuzzy: true });
 
   async function signOut() {
     await supabase.auth.signOut();
@@ -182,9 +179,7 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
   const settingsNav = [
     { to: "/app/wallet", label: "المحفظة" },
     { to: "/app/health", label: "سلامة الربط والإرسال" },
-    { to: "/app/api", label: "الاتصال بالـ API" },
     { to: "/app/settings", label: "الإعدادات" },
-    { to: "/settings/integrations", label: "تكاملات OAuth" },
   ];
   const nav = [
     { to: "/app", label: "الرئيسية", exact: true },
@@ -269,10 +264,7 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
                 </Collapsible>
               </SidebarMenuItem>
               <SidebarMenuItem>
-                <Collapsible
-                  open={settingsOpen || oauthSettingsActive}
-                  onOpenChange={setSettingsOpen}
-                >
+                <Collapsible open={settingsOpen} onOpenChange={setSettingsOpen}>
                   <CollapsibleTrigger asChild>
                     <SidebarMenuButton className="h-12 px-4 text-base" aria-label="اعدادات الضبط">
                       <span>اعدادات الضبط</span>
@@ -287,9 +279,6 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
                       {settingsNav.map((n) => (
                         <SourceNavLink key={n.to} {...n} />
                       ))}
-                      {role.data?.isAdmin && (
-                        <SourceNavLink to="/settings/oauth" label="إدارة OAuth" />
-                      )}
                     </SidebarMenuSub>
                   </CollapsibleContent>
                 </Collapsible>
@@ -309,9 +298,7 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
             <SidebarTrigger aria-label="فتح القائمة" />
             <img src={BRAND.logo} alt="Modrator" className="h-7 w-auto" />
           </header>
-          <main
-            className={`mx-auto w-full p-4 pb-16 ${oauthSettingsActive && match({ to: "/settings/oauth", fuzzy: true }) ? "max-w-5xl" : "max-w-3xl"}`}
-          >
+          <main className="mx-auto w-full max-w-3xl p-4 pb-16">
             <HandoverAlert />
             {children ?? <Outlet />}
           </main>
