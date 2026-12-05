@@ -102,12 +102,25 @@ function LastUpdate() {
 }
 
 export function AppLayout({ children }: { children?: ReactNode } = {}) {
-  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const match = useMatchRoute();
+  const [sourcesOpen, setSourcesOpen] = useState(
+    () =>
+      !!match({ to: "/app/catalog", fuzzy: true }) ||
+      !!match({ to: "/app/operations", fuzzy: true }) ||
+      !!match({ to: "/app/customers", fuzzy: true }) ||
+      !!match({ to: "/app/policies", fuzzy: true }) ||
+      !!match({ to: "/app/sales", fuzzy: true }) ||
+      !!match({ to: "/app/guidance", fuzzy: true }),
+  );
+  const [architecturesOpen, setArchitecturesOpen] = useState(
+    () =>
+      !!match({ to: "/app/guidance-architecture", fuzzy: true }) ||
+      !!match({ to: "/app/architecture", fuzzy: true }),
+  );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { data, isLoading, error, refetch } = useQuery(accountQuery);
   const setWorkspace = useSetActiveWorkspace();
   const navigate = useNavigate();
-  const match = useMatchRoute();
   const role = usePlatformRole();
   const oauthSettingsActive =
     !!match({ to: "/settings/integrations", fuzzy: true }) ||
@@ -160,6 +173,11 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
     { to: "/app/customers", label: "العملاء" },
     { to: "/app/policies", label: "السياسات والشحن" },
     { to: "/app/sales", label: "عروض السيلز" },
+    { to: "/app/guidance", label: "بطاقات التوجيه" },
+  ];
+  const architectureNav = [
+    { to: "/app/guidance-architecture", label: "إنشاء البطاقة" },
+    { to: "/app/architecture", label: "الرد على العملاء" },
   ];
   const settingsNav = [
     { to: "/app/wallet", label: "المحفظة" },
@@ -171,9 +189,6 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
   const nav = [
     { to: "/app", label: "الرئيسية", exact: true },
     { to: "/app/conversations", label: "المحادثات" },
-    { to: "/app/architecture", label: "معمارية الرد الآلي" },
-    { to: "/app/guidance", label: "بطاقات التوجيه" },
-    { to: "/app/guidance-architecture", label: "معمارية إنشاء البطاقات" },
   ];
 
   return (
@@ -216,8 +231,8 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
               <SidebarMenuItem>
                 <Collapsible open={sourcesOpen} onOpenChange={setSourcesOpen}>
                   <CollapsibleTrigger asChild>
-                    <SidebarMenuButton className="h-12 px-4 text-base" aria-label="البيانات">
-                      <span>البيانات</span>
+                    <SidebarMenuButton className="h-12 px-4 text-base" aria-label="المصادر">
+                      <span>المصادر</span>
                       <ChevronDown
                         aria-hidden="true"
                         className={`mr-auto size-4 shrink-0 transition-transform ${sourcesOpen ? "rotate-180" : ""}`}
@@ -227,6 +242,26 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
                   <CollapsibleContent>
                     <SidebarMenuSub className="mx-2 my-1 translate-x-0 border-r border-l-0 px-2">
                       {sourceNav.map((n) => (
+                        <SourceNavLink key={n.to} {...n} />
+                      ))}
+                    </SidebarMenuSub>
+                  </CollapsibleContent>
+                </Collapsible>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <Collapsible open={architecturesOpen} onOpenChange={setArchitecturesOpen}>
+                  <CollapsibleTrigger asChild>
+                    <SidebarMenuButton className="h-12 px-4 text-base" aria-label="المعماريات">
+                      <span>المعماريات</span>
+                      <ChevronDown
+                        aria-hidden="true"
+                        className={`mr-auto size-4 shrink-0 transition-transform ${architecturesOpen ? "rotate-180" : ""}`}
+                      />
+                    </SidebarMenuButton>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <SidebarMenuSub className="mx-2 my-1 translate-x-0 border-r border-l-0 px-2">
+                      {architectureNav.map((n) => (
                         <SourceNavLink key={n.to} {...n} />
                       ))}
                     </SidebarMenuSub>
