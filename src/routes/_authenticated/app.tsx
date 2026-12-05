@@ -125,7 +125,7 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
 
   async function signOut() {
     await supabase.auth.signOut();
-    navigate({ to: "/auth" });
+    navigate({ to: "/auth", search: { returnTo: "" } });
   }
 
   if (isLoading)
@@ -179,6 +179,7 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
   const settingsNav = [
     { to: "/app/wallet", label: "المحفظة" },
     { to: "/app/health", label: "سلامة الربط والإرسال" },
+    { to: "/app/integrations", label: "التكاملات الشخصية" },
     { to: "/app/settings", label: "الإعدادات" },
   ];
   const nav = [

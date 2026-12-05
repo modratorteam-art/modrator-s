@@ -10,6 +10,9 @@ import { Card } from "@/components/ui/card";
 import { BusinessKindPicker } from "@/components/app/business-kind-picker";
 
 export const Route = createFileRoute("/auth")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    returnTo: typeof search["returnTo"] === "string" && search["returnTo"].length <= 4096 ? search["returnTo"] : "",
+  }),
   head: () => ({
     meta: [
       { title: "تسجيل الدخول — Modrator" },
@@ -23,6 +26,18 @@ export const Route = createFileRoute("/auth")({
   component: AuthPage,
 });
 
+function safeDestination(value: string): string {
+  if (!value || value.length > 4096 || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return "/app";
+  try {
+    const url = new URL(value, window.location.origin);
+    if (url.origin !== window.location.origin || url.hash) return "/app";
+    if (!["/app", "/oauth/authorize", "/oauth/callback/dafter"].includes(url.pathname)) return "/app";
+    return `${url.pathname}${url.search}`;
+  } catch {
+    return "/app";
+  }
+}
+
 function AuthPage() {
   const [mode, setMode] = useState<"in" | "up">("in");
   const [email, setEmail] = useState("");
@@ -31,6 +46,8 @@ function AuthPage() {
   const [kind, setKind] = useState<"services" | "ecommerce" | "">("");
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
+  const search = Route.useSearch();
+  const destination = safeDestination(search.returnTo);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -40,19 +57,19 @@ function AuthPage() {
       if (mode === "in") {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
-        navigate({ to: "/app" });
+        navigate({ to: destination as never, replace: true });
       } else {
         const { data, error } = await supabase.auth.signUp({
           email,
           password,
           options: {
-            emailRedirectTo: `${window.location.origin}/app`,
+            emailRedirectTo: `${window.location.origin}${destination}`,
             data: { business_name: businessName.trim(), business_system: kind },
           },
         });
         if (error) throw error;
-        if (data.session) navigate({ to: "/app" });
-        else toast.success("تم إنشاء الحساب. تحقق من بريدك لتأكيده.");
+        if (data.session) navigate({ to: destination as never, replace: true });
+        else toast.success("تم إنشاء الحساب. تحقق من بريدك لتأكيده؛ سيعودك رابط التأكيد إلى الطلب الذي بدأت منه.");
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "حدث خطأ");

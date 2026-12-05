@@ -1,0 +1,238 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CircleCheck, Link2, ShieldCheck, Unlink } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { PageHeader, ErrorState, LoadingState } from "@/components/app/states";
+import {
+  disconnectDafter,
+  getDafterConnection,
+  listGrantedOAuthApps,
+  revokeGrantedOAuthApp,
+  startDafterConnection,
+} from "@/lib/dafter-client.functions";
+
+export const Route = createFileRoute("/_authenticated/app/integrations")({
+  head: () => ({
+    meta: [
+      { title: "التكاملات — Modrator" },
+      { name: "description", content: "إدارة ربط حسابك الشخصي في Modrator مع التطبيقات الخارجية" },
+    ],
+  }),
+  component: PersonalIntegrations,
+});
+
+const connectionQueryKey = ["personal-integrations", "dafter"] as const;
+const grantsQueryKey = ["personal-integrations", "oauth-grants"] as const;
+function dateLabel(value: string | null | undefined): string {
+  if (!value) return "غير محدد";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "غير محدد"
+    : date.toLocaleString("ar", { dateStyle: "medium", timeStyle: "short" });
+}
+
+function PersonalIntegrations() {
+  const queryClient = useQueryClient();
+  const connection = useQuery({
+    queryKey: connectionQueryKey,
+    queryFn: () => getDafterConnection(),
+    retry: false,
+  });
+  const grants = useQuery({
+    queryKey: grantsQueryKey,
+    queryFn: () => listGrantedOAuthApps(),
+    retry: false,
+  });
+  const start = useMutation({
+    mutationFn: () => startDafterConnection(),
+    onSuccess: ({ authorizeUrl }) => window.location.assign(authorizeUrl),
+    onError: (error) => toast.error(error.message),
+  });
+  const disconnect = useMutation({
+    mutationFn: () => disconnectDafter(),
+    onSuccess: async () => {
+      toast.success("تم فصل حساب Dafter وإزالة الرموز المحلية");
+      await queryClient.invalidateQueries({ queryKey: connectionQueryKey });
+    },
+    onError: (error) => toast.error(error.message),
+  });
+  const revoke = useMutation({
+    mutationFn: (grantId: string) => revokeGrantedOAuthApp({ data: { grantId } }),
+    onSuccess: async () => {
+      toast.success("تم إلغاء التفويض");
+      await queryClient.invalidateQueries({ queryKey: grantsQueryKey });
+    },
+    onError: (error) => toast.error(error.message),
+  });
+  const current = connection.data?.connection;
+  const isConnected =
+    current?.status === "connected" &&
+    (!current.expires_at || Date.parse(current.expires_at) > Date.now());
+
+  return (
+    <div dir="rtl" className="space-y-4">
+      <PageHeader title="التكاملات الشخصية" />
+      <section className="rounded-xl border bg-card p-4 sm:p-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+          <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            <Link2 className="size-6" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-bold">Dafter — دفتر</h2>
+              {isConnected && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-700">
+                  <CircleCheck className="size-3.5" />
+                  متصل
+                </span>
+              )}
+              {current?.status === "expired" && (
+                <span className="rounded-full bg-amber-500/10 px-2 py-1 text-xs text-amber-700">
+                  انتهت الصلاحية
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-sm text-muted-foreground">
+              اربط حسابك الشخصي في Dafter. لا تُعرض الرموز السرية في المتصفح.
+            </p>
+            {current && current.status !== "revoked" && (
+              <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+                <p>
+                  الحساب المرتبط:{" "}
+                  <span className="font-medium text-foreground">
+                    {current.remote_account_label || "حساب Dafter"}
+                  </span>
+                </p>
+                <p>
+                  تاريخ الربط: {dateLabel(current.created_at)}
+                  {current.expires_at
+                    ? ` · تنتهي صلاحية الرمز: ${dateLabel(current.expires_at)}`
+                    : ""}
+                </p>
+              </div>
+            )}
+          </div>
+          <div className="flex shrink-0 flex-col gap-2 sm:w-auto">
+            {isConnected ? (
+              <Button
+                variant="outline"
+                disabled={disconnect.isPending}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      "هل تريد فصل حساب Dafter؟ ستُحذف الرموز المحلية ويُطلب إلغاء الرمز لدى Dafter إن كان ذلك مهيأ.",
+                    )
+                  )
+                    disconnect.mutate();
+                }}
+              >
+                <Unlink className="ms-2 size-4" />
+                {disconnect.isPending ? "جارٍ الفصل…" : "فصل الحساب"}
+              </Button>
+            ) : (
+              <Button
+                disabled={!connection.data?.configured || start.isPending}
+                onClick={() => start.mutate()}
+              >
+                <Link2 className="ms-2 size-4" />
+                {start.isPending
+                  ? "جارٍ الاتصال…"
+                  : current?.status === "expired"
+                    ? "إعادة ربط حساب Dafter"
+                    : "اتصال بحسابي في Dafter"}
+              </Button>
+            )}
+          </div>
+        </div>
+        {connection.isLoading && (
+          <div className="mt-3">
+            <LoadingState rows={1} />
+          </div>
+        )}
+        {connection.error && (
+          <div className="mt-3">
+            <ErrorState error={connection.error} />
+          </div>
+        )}
+        {connection.data && !connection.data.configured && (
+          <p className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-800">
+            الربط غير مهيأ على الخادم بعد. على مسؤول النشر ضبط عنوان Dafter وبيانات OAuth الخادمية
+            وMODRATOR_PUBLIC_BASE_URL قبل تفعيل الزر.
+          </p>
+        )}
+        {current?.status === "expired" && (
+          <p className="mt-3 text-sm text-amber-800">
+            تعذر تجديد الرمز أو انتهت صلاحيته؛ أعد ربط حساب Dafter لاستعادة التكامل.
+          </p>
+        )}
+      </section>
+
+      <section className="rounded-xl border bg-card p-4 sm:p-5">
+        <div className="mb-3 flex items-center gap-2">
+          <ShieldCheck className="size-5 text-primary" />
+          <h2 className="font-bold">التطبيقات التي منحتها صلاحية</h2>
+        </div>
+        <p className="mb-4 text-sm text-muted-foreground">
+          يمكنك إلغاء أي تفويض صادر لتطبيق في أي وقت. التطبيق لا يستطيع الوصول إلا إلى بيانات ملفك
+          الشخصي ضمن النطاق الممنوح.
+        </p>
+        {grants.isLoading ? (
+          <LoadingState rows={2} />
+        ) : grants.error ? (
+          <ErrorState error={grants.error} />
+        ) : grants.data?.length ? (
+          <div className="space-y-2">
+            {grants.data.map(
+              (grant: {
+                id: string;
+                client_name: string;
+                scopes: string[];
+                created_at: string;
+                active: boolean;
+                expires_at: string;
+                revoked_at: string | null;
+              }) => (
+                <div
+                  key={grant.id}
+                  className="flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium">{grant.client_name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {grant.scopes.join(", ")} · مُنح في {dateLabel(grant.created_at)}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {grant.active
+                        ? `ينتهي في ${dateLabel(grant.expires_at)}`
+                        : grant.revoked_at
+                          ? "ملغى"
+                          : "منتهي"}
+                    </p>
+                  </div>
+                  {grant.active && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={revoke.isPending}
+                      onClick={() => revoke.mutate(grant.id)}
+                    >
+                      إلغاء التفويض
+                    </Button>
+                  )}
+                </div>
+              ),
+            )}
+          </div>
+        ) : (
+          <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+            لا توجد تطبيقات مفوضة حالياً.
+          </p>
+        )}
+      </section>
+      <p className="text-xs text-muted-foreground">
+        نطاق الربط الحالي محدود ببيانات الملف الشخصي الأساسية فقط. لم نفعّل صلاحية قراءة المحادثات.
+      </p>
+    </div>
+  );
+}

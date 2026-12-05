@@ -14,11 +14,13 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as AuthenticatedAppRouteImport } from './routes/_authenticated/app'
+import { Route as OauthAuthorizeRouteImport } from './routes/oauth.authorize'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin.index'
 import { Route as AuthenticatedAdminAccountsRouteImport } from './routes/_authenticated/admin.accounts'
 import { Route as AuthenticatedAdminCashNumbersRouteImport } from './routes/_authenticated/admin.cash-numbers'
 import { Route as AuthenticatedAdminFinanceRouteImport } from './routes/_authenticated/admin.finance'
 import { Route as AuthenticatedAdminMetaRouteImport } from './routes/_authenticated/admin.meta'
+import { Route as AuthenticatedAdminOauthAppsRouteImport } from './routes/_authenticated/admin.oauth-apps'
 import { Route as AuthenticatedAdminOpenaiRouteImport } from './routes/_authenticated/admin.openai'
 import { Route as AuthenticatedAdminPaymentsRouteImport } from './routes/_authenticated/admin.payments'
 import { Route as AuthenticatedAdminPricingRouteImport } from './routes/_authenticated/admin.pricing'
@@ -28,11 +30,13 @@ import { Route as AuthenticatedAppArchitectureRouteImport } from './routes/_auth
 import { Route as AuthenticatedAppGuidanceRouteImport } from './routes/_authenticated/app.guidance'
 import { Route as AuthenticatedAppGuidanceArchitectureRouteImport } from './routes/_authenticated/app.guidance-architecture'
 import { Route as AuthenticatedAppHealthRouteImport } from './routes/_authenticated/app.health'
+import { Route as AuthenticatedAppIntegrationsRouteImport } from './routes/_authenticated/app.integrations'
 import { Route as AuthenticatedAppOperationsRouteImport } from './routes/_authenticated/app.operations'
 import { Route as AuthenticatedAppPoliciesRouteImport } from './routes/_authenticated/app.policies'
 import { Route as AuthenticatedAppSalesRouteImport } from './routes/_authenticated/app.sales'
 import { Route as AuthenticatedAppSettingsRouteImport } from './routes/_authenticated/app.settings'
 import { Route as AuthenticatedAppWalletRouteImport } from './routes/_authenticated/app.wallet'
+import { Route as OauthCallbackDafterRouteImport } from './routes/oauth.callback.dafter'
 import { Route as AuthenticatedAppCatalogIndexRouteImport } from './routes/_authenticated/app.catalog.index'
 import { Route as AuthenticatedAppCatalogIdRouteImport } from './routes/_authenticated/app.catalog.$id'
 import { Route as AuthenticatedAppConversationsIndexRouteImport } from './routes/_authenticated/app.conversations.index'
@@ -44,6 +48,9 @@ import { Route as ApiPublicMessengerWebhookRouteImport } from './routes/api/publ
 import { Route as ApiPublicMetaDataDeletionRouteImport } from './routes/api/public/meta/data-deletion'
 import { Route as ApiPublicMetaDeauthorizeRouteImport } from './routes/api/public/meta/deauthorize'
 import { Route as ApiPublicMetaDeletionStatusRouteImport } from './routes/api/public/meta/deletion-status'
+import { Route as ApiPublicOauthRevokeRouteImport } from './routes/api/public/oauth/revoke'
+import { Route as ApiPublicOauthTokenRouteImport } from './routes/api/public/oauth/token'
+import { Route as ApiPublicOauthUserinfoRouteImport } from './routes/api/public/oauth/userinfo'
 import { Route as ApiPublicPricingSyncRouteImport } from './routes/api/public/pricing/sync'
 import { Route as ApiPublicWhatsappWebhookRouteImport } from './routes/api/public/whatsapp/webhook'
 import { Route as ApiPublicMetaOauthCallbackRouteImport } from './routes/api/public/meta/oauth/callback'
@@ -71,6 +78,11 @@ const AuthenticatedAppRoute = AuthenticatedAppRouteImport.update({
   id: '/app',
   path: '/app',
   getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const OauthAuthorizeRoute = OauthAuthorizeRouteImport.update({
+  id: '/oauth/authorize',
+  path: '/oauth/authorize',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedAdminIndexRoute = AuthenticatedAdminIndexRouteImport.update({
   id: '/',
@@ -100,6 +112,12 @@ const AuthenticatedAdminMetaRoute = AuthenticatedAdminMetaRouteImport.update({
   path: '/meta',
   getParentRoute: () => AuthenticatedAdminRoute,
 } as any)
+const AuthenticatedAdminOauthAppsRoute =
+  AuthenticatedAdminOauthAppsRouteImport.update({
+    id: '/oauth-apps',
+    path: '/oauth-apps',
+    getParentRoute: () => AuthenticatedAdminRoute,
+  } as any)
 const AuthenticatedAdminOpenaiRoute =
   AuthenticatedAdminOpenaiRouteImport.update({
     id: '/openai',
@@ -152,6 +170,12 @@ const AuthenticatedAppHealthRoute = AuthenticatedAppHealthRouteImport.update({
   path: '/health',
   getParentRoute: () => AuthenticatedAppRoute,
 } as any)
+const AuthenticatedAppIntegrationsRoute =
+  AuthenticatedAppIntegrationsRouteImport.update({
+    id: '/integrations',
+    path: '/integrations',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
 const AuthenticatedAppOperationsRoute =
   AuthenticatedAppOperationsRouteImport.update({
     id: '/operations',
@@ -179,6 +203,11 @@ const AuthenticatedAppWalletRoute = AuthenticatedAppWalletRouteImport.update({
   id: '/wallet',
   path: '/wallet',
   getParentRoute: () => AuthenticatedAppRoute,
+} as any)
+const OauthCallbackDafterRoute = OauthCallbackDafterRouteImport.update({
+  id: '/oauth/callback/dafter',
+  path: '/oauth/callback/dafter',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedAppCatalogIndexRoute =
   AuthenticatedAppCatalogIndexRouteImport.update({
@@ -246,6 +275,21 @@ const ApiPublicMetaDeletionStatusRoute =
     path: '/api/public/meta/deletion-status',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicOauthRevokeRoute = ApiPublicOauthRevokeRouteImport.update({
+  id: '/api/public/oauth/revoke',
+  path: '/api/public/oauth/revoke',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicOauthTokenRoute = ApiPublicOauthTokenRouteImport.update({
+  id: '/api/public/oauth/token',
+  path: '/api/public/oauth/token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicOauthUserinfoRoute = ApiPublicOauthUserinfoRouteImport.update({
+  id: '/api/public/oauth/userinfo',
+  path: '/api/public/oauth/userinfo',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicPricingSyncRoute = ApiPublicPricingSyncRouteImport.update({
   id: '/api/public/pricing/sync',
   path: '/api/public/pricing/sync',
@@ -269,10 +313,12 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
   '/app': typeof AuthenticatedAppRouteWithChildren
+  '/oauth/authorize': typeof OauthAuthorizeRoute
   '/admin/accounts': typeof AuthenticatedAdminAccountsRoute
   '/admin/cash-numbers': typeof AuthenticatedAdminCashNumbersRoute
   '/admin/finance': typeof AuthenticatedAdminFinanceRoute
   '/admin/meta': typeof AuthenticatedAdminMetaRoute
+  '/admin/oauth-apps': typeof AuthenticatedAdminOauthAppsRoute
   '/admin/openai': typeof AuthenticatedAdminOpenaiRoute
   '/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/admin/pricing': typeof AuthenticatedAdminPricingRoute
@@ -281,11 +327,13 @@ export interface FileRoutesByFullPath {
   '/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/app/guidance-architecture': typeof AuthenticatedAppGuidanceArchitectureRoute
   '/app/health': typeof AuthenticatedAppHealthRoute
+  '/app/integrations': typeof AuthenticatedAppIntegrationsRoute
   '/app/operations': typeof AuthenticatedAppOperationsRoute
   '/app/policies': typeof AuthenticatedAppPoliciesRoute
   '/app/sales': typeof AuthenticatedAppSalesRoute
   '/app/settings': typeof AuthenticatedAppSettingsRoute
   '/app/wallet': typeof AuthenticatedAppWalletRoute
+  '/oauth/callback/dafter': typeof OauthCallbackDafterRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/app/': typeof AuthenticatedAppIndexRoute
   '/app/catalog/$id': typeof AuthenticatedAppCatalogIdRoute
@@ -296,6 +344,9 @@ export interface FileRoutesByFullPath {
   '/api/public/meta/data-deletion': typeof ApiPublicMetaDataDeletionRoute
   '/api/public/meta/deauthorize': typeof ApiPublicMetaDeauthorizeRoute
   '/api/public/meta/deletion-status': typeof ApiPublicMetaDeletionStatusRoute
+  '/api/public/oauth/revoke': typeof ApiPublicOauthRevokeRoute
+  '/api/public/oauth/token': typeof ApiPublicOauthTokenRoute
+  '/api/public/oauth/userinfo': typeof ApiPublicOauthUserinfoRoute
   '/api/public/pricing/sync': typeof ApiPublicPricingSyncRoute
   '/api/public/whatsapp/webhook': typeof ApiPublicWhatsappWebhookRoute
   '/app/catalog/': typeof AuthenticatedAppCatalogIndexRoute
@@ -306,10 +357,12 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/oauth/authorize': typeof OauthAuthorizeRoute
   '/admin/accounts': typeof AuthenticatedAdminAccountsRoute
   '/admin/cash-numbers': typeof AuthenticatedAdminCashNumbersRoute
   '/admin/finance': typeof AuthenticatedAdminFinanceRoute
   '/admin/meta': typeof AuthenticatedAdminMetaRoute
+  '/admin/oauth-apps': typeof AuthenticatedAdminOauthAppsRoute
   '/admin/openai': typeof AuthenticatedAdminOpenaiRoute
   '/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/admin/pricing': typeof AuthenticatedAdminPricingRoute
@@ -318,11 +371,13 @@ export interface FileRoutesByTo {
   '/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/app/guidance-architecture': typeof AuthenticatedAppGuidanceArchitectureRoute
   '/app/health': typeof AuthenticatedAppHealthRoute
+  '/app/integrations': typeof AuthenticatedAppIntegrationsRoute
   '/app/operations': typeof AuthenticatedAppOperationsRoute
   '/app/policies': typeof AuthenticatedAppPoliciesRoute
   '/app/sales': typeof AuthenticatedAppSalesRoute
   '/app/settings': typeof AuthenticatedAppSettingsRoute
   '/app/wallet': typeof AuthenticatedAppWalletRoute
+  '/oauth/callback/dafter': typeof OauthCallbackDafterRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/app': typeof AuthenticatedAppIndexRoute
   '/app/catalog/$id': typeof AuthenticatedAppCatalogIdRoute
@@ -333,6 +388,9 @@ export interface FileRoutesByTo {
   '/api/public/meta/data-deletion': typeof ApiPublicMetaDataDeletionRoute
   '/api/public/meta/deauthorize': typeof ApiPublicMetaDeauthorizeRoute
   '/api/public/meta/deletion-status': typeof ApiPublicMetaDeletionStatusRoute
+  '/api/public/oauth/revoke': typeof ApiPublicOauthRevokeRoute
+  '/api/public/oauth/token': typeof ApiPublicOauthTokenRoute
+  '/api/public/oauth/userinfo': typeof ApiPublicOauthUserinfoRoute
   '/api/public/pricing/sync': typeof ApiPublicPricingSyncRoute
   '/api/public/whatsapp/webhook': typeof ApiPublicWhatsappWebhookRoute
   '/app/catalog': typeof AuthenticatedAppCatalogIndexRoute
@@ -347,10 +405,12 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRouteWithChildren
   '/_authenticated/app': typeof AuthenticatedAppRouteWithChildren
+  '/oauth/authorize': typeof OauthAuthorizeRoute
   '/_authenticated/admin/accounts': typeof AuthenticatedAdminAccountsRoute
   '/_authenticated/admin/cash-numbers': typeof AuthenticatedAdminCashNumbersRoute
   '/_authenticated/admin/finance': typeof AuthenticatedAdminFinanceRoute
   '/_authenticated/admin/meta': typeof AuthenticatedAdminMetaRoute
+  '/_authenticated/admin/oauth-apps': typeof AuthenticatedAdminOauthAppsRoute
   '/_authenticated/admin/openai': typeof AuthenticatedAdminOpenaiRoute
   '/_authenticated/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/_authenticated/admin/pricing': typeof AuthenticatedAdminPricingRoute
@@ -359,11 +419,13 @@ export interface FileRoutesById {
   '/_authenticated/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/_authenticated/app/guidance-architecture': typeof AuthenticatedAppGuidanceArchitectureRoute
   '/_authenticated/app/health': typeof AuthenticatedAppHealthRoute
+  '/_authenticated/app/integrations': typeof AuthenticatedAppIntegrationsRoute
   '/_authenticated/app/operations': typeof AuthenticatedAppOperationsRoute
   '/_authenticated/app/policies': typeof AuthenticatedAppPoliciesRoute
   '/_authenticated/app/sales': typeof AuthenticatedAppSalesRoute
   '/_authenticated/app/settings': typeof AuthenticatedAppSettingsRoute
   '/_authenticated/app/wallet': typeof AuthenticatedAppWalletRoute
+  '/oauth/callback/dafter': typeof OauthCallbackDafterRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/_authenticated/app/': typeof AuthenticatedAppIndexRoute
   '/_authenticated/app/catalog/$id': typeof AuthenticatedAppCatalogIdRoute
@@ -374,6 +436,9 @@ export interface FileRoutesById {
   '/api/public/meta/data-deletion': typeof ApiPublicMetaDataDeletionRoute
   '/api/public/meta/deauthorize': typeof ApiPublicMetaDeauthorizeRoute
   '/api/public/meta/deletion-status': typeof ApiPublicMetaDeletionStatusRoute
+  '/api/public/oauth/revoke': typeof ApiPublicOauthRevokeRoute
+  '/api/public/oauth/token': typeof ApiPublicOauthTokenRoute
+  '/api/public/oauth/userinfo': typeof ApiPublicOauthUserinfoRoute
   '/api/public/pricing/sync': typeof ApiPublicPricingSyncRoute
   '/api/public/whatsapp/webhook': typeof ApiPublicWhatsappWebhookRoute
   '/_authenticated/app/catalog/': typeof AuthenticatedAppCatalogIndexRoute
@@ -388,10 +453,12 @@ export interface FileRouteTypes {
     | '/auth'
     | '/admin'
     | '/app'
+    | '/oauth/authorize'
     | '/admin/accounts'
     | '/admin/cash-numbers'
     | '/admin/finance'
     | '/admin/meta'
+    | '/admin/oauth-apps'
     | '/admin/openai'
     | '/admin/payments'
     | '/admin/pricing'
@@ -400,11 +467,13 @@ export interface FileRouteTypes {
     | '/app/guidance'
     | '/app/guidance-architecture'
     | '/app/health'
+    | '/app/integrations'
     | '/app/operations'
     | '/app/policies'
     | '/app/sales'
     | '/app/settings'
     | '/app/wallet'
+    | '/oauth/callback/dafter'
     | '/admin/'
     | '/app/'
     | '/app/catalog/$id'
@@ -415,6 +484,9 @@ export interface FileRouteTypes {
     | '/api/public/meta/data-deletion'
     | '/api/public/meta/deauthorize'
     | '/api/public/meta/deletion-status'
+    | '/api/public/oauth/revoke'
+    | '/api/public/oauth/token'
+    | '/api/public/oauth/userinfo'
     | '/api/public/pricing/sync'
     | '/api/public/whatsapp/webhook'
     | '/app/catalog/'
@@ -425,10 +497,12 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
+    | '/oauth/authorize'
     | '/admin/accounts'
     | '/admin/cash-numbers'
     | '/admin/finance'
     | '/admin/meta'
+    | '/admin/oauth-apps'
     | '/admin/openai'
     | '/admin/payments'
     | '/admin/pricing'
@@ -437,11 +511,13 @@ export interface FileRouteTypes {
     | '/app/guidance'
     | '/app/guidance-architecture'
     | '/app/health'
+    | '/app/integrations'
     | '/app/operations'
     | '/app/policies'
     | '/app/sales'
     | '/app/settings'
     | '/app/wallet'
+    | '/oauth/callback/dafter'
     | '/admin'
     | '/app'
     | '/app/catalog/$id'
@@ -452,6 +528,9 @@ export interface FileRouteTypes {
     | '/api/public/meta/data-deletion'
     | '/api/public/meta/deauthorize'
     | '/api/public/meta/deletion-status'
+    | '/api/public/oauth/revoke'
+    | '/api/public/oauth/token'
+    | '/api/public/oauth/userinfo'
     | '/api/public/pricing/sync'
     | '/api/public/whatsapp/webhook'
     | '/app/catalog'
@@ -465,10 +544,12 @@ export interface FileRouteTypes {
     | '/auth'
     | '/_authenticated/admin'
     | '/_authenticated/app'
+    | '/oauth/authorize'
     | '/_authenticated/admin/accounts'
     | '/_authenticated/admin/cash-numbers'
     | '/_authenticated/admin/finance'
     | '/_authenticated/admin/meta'
+    | '/_authenticated/admin/oauth-apps'
     | '/_authenticated/admin/openai'
     | '/_authenticated/admin/payments'
     | '/_authenticated/admin/pricing'
@@ -477,11 +558,13 @@ export interface FileRouteTypes {
     | '/_authenticated/app/guidance'
     | '/_authenticated/app/guidance-architecture'
     | '/_authenticated/app/health'
+    | '/_authenticated/app/integrations'
     | '/_authenticated/app/operations'
     | '/_authenticated/app/policies'
     | '/_authenticated/app/sales'
     | '/_authenticated/app/settings'
     | '/_authenticated/app/wallet'
+    | '/oauth/callback/dafter'
     | '/_authenticated/admin/'
     | '/_authenticated/app/'
     | '/_authenticated/app/catalog/$id'
@@ -492,6 +575,9 @@ export interface FileRouteTypes {
     | '/api/public/meta/data-deletion'
     | '/api/public/meta/deauthorize'
     | '/api/public/meta/deletion-status'
+    | '/api/public/oauth/revoke'
+    | '/api/public/oauth/token'
+    | '/api/public/oauth/userinfo'
     | '/api/public/pricing/sync'
     | '/api/public/whatsapp/webhook'
     | '/_authenticated/app/catalog/'
@@ -504,11 +590,16 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  OauthAuthorizeRoute: typeof OauthAuthorizeRoute
+  OauthCallbackDafterRoute: typeof OauthCallbackDafterRoute
   ApiPublicCronWorkflowTimeoutsRoute: typeof ApiPublicCronWorkflowTimeoutsRoute
   ApiPublicMessengerWebhookRoute: typeof ApiPublicMessengerWebhookRoute
   ApiPublicMetaDataDeletionRoute: typeof ApiPublicMetaDataDeletionRoute
   ApiPublicMetaDeauthorizeRoute: typeof ApiPublicMetaDeauthorizeRoute
   ApiPublicMetaDeletionStatusRoute: typeof ApiPublicMetaDeletionStatusRoute
+  ApiPublicOauthRevokeRoute: typeof ApiPublicOauthRevokeRoute
+  ApiPublicOauthTokenRoute: typeof ApiPublicOauthTokenRoute
+  ApiPublicOauthUserinfoRoute: typeof ApiPublicOauthUserinfoRoute
   ApiPublicPricingSyncRoute: typeof ApiPublicPricingSyncRoute
   ApiPublicWhatsappWebhookRoute: typeof ApiPublicWhatsappWebhookRoute
   ApiPublicMetaOauthCallbackRoute: typeof ApiPublicMetaOauthCallbackRoute
@@ -551,6 +642,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/oauth/authorize': {
+      id: '/oauth/authorize'
+      path: '/oauth/authorize'
+      fullPath: '/oauth/authorize'
+      preLoaderRoute: typeof OauthAuthorizeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/admin/': {
       id: '/_authenticated/admin/'
       path: '/'
@@ -584,6 +682,13 @@ declare module '@tanstack/react-router' {
       path: '/meta'
       fullPath: '/admin/meta'
       preLoaderRoute: typeof AuthenticatedAdminMetaRouteImport
+      parentRoute: typeof AuthenticatedAdminRoute
+    }
+    '/_authenticated/admin/oauth-apps': {
+      id: '/_authenticated/admin/oauth-apps'
+      path: '/oauth-apps'
+      fullPath: '/admin/oauth-apps'
+      preLoaderRoute: typeof AuthenticatedAdminOauthAppsRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
     '/_authenticated/admin/openai': {
@@ -649,6 +754,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppHealthRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
+    '/_authenticated/app/integrations': {
+      id: '/_authenticated/app/integrations'
+      path: '/integrations'
+      fullPath: '/app/integrations'
+      preLoaderRoute: typeof AuthenticatedAppIntegrationsRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
     '/_authenticated/app/operations': {
       id: '/_authenticated/app/operations'
       path: '/operations'
@@ -683,6 +795,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/app/wallet'
       preLoaderRoute: typeof AuthenticatedAppWalletRouteImport
       parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/oauth/callback/dafter': {
+      id: '/oauth/callback/dafter'
+      path: '/oauth/callback/dafter'
+      fullPath: '/oauth/callback/dafter'
+      preLoaderRoute: typeof OauthCallbackDafterRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_authenticated/app/catalog/': {
       id: '/_authenticated/app/catalog/'
@@ -761,6 +880,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicMetaDeletionStatusRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/oauth/revoke': {
+      id: '/api/public/oauth/revoke'
+      path: '/api/public/oauth/revoke'
+      fullPath: '/api/public/oauth/revoke'
+      preLoaderRoute: typeof ApiPublicOauthRevokeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/oauth/token': {
+      id: '/api/public/oauth/token'
+      path: '/api/public/oauth/token'
+      fullPath: '/api/public/oauth/token'
+      preLoaderRoute: typeof ApiPublicOauthTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/oauth/userinfo': {
+      id: '/api/public/oauth/userinfo'
+      path: '/api/public/oauth/userinfo'
+      fullPath: '/api/public/oauth/userinfo'
+      preLoaderRoute: typeof ApiPublicOauthUserinfoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/pricing/sync': {
       id: '/api/public/pricing/sync'
       path: '/api/public/pricing/sync'
@@ -790,6 +930,7 @@ interface AuthenticatedAdminRouteChildren {
   AuthenticatedAdminCashNumbersRoute: typeof AuthenticatedAdminCashNumbersRoute
   AuthenticatedAdminFinanceRoute: typeof AuthenticatedAdminFinanceRoute
   AuthenticatedAdminMetaRoute: typeof AuthenticatedAdminMetaRoute
+  AuthenticatedAdminOauthAppsRoute: typeof AuthenticatedAdminOauthAppsRoute
   AuthenticatedAdminOpenaiRoute: typeof AuthenticatedAdminOpenaiRoute
   AuthenticatedAdminPaymentsRoute: typeof AuthenticatedAdminPaymentsRoute
   AuthenticatedAdminPricingRoute: typeof AuthenticatedAdminPricingRoute
@@ -802,6 +943,7 @@ const AuthenticatedAdminRouteChildren: AuthenticatedAdminRouteChildren = {
   AuthenticatedAdminCashNumbersRoute: AuthenticatedAdminCashNumbersRoute,
   AuthenticatedAdminFinanceRoute: AuthenticatedAdminFinanceRoute,
   AuthenticatedAdminMetaRoute: AuthenticatedAdminMetaRoute,
+  AuthenticatedAdminOauthAppsRoute: AuthenticatedAdminOauthAppsRoute,
   AuthenticatedAdminOpenaiRoute: AuthenticatedAdminOpenaiRoute,
   AuthenticatedAdminPaymentsRoute: AuthenticatedAdminPaymentsRoute,
   AuthenticatedAdminPricingRoute: AuthenticatedAdminPricingRoute,
@@ -817,6 +959,7 @@ interface AuthenticatedAppRouteChildren {
   AuthenticatedAppGuidanceRoute: typeof AuthenticatedAppGuidanceRoute
   AuthenticatedAppGuidanceArchitectureRoute: typeof AuthenticatedAppGuidanceArchitectureRoute
   AuthenticatedAppHealthRoute: typeof AuthenticatedAppHealthRoute
+  AuthenticatedAppIntegrationsRoute: typeof AuthenticatedAppIntegrationsRoute
   AuthenticatedAppOperationsRoute: typeof AuthenticatedAppOperationsRoute
   AuthenticatedAppPoliciesRoute: typeof AuthenticatedAppPoliciesRoute
   AuthenticatedAppSalesRoute: typeof AuthenticatedAppSalesRoute
@@ -837,6 +980,7 @@ const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
   AuthenticatedAppGuidanceArchitectureRoute:
     AuthenticatedAppGuidanceArchitectureRoute,
   AuthenticatedAppHealthRoute: AuthenticatedAppHealthRoute,
+  AuthenticatedAppIntegrationsRoute: AuthenticatedAppIntegrationsRoute,
   AuthenticatedAppOperationsRoute: AuthenticatedAppOperationsRoute,
   AuthenticatedAppPoliciesRoute: AuthenticatedAppPoliciesRoute,
   AuthenticatedAppSalesRoute: AuthenticatedAppSalesRoute,
@@ -872,11 +1016,16 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  OauthAuthorizeRoute: OauthAuthorizeRoute,
+  OauthCallbackDafterRoute: OauthCallbackDafterRoute,
   ApiPublicCronWorkflowTimeoutsRoute: ApiPublicCronWorkflowTimeoutsRoute,
   ApiPublicMessengerWebhookRoute: ApiPublicMessengerWebhookRoute,
   ApiPublicMetaDataDeletionRoute: ApiPublicMetaDataDeletionRoute,
   ApiPublicMetaDeauthorizeRoute: ApiPublicMetaDeauthorizeRoute,
   ApiPublicMetaDeletionStatusRoute: ApiPublicMetaDeletionStatusRoute,
+  ApiPublicOauthRevokeRoute: ApiPublicOauthRevokeRoute,
+  ApiPublicOauthTokenRoute: ApiPublicOauthTokenRoute,
+  ApiPublicOauthUserinfoRoute: ApiPublicOauthUserinfoRoute,
   ApiPublicPricingSyncRoute: ApiPublicPricingSyncRoute,
   ApiPublicWhatsappWebhookRoute: ApiPublicWhatsappWebhookRoute,
   ApiPublicMetaOauthCallbackRoute: ApiPublicMetaOauthCallbackRoute,

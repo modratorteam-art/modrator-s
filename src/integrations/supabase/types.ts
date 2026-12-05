@@ -3087,6 +3087,283 @@ export type Database = {
         }
         Relationships: []
       }
+      oauth_authorization_codes: {
+        Row: {
+          client_id: string
+          code_challenge: string
+          code_hash: string
+          created_at: string
+          expires_at: string
+          id: string
+          redirect_uri: string
+          scopes: string[]
+          used_at: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          client_id: string
+          code_challenge: string
+          code_hash: string
+          created_at?: string
+          expires_at: string
+          id?: string
+          redirect_uri: string
+          scopes: string[]
+          used_at?: string | null
+          user_id: string
+        }
+        Update: {
+          client_id?: string
+          code_challenge?: string
+          code_hash?: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+          redirect_uri?: string
+          scopes?: string[]
+          used_at?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "oauth_authorization_codes_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "oauth_clients"
+            referencedColumns: ["client_id"]
+          },
+        ]
+      }
+      oauth_client_states: {
+        Row: {
+          code_verifier_ciphertext: string
+          code_verifier_iv: string
+          consumed_at: string | null
+          created_at: string
+          expires_at: string
+          id: string
+          state_hash: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          code_verifier_ciphertext: string
+          code_verifier_iv: string
+          consumed_at?: string | null
+          created_at?: string
+          expires_at: string
+          id?: string
+          state_hash: string
+          user_id: string
+        }
+        Update: {
+          code_verifier_ciphertext?: string
+          code_verifier_iv?: string
+          consumed_at?: string | null
+          created_at?: string
+          expires_at?: string
+          id?: string
+          state_hash?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      oauth_clients: {
+        Row: {
+          allowed_scopes: string[]
+          client_id: string
+          client_secret_hash: string
+          client_secret_last4: string
+          created_at: string
+          created_by: string | null
+          id: string
+          is_active: boolean
+          name: string
+          redirect_uris: string[]
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          allowed_scopes?: string[]
+          client_id: string
+          client_secret_hash: string
+          client_secret_last4: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_active?: boolean
+          name: string
+          redirect_uris: string[]
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          allowed_scopes?: string[]
+          client_id?: string
+          client_secret_hash?: string
+          client_secret_last4?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_active?: boolean
+          name?: string
+          redirect_uris?: string[]
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      oauth_connections: {
+        Row: {
+          access_token_ciphertext: string
+          access_token_iv: string
+          created_at: string
+          expires_at: string | null
+          id: string
+          provider: string
+          refresh_token_ciphertext: string | null
+          refresh_token_iv: string | null
+          remote_account_id: string | null
+          remote_account_label: string | null
+          scopes: string[]
+          status: string
+          token_type: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          access_token_ciphertext: string
+          access_token_iv: string
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          provider?: string
+          refresh_token_ciphertext?: string | null
+          refresh_token_iv?: string | null
+          remote_account_id?: string | null
+          remote_account_label?: string | null
+          scopes?: string[]
+          status?: string
+          token_type?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          access_token_ciphertext?: string
+          access_token_iv?: string
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          provider?: string
+          refresh_token_ciphertext?: string | null
+          refresh_token_iv?: string | null
+          remote_account_id?: string | null
+          remote_account_label?: string | null
+          scopes?: string[]
+          status?: string
+          token_type?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      oauth_issued_user_tokens: {
+        Row: {
+          client_id: string
+          created_at: string
+          expires_at: string
+          id: string
+          refresh_expires_at: string | null
+          refresh_token_hash: string | null
+          revoked_at: string | null
+          scopes: string[]
+          token_family_id: string
+          token_hash: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          client_id: string
+          created_at?: string
+          expires_at: string
+          id?: string
+          refresh_expires_at?: string | null
+          refresh_token_hash?: string | null
+          revoked_at?: string | null
+          scopes: string[]
+          token_family_id?: string
+          token_hash: string
+          user_id: string
+        }
+        Update: {
+          client_id?: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+          refresh_expires_at?: string | null
+          refresh_token_hash?: string | null
+          revoked_at?: string | null
+          scopes?: string[]
+          token_family_id?: string
+          token_hash?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "oauth_issued_user_tokens_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "oauth_clients"
+            referencedColumns: ["client_id"]
+          },
+        ]
+      }
+      oauth_refresh_token_history: {
+        Row: {
+          client_id: string
+          reuse_detected_at: string | null
+          token_family_id: string
+          token_hash: string
+          used_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          client_id: string
+          reuse_detected_at?: string | null
+          token_family_id: string
+          token_hash: string
+          used_at?: string
+          user_id: string
+        }
+        Update: {
+          client_id?: string
+          reuse_detected_at?: string | null
+          token_family_id?: string
+          token_hash?: string
+          used_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "oauth_refresh_token_history_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "oauth_clients"
+            referencedColumns: ["client_id"]
+          },
+          {
+            foreignKeyName: "oauth_refresh_token_history_token_family_id_fkey"
+            columns: ["token_family_id"]
+            isOneToOne: false
+            referencedRelation: "oauth_issued_user_tokens"
+            referencedColumns: ["token_family_id"]
+          },
+        ]
+      }
       openai_credentials: {
         Row: {
           ciphertext: string
@@ -4376,6 +4653,40 @@ export type Database = {
           _ws: string
         }
         Returns: Json
+      }
+      oauth_redeem_authorization_code: {
+        Args: {
+          p_access_expires_at: string
+          p_access_token_hash: string
+          p_client_id: string
+          p_code_challenge: string
+          p_code_hash: string
+          p_redirect_uri: string
+          p_refresh_expires_at: string
+          p_refresh_token_hash: string
+        }
+        Returns: {
+          scopes: string[]
+          token_family_id: string
+          user_id: string
+        }[]
+      }
+      oauth_rotate_refresh_token: {
+        Args: {
+          p_access_expires_at: string
+          p_client_id: string
+          p_new_access_token_hash: string
+          p_new_refresh_token_hash: string
+          p_refresh_expires_at: string
+          p_refresh_token_hash: string
+        }
+        Returns: {
+          client_id: string
+          result: string
+          scopes: string[]
+          token_family_id: string
+          user_id: string
+        }[]
       }
       pricing_cron_status: { Args: Record<PropertyKey, never>; Returns: Json }
       reject_payment_request: {
