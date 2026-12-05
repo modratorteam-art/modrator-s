@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { GUIDANCE_CAPABILITIES, isCapabilitySupported } from "./capabilities";
 import { matchesGuidanceCard, selectGuidanceCards } from "./matcher";
 import { guidanceExtractionSchema } from "./types";
-import { fallbackGuidanceCard } from "@/lib/guidance.server";
+import { fallbackGuidanceCard, parseExtractedCards } from "@/lib/guidance.server";
 import {
   GUIDANCE_AI_CONTEXT,
   GUIDANCE_AI_INSTRUCTIONS,
@@ -119,6 +119,30 @@ describe("guidance extraction schema", () => {
     expect(result.card_type).toBe("behavior_rule");
     expect(result.target_capability).toBe("K17.response_behavior");
     expect(result.content).toContain("المناطق المسجلة");
+  });
+
+  it("falls back to the global behavior capability for an unsupported extracted scope", () => {
+    const result = parseExtractedCards(
+      JSON.stringify({
+        cards: [
+          {
+            title: "صياغة الرد",
+            card_type: "behavior_rule",
+            scope: "purchase_v2",
+            activation: { intents: ["purchase"], scopes: ["purchase_v2"] },
+            content: "استخدم مقدمة قصيرة وشجع العميل بلطف على مواصلة المحادثة.",
+            target_capability: "C15.product_matching",
+          },
+        ],
+      }),
+      "تعليمات صياغة الرد",
+    )[0];
+
+    if (!result) throw new Error("Expected the invalid-scope card to be recovered");
+    expect(result.card_type).toBe("behavior_rule");
+    expect(result.scope).toBe("global");
+    expect(result.target_capability).toBe("K17.response_behavior");
+    expect(result.activation.scopes).toEqual(["global"]);
   });
 
   it("rejects unsupported target capability and accepts independent cards", () => {

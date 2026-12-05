@@ -1,7 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { streamText } from "ai";
 import { extractJson } from "@/core/ai/json";
-import { guidanceExtractionSchema, guidanceCardInputSchema } from "@/core/guidance/types";
+import {
+  guidanceExtractionSchema,
+  guidanceCardInputSchema,
+  guidanceScopeSchema,
+} from "@/core/guidance/types";
 import { capabilityFor, isCapabilitySupported } from "@/core/guidance/capabilities";
 import {
   GUIDANCE_EXTRACTION_CONTEXT,
@@ -9,7 +13,25 @@ import {
 } from "@/core/guidance/prompts";
 
 function validateCard(raw: unknown) {
-  const card = guidanceCardInputSchema.parse(raw);
+  const rawRecord =
+    raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+  const invalidScope = !rawRecord || !guidanceScopeSchema.safeParse(rawRecord["scope"]).success;
+  const rawActivation =
+    rawRecord?.["activation"] && typeof rawRecord["activation"] === "object"
+      ? (rawRecord["activation"] as Record<string, unknown>)
+      : {};
+  const card = guidanceCardInputSchema.parse(
+    invalidScope && rawRecord
+      ? {
+          ...rawRecord,
+          card_type: "behavior_rule",
+          scope: "global",
+          target_capability: "K17.response_behavior",
+          activation: { ...rawActivation, scopes: ["global"] },
+        }
+      : raw,
+  );
+  if (invalidScope) return card;
   if (!isCapabilitySupported(card)) {
     const fallback = capabilityFor(card.card_type, card.scope);
     if (!fallback) throw new Error(`لا توجد قدرة تنفيذية مدعومة للبطاقة: ${card.title}`);
