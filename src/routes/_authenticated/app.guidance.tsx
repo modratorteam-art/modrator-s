@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { ChevronDown, Edit3, Layers3, Plus, Save, Trash2, WandSparkles } from "lucide-react";
 import { useScope } from "@/lib/scope";
 import { guidanceCardsQuery, guidanceCapabilitiesQuery, useGuidanceActions } from "@/lib/guidance";
+import { usePlatformRole } from "@/lib/billing";
 import { guidanceCardLabels, guidanceScopeLabels, type GuidanceCard } from "@/core/guidance/types";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -35,6 +36,7 @@ function GuidancePage() {
   const scope = useScope();
   const cards = useQuery(guidanceCardsQuery(scope));
   const capabilities = useQuery(guidanceCapabilitiesQuery(scope));
+  const platformRole = usePlatformRole();
   const actions = useGuidanceActions(scope);
   const [source, setSource] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -173,6 +175,7 @@ function GuidancePage() {
           ))}
         </div>
       )}
+      {platformRole.data?.isAdmin && (
       <Accordion type="single" collapsible className="rounded-xl border bg-card px-4">
         <AccordionItem value="capabilities" className="border-b-0">
           <AccordionTrigger>
@@ -202,6 +205,7 @@ function GuidancePage() {
           </AccordionContent>
         </AccordionItem>
       </Accordion>
+      )}
     </div>
   );
 }

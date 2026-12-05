@@ -2396,6 +2396,142 @@ export type Database = {
           },
         ]
       }
+      guidance_cards: {
+        Row: {
+          activation: NonNullable<Json>
+          active: boolean
+          card_type: string
+          content: string
+          created_at: string
+          created_by: string | null
+          id: string
+          priority: number
+          product_id: string | null
+          prompt_id: string | null
+          scope: string
+          section: string | null
+          source_reference: string | null
+          target_capability: string
+          title: string
+          updated_at: string
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          activation?: NonNullable<Json>
+          active?: boolean
+          card_type: string
+          content: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          priority?: number
+          product_id?: string | null
+          prompt_id?: string | null
+          scope: string
+          section?: string | null
+          source_reference?: string | null
+          target_capability: string
+          title: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          activation?: NonNullable<Json>
+          active?: boolean
+          card_type?: string
+          content?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          priority?: number
+          product_id?: string | null
+          prompt_id?: string | null
+          scope?: string
+          section?: string | null
+          source_reference?: string | null
+          target_capability?: string
+          title?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "guidance_cards_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "guidance_cards_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "catalog_items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "guidance_cards_prompt_id_fkey"
+            columns: ["prompt_id"]
+            isOneToOne: false
+            referencedRelation: "guidance_prompts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "guidance_cards_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      guidance_prompts: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          error_message: string | null
+          id: string
+          source_text: string
+          status: string
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          error_message?: string | null
+          id?: string
+          source_text: string
+          status?: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          error_message?: string | null
+          id?: string
+          source_text?: string
+          status?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "guidance_prompts_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "guidance_prompts_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       item_audit_log: {
         Row: {
           action: string
@@ -3254,7 +3390,8 @@ export type Database = {
       }
       oauth_connection_secrets: {
         Row: {
-          access_token_ciphertext: string
+          access_token_ciphertext: string | null
+          client_secret_ciphertext: string | null
           connection_id: string
           owner_user_id: string
           refresh_token_ciphertext: string | null
@@ -3263,7 +3400,8 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
-          access_token_ciphertext: string
+          access_token_ciphertext?: string | null
+          client_secret_ciphertext?: string | null
           connection_id: string
           owner_user_id: string
           refresh_token_ciphertext?: string | null
@@ -3271,7 +3409,8 @@ export type Database = {
           workspace_id: string
         }
         Update: {
-          access_token_ciphertext?: string
+          access_token_ciphertext?: string | null
+          client_secret_ciphertext?: string | null
           connection_id?: string
           owner_user_id?: string
           refresh_token_ciphertext?: string | null
@@ -3305,50 +3444,83 @@ export type Database = {
       oauth_connections: {
         Row: {
           app_id: string
+          authorization_url: string | null
+          client_id: string | null
           connected_at: string | null
           created_at: string
           direction: string
           external_account_ref: string | null
+          grant_types: string[]
           id: string
+          issuer_url: string | null
           last_refreshed_at: string | null
+          metadata_url: string | null
           owner_user_id: string
+          pkce_method: string
+          provider_name: string | null
+          response_types: string[]
+          revocation_url: string | null
           revoked_at: string | null
           scopes: NonNullable<Json>
           status: string
+          token_endpoint_auth_method: string | null
           token_expires_at: string | null
+          token_url: string | null
           updated_at: string
           workspace_id: string
         }
         ComputedFields: never
         Insert: {
           app_id: string
+          authorization_url?: string | null
+          client_id?: string | null
           connected_at?: string | null
           created_at?: string
           direction: string
           external_account_ref?: string | null
+          grant_types?: string[]
           id?: string
+          issuer_url?: string | null
           last_refreshed_at?: string | null
+          metadata_url?: string | null
           owner_user_id: string
+          pkce_method?: string
+          provider_name?: string | null
+          response_types?: string[]
+          revocation_url?: string | null
           revoked_at?: string | null
           scopes?: NonNullable<Json>
           status?: string
+          token_endpoint_auth_method?: string | null
           token_expires_at?: string | null
+          token_url?: string | null
           updated_at?: string
           workspace_id: string
         }
         Update: {
           app_id?: string
+          authorization_url?: string | null
+          client_id?: string | null
           connected_at?: string | null
           created_at?: string
           direction?: string
           external_account_ref?: string | null
+          grant_types?: string[]
           id?: string
+          issuer_url?: string | null
           last_refreshed_at?: string | null
+          metadata_url?: string | null
           owner_user_id?: string
+          pkce_method?: string
+          provider_name?: string | null
+          response_types?: string[]
+          revocation_url?: string | null
           revoked_at?: string | null
           scopes?: NonNullable<Json>
           status?: string
+          token_endpoint_auth_method?: string | null
           token_expires_at?: string | null
+          token_url?: string | null
           updated_at?: string
           workspace_id?: string
         }
@@ -3365,6 +3537,121 @@ export type Database = {
             columns: ["workspace_id"]
             isOneToOne: false
             referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      oauth_partner_provider_secrets: {
+        Row: {
+          client_secret_ciphertext: string | null
+          created_at: string
+          provider_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          client_secret_ciphertext?: string | null
+          created_at?: string
+          provider_id: string
+          updated_at?: string
+        }
+        Update: {
+          client_secret_ciphertext?: string | null
+          created_at?: string
+          provider_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "oauth_partner_provider_secrets_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: true
+            referencedRelation: "oauth_partner_providers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      oauth_partner_providers: {
+        Row: {
+          allowed_scopes: string[]
+          app_id: string
+          authorization_url: string | null
+          base_url: string | null
+          created_at: string
+          created_by: string | null
+          description: string
+          icon_url: string | null
+          id: string
+          inbound_enabled: boolean
+          is_active: boolean
+          metadata_url: string | null
+          name: string
+          outbound_client_id: string | null
+          outbound_enabled: boolean
+          revocation_url: string | null
+          token_endpoint_auth_method: string
+          token_url: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          allowed_scopes?: string[]
+          app_id: string
+          authorization_url?: string | null
+          base_url?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          icon_url?: string | null
+          id?: string
+          inbound_enabled?: boolean
+          is_active?: boolean
+          metadata_url?: string | null
+          name: string
+          outbound_client_id?: string | null
+          outbound_enabled?: boolean
+          revocation_url?: string | null
+          token_endpoint_auth_method?: string
+          token_url?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          allowed_scopes?: string[]
+          app_id?: string
+          authorization_url?: string | null
+          base_url?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          icon_url?: string | null
+          id?: string
+          inbound_enabled?: boolean
+          is_active?: boolean
+          metadata_url?: string | null
+          name?: string
+          outbound_client_id?: string | null
+          outbound_enabled?: boolean
+          revocation_url?: string | null
+          token_endpoint_auth_method?: string
+          token_url?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "oauth_partner_providers_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "oauth_partner_providers_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
@@ -4817,6 +5104,18 @@ export type Database = {
           _ws: string
         }
         Returns: Json
+      }
+      oauth_encryption_key_ready: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+      oauth_ensure_encryption_key: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+      oauth_get_encryption_key: {
+        Args: Record<PropertyKey, never>
+        Returns: string
       }
       pricing_cron_status: { Args: Record<PropertyKey, never>; Returns: Json }
       reject_payment_request: {
