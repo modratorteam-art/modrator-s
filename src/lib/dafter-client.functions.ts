@@ -9,7 +9,8 @@ export const getDafterConnection = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     let configured = false;
     try {
-      configured = !!(await import("@/lib/dafter-config.server")).getDafterConfig();
+      const dafterConfig = await import("@/lib/dafter-config.server");
+      configured = !!(await dafterConfig.getDafterConfig());
     } catch {
       configured = false;
     }
@@ -30,7 +31,7 @@ export const getDafterConnection = createServerFn({ method: "GET" })
 export const startDafterConnection = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const config = (await import("@/lib/dafter-config.server")).getDafterConfig();
+    const config = await (await import("@/lib/dafter-config.server")).getDafterConfig();
     if (!config) throw new Error("تكامل Dafter غير مهيأ بعد؛ يجب إعداد بيانات OAuth الخادمية");
     const state = randomBase64Url(32);
     const verifier = randomBase64Url(32);

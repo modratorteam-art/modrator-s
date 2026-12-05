@@ -17,25 +17,25 @@ A platform administrator registers a client at `/admin/oauth-apps`. Redirect URI
 
 A signed-in user starts the connection at `/app/integrations`. Modrator creates a random state, stores only its hash, seals the PKCE verifier with the existing server vault, and returns to `/oauth/callback/dafter`. The callback requires the same authenticated Modrator user that initiated the state. Dafter access and refresh tokens are encrypted with `vaultSeal` before storage in `oauth_connections`; the browser only receives a safe connection summary. Refresh is performed server-side and rotates the encrypted values. Local disconnect wipes the stored ciphertext; a configured Dafter revoke endpoint is called best-effort.
 
-## Required server environment
+## Dafter client settings in Supabase Vault
 
-Set these only in the server runtime, never in Vite public variables or client-side configuration:
+Production settings are stored as named secrets in Supabase Vault. The application reads them through `public.get_dafter_oauth_config()`, a server-only RPC granted to `service_role`; `anon` and `authenticated` cannot execute it. Never add these values to Vite public variables, browser configuration, logs, or Git. Server environment variables with the names below remain supported as a local-development override:
 
-| Variable | Purpose |
+| Vault secret name / environment override | Purpose |
 | --- | --- |
-| `DAFTER_CLIENT_ID` | Dafter OAuth client ID registered for Modrator |
-| `DAFTER_CLIENT_SECRET` | Dafter client secret |
-| `DAFTER_AUTHORIZE_URL` | Dafter authorization endpoint (HTTPS) |
-| `DAFTER_TOKEN_URL` | Dafter token endpoint (HTTPS) |
-| `DAFTER_USERINFO_URL` | Dafter user-info endpoint (HTTPS); response must contain a stable `sub` (or documented stable `id`) |
-| `MODRATOR_PUBLIC_BASE_URL` | Canonical public origin of Modrator, for example `https://<production-host>`; callback path is fixed as `/oauth/callback/dafter` |
-| `DAFTER_REVOKE_URL` | Optional revocation endpoint (HTTPS) |
+| `modrator_dafter_client_id` / `DAFTER_CLIENT_ID` | Dafter OAuth client ID registered for Modrator |
+| `modrator_dafter_client_secret` / `DAFTER_CLIENT_SECRET` | Dafter client secret |
+| `modrator_dafter_authorize_url` / `DAFTER_AUTHORIZE_URL` | Dafter authorization endpoint (HTTPS) |
+| `modrator_dafter_token_url` / `DAFTER_TOKEN_URL` | Dafter token endpoint (HTTPS) |
+| `modrator_dafter_userinfo_url` / `DAFTER_USERINFO_URL` | Dafter user-info endpoint (HTTPS); response must contain a stable `sub` (or documented stable `id`) |
+| `modrator_public_base_url` / `MODRATOR_PUBLIC_BASE_URL` | Canonical public origin of Modrator; callback path is fixed as `/oauth/callback/dafter` |
+| `modrator_dafter_revoke_url` / `DAFTER_REVOKE_URL` | Optional revocation endpoint (HTTPS) |
 
 The token endpoint currently uses `client_secret_post` for compatibility with the supplied implementation. Confirm Dafter's supported client authentication and response contract before production; if it requires HTTP Basic, change the server request builder or use an environment-configurable auth mode before turning the connection on. Also confirm the exact token response fields (`access_token`, optional `refresh_token`, `token_type`, `expires_in`, optional `scope`) and userinfo identity field with Dafter.
 
-## Protocol assumptions requiring Dafter confirmation
+## Protocol contract and remaining live tests
 
-No Dafter integration credentials or authoritative OAuth specification were available during implementation. The host names and paths mentioned in the original plan (for example `dafter.app/oauth/authorize` and `/oauth/token`) were not live-verified. Before production, obtain Dafter's official endpoint URLs and confirm Authorization Code + PKCE S256, redirect URI registration, token client-auth method, refresh/revoke behavior, userinfo schema and the meaning/stability of `sub`. Until then, the Modrator provider flow and tests are implemented, but a live Dafter account connection is not verified.
+Dafter's published OAuth metadata and the endpoints recorded for this integration were checked before registration. The implementation currently sends `client_secret_post`; the production account connection still needs a real Authorization Code + PKCE S256 exchange to verify Dafter's token response fields, refresh behavior, userinfo identity field and revocation behavior. Until that end-to-end test succeeds with a dedicated test account, do not describe a live user-account connection as verified.
 
 ## Storage and transaction safety
 

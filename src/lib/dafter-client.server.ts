@@ -55,7 +55,7 @@ export async function dafterAccessTokenForUser(userId: string): Promise<string> 
       .eq("user_id", userId);
     throw new Error("انتهت صلاحية اتصال Dafter؛ أعد ربط الحساب");
   }
-  const config = getDafterConfig();
+  const config = await getDafterConfig();
   if (!config) throw new Error("إعداد تكامل Dafter غير متاح");
   const oldUpdatedAt = row.updated_at as string;
   const oldRefreshToken = await openBox(row.refresh_token_ciphertext, row.refresh_token_iv);
@@ -138,13 +138,7 @@ export async function disconnectDafterForUser(userId: string): Promise<void> {
   const db = await oauthDb();
   const row = await fetchCurrent(userId);
   if (!row) return;
-  const config = (() => {
-    try {
-      return getDafterConfig();
-    } catch {
-      return null;
-    }
-  })();
+  const config = await getDafterConfig().catch(() => null);
   if (config?.revokeUrl && row.status === "connected") {
     try {
       const token =

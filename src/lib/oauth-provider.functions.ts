@@ -121,7 +121,7 @@ export const exchangeOAuthAuthorizationCode = createServerFn({ method: "POST" })
       { ciphertext: state.code_verifier_ciphertext, iv: state.code_verifier_iv },
       [],
     );
-    const config = (await import("@/lib/dafter-config.server")).getDafterConfig();
+    const config = await (await import("@/lib/dafter-config.server")).getDafterConfig();
     if (!config) throw new Error("إعداد تكامل Dafter غير متاح");
     const form = new URLSearchParams({
       grant_type: "authorization_code",
