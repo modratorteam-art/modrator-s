@@ -1,7 +1,7 @@
 # حالة التحقق الفني لتكامل Dafter ↔ Modrator
 
 **التاريخ:** 5 ديسمبر 2026  
-**الحالة:** سجل تطبيق Dafter نشط في Supabase، واعتمادات Dafter الخاصة باتجاه Modrator → Dafter محفوظة في Supabase Vault. دالة القراءة مقيدة بـ`service_role`، والكود المحلي اجتاز الاختبارات والبناء. لم يكتمل بعد اختبار E2E بحسابين حقيقيين.
+**الحالة:** سجل تطبيق Dafter نشط في Supabase، واعتمادات Dafter الحالية لاتجاه Modrator → Dafter محفوظة في Supabase Vault. دالة القراءة مقيدة بـ`service_role`، واجتاز الكود الاختبارات والبناء ورُفع إلى GitHub في commit `cedac48`. لم يُتحقق بعد من اكتمال نشر Vercel أو اختبار E2E بحسابين حقيقيين.
 
 ## التسجيل والاعتماد
 
@@ -24,7 +24,7 @@
 | مصادقة العميل المُصدر | أُرسل طلب grant تجريبي غير مدعوم إلى Modrator بطريقتي `client_secret_basic` و`client_secret_post`. أعاد كل منهما `400 unsupported_grant_type`، لا `invalid_client`. | قبول بيانات الاعتماد المُصدرة بالطريقتين؛ لم يُطلب ولا يُصدر أي token من الاختبار. |
 | شاشة التفويض في Modrator | فتح رابط authorize حوّل إلى صفحة تسجيل الدخول مع إبقاء طلب OAuth في `returnTo`. | حماية التفويض بتسجيل الدخول تعمل؛ لم يتم تسجيل الدخول أو الموافقة ولم يصدر authorization code. |
 | Supabase Vault | حُفظت إعدادات Dafter بأسماء `modrator_dafter_client_id`, `modrator_dafter_client_secret`, `modrator_dafter_authorize_url`, `modrator_dafter_token_url`, `modrator_dafter_userinfo_url`, `modrator_dafter_revoke_url`, و`modrator_public_base_url`. فُحصت نقاط النهاية وعلامة وجود السر فقط، ولم تُرجع قيمة السر في نتيجة التحقق. | امتداد Vault مفعّل، وRPC `get_dafter_oauth_config` يعيد الإعدادات للخادم فقط؛ فشل `anon` و`authenticated` في صلاحية التنفيذ، ونجح `service_role`. |
-| تحقق الشيفرة المحلية | `pnpm test`: 343 اختباراً ناجحاً؛ `pnpm build`: ناجح؛ ESLint المركّز على ملفات OAuth: ناجح. | التغييرات المحلية صالحة للبناء والاختبارات؛ يلزم نشر commit حتى يستخدمها Modrator في الإنتاج. |
+| تحقق الشيفرة | `pnpm test`: 343 اختباراً ناجحاً؛ `pnpm build`: ناجح؛ ESLint المركّز على ملفات OAuth: ناجح. | التغييرات مرفوعة إلى GitHub؛ يلزم التأكد من اكتمال نشرها في الإنتاج قبل اختبار التدفق الحي. |
 
 الطلبات السلبية أُجريت باستخدام بيانات تجريبية غير صالحة، من دون حسابات مستخدمين أو tokens حقيقية. لذلك لم يُنفذ حتى الآن تبادل authorization code فعلي أو userinfo لمستخدم مفوض أو refresh rotation أو إبطال لرمز صالح.
 
@@ -50,7 +50,7 @@
 ## إعداد Vault وما بقي قبل وصف الربط الثنائي بأنه مكتمل
 
 1. **Dafter → Modrator:** أصبح تسجيل العميل وعناوين الخدمة جاهزاً. على فريق Dafter إضافة Client ID والسر إلى أسرار الخادم فقط، ثم إجراء authorization code وPKCE وuserinfo بحساب اختبار. يجب التحقق من `state` في Dafter.
-2. **Modrator → Dafter:** زوّد المستخدم Modrator بمعرّف العميل والسر، وحُفظا في Vault مع عناوين Dafter. أُضيفت migration ودالة RPC خادمية محمية، وعدّل الكود لجلب الإعدادات من Supabase. التغييرات ملتزمة محلياً على `main`، لكن الدفع إلى GitHub تعذر لأن اعتماد الجلسة منتهٍ؛ لذلك لا يستخدم النشر الحي هذا الكود بعد.
+2. **Modrator → Dafter:** زوّد المستخدم Modrator بمعرّف العميل والسر الحاليين، وحُفظا في Vault مع عناوين Dafter. ترحيل Supabase مطبّق، والكود يقرأ الإعدادات من RPC خادمية محمية. رُفع التحديث إلى `main` في GitHub بالـcommit `cedac48`؛ لم نتحقق بعد من اكتمال نشر Vercel أو من وجود `SUPABASE_SERVICE_ROLE_KEY` في بيئة الإنتاج.
 3. بعد نشر الكود، يلزم التأكد أن نشر Modrator يحمل `SUPABASE_SERVICE_ROLE_KEY` صالحاً، ثم اختبار بدء التفويض والـcallback وتبادل authorization code وuserinfo والتجديد والإبطال بحسابات اختبار مخصصة.
 4. لم يُختبر حتى الآن ربط حسابين فعليين أو refresh/revocation end-to-end. لا تعتبر الردود السلبية وحدها اكتمالاً للتكامل.
 
