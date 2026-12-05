@@ -285,6 +285,7 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
                 </Collapsible>
               </SidebarMenuItem>
               {role.data?.isAdmin && <NavLink to="/admin/finance" label="إدارة المنصة المالية" />}
+              {role.data?.isAdmin && <NavLink to="/admin/oauth-apps" label="إنشاء عميل OAuth" />}
             </SidebarMenu>
           </SidebarContent>
           <SidebarFooter className="gap-2 p-3">
