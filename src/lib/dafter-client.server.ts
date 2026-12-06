@@ -174,4 +174,14 @@ export async function disconnectDafterForUser(userId: string): Promise<void> {
     .eq("id", row.id)
     .eq("user_id", userId);
   if (error) throw new Error("تعذر فصل اتصال Dafter");
+
+  // Revoking the user-level OAuth connection disables every workspace binding owned by it.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const admin = (await import("@/integrations/supabase/client.server")).supabaseAdmin as any;
+  const { error: bindingError } = await admin
+    .from("dafter_workspace_installations")
+    .update({ status: "revoked", updated_at: new Date().toISOString() })
+    .eq("user_id", userId)
+    .neq("status", "revoked");
+  if (bindingError) throw new Error("تم فصل Dafter لكن تعذر إبطال ربط المساحات");
 }

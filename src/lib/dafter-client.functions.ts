@@ -45,6 +45,7 @@ export const startDafterConnection = createServerFn({ method: "POST" })
       user_id: context.userId,
       code_verifier_ciphertext: verifierBox.ciphertext,
       code_verifier_iv: verifierBox.iv,
+      requested_scopes: ["user:profile", "delivery_catalog:read"],
       expires_at: new Date(now + 15 * 60_000).toISOString(),
     });
     if (error) throw new Error("تعذر بدء جلسة الربط؛ أعد المحاولة");
@@ -54,7 +55,7 @@ export const startDafterConnection = createServerFn({ method: "POST" })
     authorize.searchParams.set("redirect_uri", config.redirectUri);
     authorize.searchParams.set("response_type", "code");
     authorize.searchParams.set("state", state);
-    authorize.searchParams.set("scope", "user:profile");
+    authorize.searchParams.set("scope", "user:profile delivery_catalog:read");
     authorize.searchParams.set("code_challenge", challenge);
     authorize.searchParams.set("code_challenge_method", "S256");
     return { authorizeUrl: authorize.toString() };
@@ -109,4 +110,134 @@ export const revokeGrantedOAuthApp = createServerFn({ method: "POST" })
       .maybeSingle();
     if (error || !row) throw new Error("التفويض غير موجود أو سبق إلغاؤه");
     return { ok: true };
+  });
+
+const deliveryWorkspaceInput = z.object({ workspaceId: z.string().uuid() });
+
+export const getDafterDeliveryWorkspaceSetup = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(deliveryWorkspaceInput)
+  .handler(async ({ context, data }) => {
+    const { data: isMember, error: memberError } = await context.supabase.rpc(
+      "is_workspace_member",
+      {
+        _ws: data.workspaceId,
+        _user: context.userId,
+      },
+    );
+    if (memberError || !isMember) throw new Error("لا تملك صلاحية الوصول إلى مساحة العمل");
+
+    const db = await oauthDb();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const admin = db as any;
+    const [connection, installation, governorates, zones] = await Promise.all([
+      db
+        .from("oauth_connections")
+        .select("scopes,status,remote_account_label")
+        .eq("user_id", context.userId)
+        .eq("provider", "dafter")
+        .maybeSingle(),
+      admin
+        .from("dafter_workspace_installations")
+        .select("id,status,created_at")
+        .eq("workspace_id", data.workspaceId)
+        .maybeSingle(),
+      admin
+        .from("dafter_governorates")
+        .select("id,dafter_governorate_id,name,is_active,version,source_updated_at")
+        .eq("workspace_id", data.workspaceId)
+        .order("name")
+        .limit(500),
+      admin
+        .from("dafter_delivery_zones")
+        .select(
+          "id,dafter_delivery_zone_id,dafter_governorate_id,governorate_id,name,is_active,version,source_updated_at",
+        )
+        .eq("workspace_id", data.workspaceId)
+        .order("name")
+        .limit(2000),
+    ]);
+    if (connection.error || installation.error || governorates.error || zones.error) {
+      throw new Error("تعذر تحميل إعداد مزامنة المناطق");
+    }
+    const scopes = (connection.data?.scopes ?? []) as string[];
+    return {
+      connected: connection.data?.status === "connected",
+      hasDeliveryScope: scopes.includes("delivery_catalog:read"),
+      accountLabel: connection.data?.remote_account_label ?? null,
+      installation: installation.data,
+      governorates: governorates.data ?? [],
+      zones: zones.data ?? [],
+    };
+  });
+
+export const createDafterDeliveryWorkspaceInstallation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(deliveryWorkspaceInput)
+  .handler(async ({ context, data }) => {
+    const { data: canManage, error: roleError } = await context.supabase.rpc("has_workspace_role", {
+      _ws: data.workspaceId,
+      _user: context.userId,
+      _roles: ["owner", "admin"],
+    });
+    if (roleError || !canManage) throw new Error("يتطلب ربط Dafter دور المالك أو المدير");
+
+    const db = await oauthDb();
+    const { data: connection, error: connectionError } = await db
+      .from("oauth_connections")
+      .select("scopes,status")
+      .eq("user_id", context.userId)
+      .eq("provider", "dafter")
+      .maybeSingle();
+    if (connectionError || connection?.status !== "connected") {
+      throw new Error("اربط حساب Dafter أولاً");
+    }
+    if (!(connection.scopes as string[] | null)?.includes("delivery_catalog:read")) {
+      throw new Error("أعد تفويض Dafter مع صلاحية delivery_catalog:read أولاً");
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const admin = db as any;
+    const { data: existing, error: readError } = await admin
+      .from("dafter_workspace_installations")
+      .select("id,status,created_at")
+      .eq("workspace_id", data.workspaceId)
+      .maybeSingle();
+    if (readError) throw new Error("تعذر فحص ربط مساحة العمل");
+    if (existing) return existing;
+    const { data: created, error } = await admin
+      .from("dafter_workspace_installations")
+      .insert({ workspace_id: data.workspaceId, user_id: context.userId, status: "pending" })
+      .select("id,status,created_at")
+      .single();
+    if (error || !created) throw new Error("تعذر إنشاء معرّف تثبيت Dafter للمساحة");
+    return created;
+  });
+
+export const activateDafterDeliveryWorkspaceInstallation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(deliveryWorkspaceInput.extend({ confirmDafterMapping: z.literal(true) }))
+  .handler(async ({ context, data }) => {
+    const { data: canManage, error: roleError } = await context.supabase.rpc("has_workspace_role", {
+      _ws: data.workspaceId,
+      _user: context.userId,
+      _roles: ["owner", "admin"],
+    });
+    if (roleError || !canManage) throw new Error("يتطلب تفعيل الربط دور المالك أو المدير");
+
+    // Activation only authorizes the one mapped installation. The endpoint remains globally
+    // closed until operations explicitly configures DAFTER_DELIVERY_CATALOG_WEBHOOK_ENABLED.
+    const db = await oauthDb();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const admin = db as any;
+    const { data: row, error } = await admin
+      .from("dafter_workspace_installations")
+      .update({ status: "active", updated_at: new Date().toISOString() })
+      .eq("workspace_id", data.workspaceId)
+      .eq("user_id", context.userId)
+      .eq("status", "pending")
+      .select("id,status")
+      .maybeSingle();
+    if (error || !row) throw new Error("التثبيت غير موجود أو غير مملوك لهذا المستخدم");
+    return row;
   });

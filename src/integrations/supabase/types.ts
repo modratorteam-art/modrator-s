@@ -3143,6 +3143,7 @@ export type Database = {
           created_at: string
           expires_at: string
           id: string
+          requested_scopes: string[]
           state_hash: string
           user_id: string
         }
@@ -3154,6 +3155,7 @@ export type Database = {
           created_at?: string
           expires_at: string
           id?: string
+          requested_scopes?: string[]
           state_hash: string
           user_id: string
         }
@@ -3164,6 +3166,7 @@ export type Database = {
           created_at?: string
           expires_at?: string
           id?: string
+          requested_scopes?: string[]
           state_hash?: string
           user_id?: string
         }

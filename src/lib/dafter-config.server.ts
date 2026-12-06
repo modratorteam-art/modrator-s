@@ -234,6 +234,15 @@ export async function getOrGenerateDafterWebhookSecret(): Promise<string> {
   return persistDafterSecretIfMissing(assertDafterSecret(configured || generateDafterSecret()));
 }
 
+/** Reads an existing secret without generating or persisting a replacement. */
+export async function getConfiguredDafterWebhookSecret(): Promise<string> {
+  const current = await readDafterSecretBox();
+  if (current) return openDafterSecretBox(current);
+  const configured = env("DAFTER_WEBHOOK_SECRET");
+  if (!configured) throw new Error("Dafter shared webhook secret is not configured");
+  return assertDafterSecret(configured);
+}
+
 /** Saves a validated shared secret as an encrypted box; never persists plaintext. */
 export async function saveDafterWebhookSecret(secret: string): Promise<void> {
   const validated = assertDafterSecret(secret);

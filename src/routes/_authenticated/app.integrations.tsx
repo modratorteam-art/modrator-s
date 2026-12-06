@@ -4,6 +4,7 @@ import { CircleCheck, Link2, ShieldCheck, Unlink } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { PageHeader, ErrorState, LoadingState } from "@/components/app/states";
+import { DafterDeliveryCatalog } from "@/components/app/dafter-delivery-catalog";
 import {
   disconnectDafter,
   getDafterConnection,
@@ -170,6 +171,7 @@ function PersonalIntegrations() {
       </section>
 
       <DafterWebhookSettings />
+      <DafterDeliveryCatalog />
 
       <section className="rounded-xl border bg-card p-4 sm:p-5">
         <div className="mb-3 flex items-center gap-2">

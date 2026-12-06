@@ -111,7 +111,7 @@ export const exchangeOAuthAuthorizationCode = createServerFn({ method: "POST" })
       .eq("user_id", context.userId)
       .is("consumed_at", null)
       .gt("expires_at", now)
-      .select("code_verifier_ciphertext,code_verifier_iv")
+      .select("code_verifier_ciphertext,code_verifier_iv,requested_scopes")
       .maybeSingle();
     if (stateError || !state)
       throw new Error("انتهت جلسة الربط أو استُخدمت؛ أعد المحاولة من صفحة التكاملات");
@@ -189,6 +189,11 @@ export const exchangeOAuthAuthorizationCode = createServerFn({ method: "POST" })
     const { vaultSeal } = await import("@/lib/vault.server");
     const encryptedAccess = await vaultSeal(accessToken);
     const encryptedRefresh = refreshToken ? await vaultSeal(refreshToken) : null;
+    const grantedScopes = Array.isArray(tokens["scope"])
+      ? tokens["scope"].filter((scope): scope is string => typeof scope === "string")
+      : typeof tokens["scope"] === "string"
+        ? tokens["scope"].split(/\s+/).filter(Boolean)
+        : ((state.requested_scopes as string[] | null) ?? ["user:profile"]);
     const { error: saveError } = await db.from("oauth_connections").upsert(
       {
         user_id: context.userId,
@@ -198,9 +203,7 @@ export const exchangeOAuthAuthorizationCode = createServerFn({ method: "POST" })
         refresh_token_ciphertext: encryptedRefresh?.ciphertext ?? null,
         refresh_token_iv: encryptedRefresh?.iv ?? null,
         token_type: "Bearer",
-        scopes: Array.isArray(tokens["scope"])
-          ? tokens["scope"].filter((s): s is string => typeof s === "string")
-          : ["user:profile"],
+        scopes: grantedScopes,
         expires_at: expiresAt,
         remote_account_id: remoteAccountId,
         remote_account_label: remoteAccountLabel,
