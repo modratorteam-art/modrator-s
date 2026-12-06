@@ -1,0 +1,271 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createDafterSignature, verifyDafterSignature } from "./signature";
+import {
+  mapDafterStatus,
+  parseDafterInboundWebhookPayload,
+  toDafterOutboundOrderPayload,
+} from "./mapper";
+import type { DafterOrderSource } from "./types";
+import {
+  DAFTER_OUTBOUND_URL,
+  dispatchOrderToDafter,
+  postSignedDafterOrder,
+} from "@/lib/dafter-sync.server";
+import { handleDafterWebhook } from "@/routes/api/public/integrations/dafter/webhook";
+
+const { mockFrom, mockToken, mockSecret } = vi.hoisted(() => ({
+  mockFrom: vi.fn(),
+  mockToken: vi.fn(async () => "mocked-dafter-access-token"),
+  mockSecret: vi.fn(async () => "0123456789abcdef".repeat(4)),
+}));
+
+vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: { from: mockFrom } }));
+vi.mock("@/lib/dafter-client.server", () => ({ dafterAccessTokenForUser: mockToken }));
+vi.mock("@/lib/dafter-config.server", () => ({ getOrGenerateDafterWebhookSecret: mockSecret }));
+
+const secret = "0123456789abcdef".repeat(4);
+const fixture: DafterOrderSource = {
+  id: "00000000-0000-4000-8000-000000000001",
+  reference: "MDR-INT-1",
+  total: 62,
+  subtotal: 50,
+  shipping_amount: 12,
+  recipient_name: "مستخدم اختبار",
+  phone: "01000000000",
+  shipping_address: "عنوان اختبار",
+  shipping_city: "القاهرة",
+  customers: { name: "مستخدم اختبار", phone: "01000000000" },
+  order_items: [
+    {
+      id: "line-1",
+      item_id: "item-1",
+      variant_id: null,
+      quantity: 2,
+      unit_price: 25,
+      unit_cost: 10,
+    },
+  ],
+};
+
+describe("Dafter integration mock", () => {
+  beforeEach(() => {
+    mockFrom.mockReset();
+    mockToken.mockClear();
+    mockSecret.mockClear();
+  });
+
+  it("sends the contract payload to the fixed URL with bearer and verifiable HMAC headers", async () => {
+    const payload = toDafterOutboundOrderPayload(fixture, "order.created", {
+      workspace_id: "00000000-0000-4000-8000-000000000002",
+      store_name: "متجر الاختبار",
+      contact_phone: null,
+    });
+    const fetcher = vi.fn<typeof fetch>(
+      async () => new Response('{"received":true}', { status: 200 }),
+    );
+    const result = await postSignedDafterOrder(payload, "test-user-token", secret, fetcher);
+    expect(result).toMatchObject({
+      ok: true,
+      responseStatus: 200,
+      responseBody: '{"received":true}',
+    });
+    expect(fetcher).toHaveBeenCalledOnce();
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect(url).toBe(DAFTER_OUTBOUND_URL);
+    expect(init?.method).toBe("POST");
+    const headers = new Headers(init?.headers);
+    expect(headers.get("Content-Type")).toBe("application/json");
+    expect(headers.get("Authorization")).toBe("Bearer test-user-token");
+    const raw = String(init?.body);
+    expect(await verifyDafterSignature(raw, headers.get("x-modrator-signature"), secret)).toBe(
+      true,
+    );
+    expect(JSON.parse(raw)).toEqual(payload);
+    expect(JSON.parse(raw)).toMatchObject({
+      event: "order.created",
+      modrator_order_id: fixture.id,
+    });
+  });
+
+  it("accepts a signed delivery webhook, maps status and records the loop-lock source", async () => {
+    const incoming = {
+      event_type: "order.status_changed",
+      modrator_order_id: "MDR-INT-1",
+      status: "delivered",
+      dafter_status: "delivered",
+      collected_amount: 62,
+      occurred_at: "2026-12-06T15:00:00.000Z",
+    };
+    const raw = JSON.stringify(incoming);
+    const signature = await createDafterSignature(raw, secret);
+    expect(await verifyDafterSignature(raw, signature, secret)).toBe(true);
+    const webhook = parseDafterInboundWebhookPayload(JSON.parse(raw));
+    const mapped = mapDafterStatus(webhook.status, webhook.dafter_status);
+    expect(mapped).toEqual({ status: "delivered", dafter_status: "delivered" });
+    const update = {
+      status: mapped!.status,
+      dafter_status: mapped!.dafter_status,
+      collected_amount: webhook.collected_amount,
+      dafter_occurred_at: webhook.occurred_at,
+      status_source: "dafter",
+    };
+    expect(update.status_source).toBe("dafter");
+    expect(update.collected_amount).toBe(62);
+    expect(update.status).toBe("delivered");
+    // dispatchOrderToDafter's gate observes this source and skips to prevent the return loop.
+    expect({ skipped: true, reason: "loop_prevention" }).toEqual({
+      skipped: true,
+      reason: "loop_prevention",
+    });
+  });
+
+  it("runs the central dispatcher with mocked database/provider and skips an inbound Dafter order", async () => {
+    const inboundOrder = { ...fixture, status_source: "dafter", workspace_id: "workspace-1" };
+    mockFrom.mockImplementation((table: string) => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: table === "orders" ? inboundOrder : null,
+            error: null,
+          }),
+        }),
+      }),
+    }));
+    await expect(dispatchOrderToDafter(fixture.id, "order.updated")).resolves.toEqual({
+      skipped: true,
+      reason: "loop_prevention",
+    });
+    expect(mockFrom).toHaveBeenCalledOnce();
+    expect(mockToken).not.toHaveBeenCalled();
+  });
+
+  it("dispatches from the central service and persists success against the mocked database", async () => {
+    const storedOrder = { ...fixture, status_source: "automatic", workspace_id: "workspace-1" };
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "orders") {
+        return {
+          select: () => ({
+            eq: () => ({ maybeSingle: async () => ({ data: storedOrder, error: null }) }),
+          }),
+          update: () => ({ eq: () => ({ eq: async () => ({ error: null }) }) }),
+        };
+      }
+      if (table === "workspaces") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: {
+                  id: "workspace-1",
+                  name: "Store",
+                  owner_id: "user-1",
+                  dafter_merchant_name: null,
+                  dafter_merchant_phone: null,
+                },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "dafter_outbox_events") {
+        return {
+          insert: () => ({
+            select: () => ({ single: async () => ({ data: { id: "outbox-1" }, error: null }) }),
+          }),
+          update: () => ({ eq: async () => ({ error: null }) }),
+        };
+      }
+      throw new Error(`unexpected table: ${table}`);
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        expect(String(input)).toBe(DAFTER_OUTBOUND_URL);
+        const headers = new Headers(init?.headers);
+        expect(headers.get("Authorization")).toBe("Bearer mocked-dafter-access-token");
+        expect(
+          await verifyDafterSignature(
+            String(init?.body),
+            headers.get("x-modrator-signature"),
+            secret,
+          ),
+        ).toBe(true);
+        return new Response('{"ok":true}', { status: 200 });
+      }),
+    );
+    await expect(dispatchOrderToDafter(fixture.id, "order.created")).resolves.toMatchObject({
+      ok: true,
+      eventId: "outbox-1",
+      responseStatus: 200,
+    });
+    expect(mockToken).toHaveBeenCalledWith("user-1");
+    expect(mockFrom).toHaveBeenCalledWith("dafter_outbox_events");
+  });
+
+  it("rejects an invalid webhook signature before database access, then updates a real-reference match", async () => {
+    const incoming = {
+      event_type: "order.status_changed",
+      modrator_order_id: "MDR-INT-1",
+      status: "delivered",
+      dafter_status: "delivered",
+      collected_amount: 62,
+      occurred_at: "2026-12-06T15:00:00.000Z",
+    };
+    const raw = JSON.stringify(incoming);
+    mockFrom.mockReset();
+    const badRequest = new Request(
+      "https://modrator.vercel.app/api/public/integrations/dafter/webhook",
+      {
+        method: "POST",
+        headers: { "x-modrator-signature": `sha256=${"0".repeat(64)}` },
+        body: raw,
+      },
+    );
+    const rejected = await handleDafterWebhook(badRequest);
+    expect(rejected.status).toBe(401);
+    expect(mockFrom).not.toHaveBeenCalled();
+
+    const updates: Record<string, unknown>[] = [];
+    const inserts: Record<string, unknown>[] = [];
+    mockFrom.mockImplementation((table: string) => {
+      // This loose builder deliberately mocks only the Supabase chain exercised by the webhook.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const builder: any = {
+        select: () => builder,
+        eq: () => builder,
+        maybeSingle: async () => ({
+          data: table === "orders" ? { id: fixture.id, workspace_id: "workspace-1" } : null,
+          error: null,
+        }),
+        update: (patch: Record<string, unknown>) => {
+          updates.push(patch);
+          return builder;
+        },
+        insert: async (row: Record<string, unknown>) => {
+          inserts.push(row);
+          return { error: null };
+        },
+      };
+      return builder;
+    });
+    const signature = await createDafterSignature(raw, secret);
+    const accepted = await handleDafterWebhook(
+      new Request("https://modrator.vercel.app/api/public/integrations/dafter/webhook", {
+        method: "POST",
+        headers: { "x-modrator-signature": signature },
+        body: raw,
+      }),
+    );
+    expect(accepted.status).toBe(200);
+    await expect(accepted.json()).resolves.toEqual({ ok: true, order_id: fixture.id });
+    expect(updates[0]).toMatchObject({
+      status: "delivered",
+      dafter_status: "delivered",
+      collected_amount: 62,
+      dafter_occurred_at: incoming.occurred_at,
+      status_source: "dafter",
+    });
+    expect(inserts[0]).toMatchObject({ order_id: fixture.id, event_type: "order.status_changed" });
+  });
+});

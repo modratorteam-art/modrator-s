@@ -53,6 +53,7 @@ import { Route as ApiPublicOauthTokenRouteImport } from './routes/api/public/oau
 import { Route as ApiPublicOauthUserinfoRouteImport } from './routes/api/public/oauth/userinfo'
 import { Route as ApiPublicPricingSyncRouteImport } from './routes/api/public/pricing/sync'
 import { Route as ApiPublicWhatsappWebhookRouteImport } from './routes/api/public/whatsapp/webhook'
+import { Route as ApiPublicIntegrationsDafterWebhookRouteImport } from './routes/api/public/integrations/dafter/webhook'
 import { Route as ApiPublicMetaOauthCallbackRouteImport } from './routes/api/public/meta/oauth/callback'
 
 const IndexRoute = IndexRouteImport.update({
@@ -301,6 +302,12 @@ const ApiPublicWhatsappWebhookRoute =
     path: '/api/public/whatsapp/webhook',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicIntegrationsDafterWebhookRoute =
+  ApiPublicIntegrationsDafterWebhookRouteImport.update({
+    id: '/api/public/integrations/dafter/webhook',
+    path: '/api/public/integrations/dafter/webhook',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicMetaOauthCallbackRoute =
   ApiPublicMetaOauthCallbackRouteImport.update({
     id: '/api/public/meta/oauth/callback',
@@ -352,6 +359,7 @@ export interface FileRoutesByFullPath {
   '/app/catalog/': typeof AuthenticatedAppCatalogIndexRoute
   '/app/conversations/': typeof AuthenticatedAppConversationsIndexRoute
   '/app/customers/': typeof AuthenticatedAppCustomersIndexRoute
+  '/api/public/integrations/dafter/webhook': typeof ApiPublicIntegrationsDafterWebhookRoute
   '/api/public/meta/oauth/callback': typeof ApiPublicMetaOauthCallbackRoute
 }
 export interface FileRoutesByTo {
@@ -396,6 +404,7 @@ export interface FileRoutesByTo {
   '/app/catalog': typeof AuthenticatedAppCatalogIndexRoute
   '/app/conversations': typeof AuthenticatedAppConversationsIndexRoute
   '/app/customers': typeof AuthenticatedAppCustomersIndexRoute
+  '/api/public/integrations/dafter/webhook': typeof ApiPublicIntegrationsDafterWebhookRoute
   '/api/public/meta/oauth/callback': typeof ApiPublicMetaOauthCallbackRoute
 }
 export interface FileRoutesById {
@@ -444,6 +453,7 @@ export interface FileRoutesById {
   '/_authenticated/app/catalog/': typeof AuthenticatedAppCatalogIndexRoute
   '/_authenticated/app/conversations/': typeof AuthenticatedAppConversationsIndexRoute
   '/_authenticated/app/customers/': typeof AuthenticatedAppCustomersIndexRoute
+  '/api/public/integrations/dafter/webhook': typeof ApiPublicIntegrationsDafterWebhookRoute
   '/api/public/meta/oauth/callback': typeof ApiPublicMetaOauthCallbackRoute
 }
 export interface FileRouteTypes {
@@ -492,6 +502,7 @@ export interface FileRouteTypes {
     | '/app/catalog/'
     | '/app/conversations/'
     | '/app/customers/'
+    | '/api/public/integrations/dafter/webhook'
     | '/api/public/meta/oauth/callback'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -536,6 +547,7 @@ export interface FileRouteTypes {
     | '/app/catalog'
     | '/app/conversations'
     | '/app/customers'
+    | '/api/public/integrations/dafter/webhook'
     | '/api/public/meta/oauth/callback'
   id:
     | '__root__'
@@ -583,6 +595,7 @@ export interface FileRouteTypes {
     | '/_authenticated/app/catalog/'
     | '/_authenticated/app/conversations/'
     | '/_authenticated/app/customers/'
+    | '/api/public/integrations/dafter/webhook'
     | '/api/public/meta/oauth/callback'
   fileRoutesById: FileRoutesById
 }
@@ -602,6 +615,7 @@ export interface RootRouteChildren {
   ApiPublicOauthUserinfoRoute: typeof ApiPublicOauthUserinfoRoute
   ApiPublicPricingSyncRoute: typeof ApiPublicPricingSyncRoute
   ApiPublicWhatsappWebhookRoute: typeof ApiPublicWhatsappWebhookRoute
+  ApiPublicIntegrationsDafterWebhookRoute: typeof ApiPublicIntegrationsDafterWebhookRoute
   ApiPublicMetaOauthCallbackRoute: typeof ApiPublicMetaOauthCallbackRoute
 }
 
@@ -915,6 +929,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicWhatsappWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/integrations/dafter/webhook': {
+      id: '/api/public/integrations/dafter/webhook'
+      path: '/api/public/integrations/dafter/webhook'
+      fullPath: '/api/public/integrations/dafter/webhook'
+      preLoaderRoute: typeof ApiPublicIntegrationsDafterWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/meta/oauth/callback': {
       id: '/api/public/meta/oauth/callback'
       path: '/api/public/meta/oauth/callback'
@@ -1028,6 +1049,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicOauthUserinfoRoute: ApiPublicOauthUserinfoRoute,
   ApiPublicPricingSyncRoute: ApiPublicPricingSyncRoute,
   ApiPublicWhatsappWebhookRoute: ApiPublicWhatsappWebhookRoute,
+  ApiPublicIntegrationsDafterWebhookRoute:
+    ApiPublicIntegrationsDafterWebhookRoute,
   ApiPublicMetaOauthCallbackRoute: ApiPublicMetaOauthCallbackRoute,
 }
 export const routeTree = rootRouteImport

@@ -1,0 +1,133 @@
+import { describe, expect, it } from "vitest";
+import {
+  mapDafterStatus,
+  parseDafterInboundWebhookPayload,
+  toDafterOutboundOrderPayload,
+} from "./mapper";
+import type { DafterOrderSource } from "./types";
+
+const order: DafterOrderSource = {
+  id: "order-uuid-1",
+  reference: "MDR-1001",
+  total: "145.50",
+  subtotal: "125.50",
+  shipping_amount: "20.00",
+  recipient_name: "سارة",
+  phone: "01000000000",
+  shipping_address: "شارع التحرير",
+  shipping_city: "القاهرة",
+  customers: {
+    name: "سارة أحمد",
+    phone: "01000000000",
+    alternate_phone: "01100000000",
+    governorate: "القاهرة",
+    city: "مدينة نصر",
+    address: "شارع التحرير، مبنى 5",
+    landmark: "بجوار محطة المترو",
+  },
+  order_items: [
+    {
+      id: "line-1",
+      item_id: "item-1",
+      variant_id: "variant-1",
+      quantity: 2,
+      unit_price: "50.25",
+      unit_cost: "30",
+    },
+    {
+      id: "line-2",
+      item_id: "item-2",
+      variant_id: null,
+      quantity: 1,
+      unit_price: 25,
+      unit_cost: null,
+    },
+  ],
+};
+
+const merchant = {
+  workspace_id: "workspace-1",
+  store_name: "متجر الاختبار من بيانات المستودع",
+  contact_phone: "0220000000",
+};
+
+describe("Dafter mapper", () => {
+  it("maps a persisted Modrator order to the outbound payload and calculates item totals", () => {
+    const payload = toDafterOutboundOrderPayload(order, "order.created", merchant);
+    expect(payload.modrator_order_id).toBe(order.id);
+    expect(payload.customer).toMatchObject({
+      name: "سارة أحمد",
+      governorate: "القاهرة",
+      city: "مدينة نصر",
+    });
+    expect(payload.merchant).toEqual(merchant);
+    expect(payload.financials).toEqual({
+      items_subtotal: 125.5,
+      shipping_fee: 20,
+      total_cod_amount: 145.5,
+    });
+    expect(payload.items[0]).toMatchObject({
+      item_id: "item-1",
+      variant_id: "variant-1",
+      quantity: 2,
+      sale_price: 50.25,
+      cost_price: 30,
+    });
+    expect(payload.items[1]).not.toHaveProperty("variant_id");
+    expect(payload.items[1]!.cost_price).toBeNull();
+  });
+
+  it("maps only the five approved Dafter status pairs", () => {
+    expect(mapDafterStatus("in_delivery", "assigned")).toEqual({
+      status: "shipped",
+      dafter_status: "assigned",
+    });
+    expect(mapDafterStatus("delivered", "delivered")).toEqual({
+      status: "delivered",
+      dafter_status: "delivered",
+    });
+    expect(mapDafterStatus("partially_delivered", "returned_partial")).toEqual({
+      status: "partially_delivered",
+      dafter_status: "returned_partial",
+    });
+    expect(mapDafterStatus("returned", "returned_full")).toEqual({
+      status: "returned",
+      dafter_status: "returned_full",
+    });
+    expect(mapDafterStatus("cancelled", "cancelled")).toEqual({
+      status: "cancelled",
+      dafter_status: "cancelled",
+    });
+    expect(mapDafterStatus("in_delivery", "delivered")).toBeNull();
+    expect(mapDafterStatus("pending", "pending")).toBeNull();
+  });
+
+  it("validates the inbound webhook contract", () => {
+    expect(
+      parseDafterInboundWebhookPayload({
+        event_type: "order.status_changed",
+        modrator_order_id: "MDR-1001",
+        status: "delivered",
+        dafter_status: "delivered",
+        collected_amount: 145.5,
+        occurred_at: "2026-12-06T16:00:00.000Z",
+      }).status,
+    ).toBe("delivered");
+    expect(() =>
+      parseDafterInboundWebhookPayload({
+        event_type: "order.status_changed",
+        modrator_order_id: "1",
+        status: "unknown",
+        dafter_status: "unknown",
+        collected_amount: 5,
+        occurred_at: "2026-12-06T16:00:00Z",
+      }),
+    ).toThrow();
+  });
+
+  it("rejects orders with no persisted order items instead of inventing item data", () => {
+    expect(() =>
+      toDafterOutboundOrderPayload({ ...order, order_items: [] }, "order.created", merchant),
+    ).toThrow(/بلا أصناف/);
+  });
+});
