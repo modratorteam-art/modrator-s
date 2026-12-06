@@ -53,7 +53,7 @@ export async function dispatchOrderToDafter(
   const { data: order, error: orderError } = await db
     .from("orders")
     .select(
-      "id,reference,total,subtotal,shipping_amount,recipient_name,phone,shipping_address,shipping_city,status,status_source,workspace_id,customer_id,order_items(id,item_id,variant_id,quantity,unit_price,unit_cost),customers(name,phone,alternate_phone,governorate,city,address,landmark)",
+      "id,reference,delivery_zone_id,total,subtotal,shipping_amount,recipient_name,phone,shipping_address,shipping_city,status,status_source,workspace_id,customer_id,order_items(id,item_id,variant_id,quantity,unit_price,unit_cost),customers(name,phone,alternate_phone,governorate,city,address,landmark)",
     )
     .eq("id", orderId)
     .maybeSingle();
@@ -76,6 +76,62 @@ export async function dispatchOrderToDafter(
   if (!workspace.owner_id) throw new Error("لا يوجد مالك لمساحة المتجر");
 
   const source = order as DafterOrderSource;
+  if (order.delivery_zone_id) {
+    const { data: region, error: regionError } = await db
+      .from("shipping_regions")
+      .select("dafter_delivery_zone_id")
+      .eq("id", order.delivery_zone_id)
+      .eq("workspace_id", order.workspace_id)
+      .maybeSingle();
+    const dafterZoneId = region?.dafter_delivery_zone_id as string | null | undefined;
+    if (regionError || !dafterZoneId) {
+      throw new Error("منطقة الشحن غير مربوطة صراحة بمنطقة Dafter في مساحة العمل");
+    }
+    const [zone, installation, connection] = await Promise.all([
+      db
+        .from("dafter_delivery_zones")
+        .select("id,governorate_id")
+        .eq("workspace_id", order.workspace_id)
+        .eq("dafter_delivery_zone_id", dafterZoneId)
+        .eq("is_active", true)
+        .maybeSingle(),
+      db
+        .from("dafter_workspace_installations")
+        .select("id")
+        .eq("workspace_id", order.workspace_id)
+        .eq("user_id", workspace.owner_id)
+        .eq("status", "active")
+        .maybeSingle(),
+      db
+        .from("oauth_connections")
+        .select("status,scopes")
+        .eq("user_id", workspace.owner_id)
+        .eq("provider", "dafter")
+        .maybeSingle(),
+    ]);
+    if (zone.error || !zone.data)
+      throw new Error("منطقة Dafter غير موجودة أو معطلة في مساحة العمل");
+    const { data: governorate, error: governorateError } = await db
+      .from("dafter_governorates")
+      .select("is_active")
+      .eq("id", zone.data.governorate_id)
+      .eq("workspace_id", order.workspace_id)
+      .maybeSingle();
+    if (governorateError || !governorate?.is_active) {
+      throw new Error("محافظة منطقة Dafter غير موجودة أو معطلة في مساحة العمل");
+    }
+    if (installation.error || !installation.data) {
+      throw new Error("ربط Dafter لهذه المساحة غير نشط");
+    }
+    if (
+      connection.error ||
+      connection.data?.status !== "connected" ||
+      !(connection.data.scopes as string[] | null)?.includes("delivery_catalog:read")
+    ) {
+      throw new Error("اتصال Dafter لا يملك صلاحية قراءة كتالوج مناطق التوصيل");
+    }
+    source.shipping_regions = { dafter_delivery_zone_id: dafterZoneId };
+  }
   const { data: savedEvent, error: outboxError } = await db
     .from("dafter_outbox_events")
     .insert({

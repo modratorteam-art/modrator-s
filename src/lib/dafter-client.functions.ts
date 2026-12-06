@@ -130,7 +130,7 @@ export const getDafterDeliveryWorkspaceSetup = createServerFn({ method: "GET" })
     const db = await oauthDb();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const admin = db as any;
-    const [connection, installation, governorates, zones] = await Promise.all([
+    const [connection, installation, governorates, zones, shippingRegions] = await Promise.all([
       db
         .from("oauth_connections")
         .select("scopes,status,remote_account_label")
@@ -139,7 +139,9 @@ export const getDafterDeliveryWorkspaceSetup = createServerFn({ method: "GET" })
         .maybeSingle(),
       admin
         .from("dafter_workspace_installations")
-        .select("id,status,created_at")
+        .select(
+          "id,status,created_at,initial_sync_offset,initial_sync_complete,initial_sync_updated_at",
+        )
         .eq("workspace_id", data.workspaceId)
         .maybeSingle(),
       admin
@@ -156,8 +158,20 @@ export const getDafterDeliveryWorkspaceSetup = createServerFn({ method: "GET" })
         .eq("workspace_id", data.workspaceId)
         .order("name")
         .limit(2000),
+      admin
+        .from("shipping_regions")
+        .select("id,name,dafter_delivery_zone_id")
+        .eq("workspace_id", data.workspaceId)
+        .order("name")
+        .limit(1000),
     ]);
-    if (connection.error || installation.error || governorates.error || zones.error) {
+    if (
+      connection.error ||
+      installation.error ||
+      governorates.error ||
+      zones.error ||
+      shippingRegions.error
+    ) {
       throw new Error("تعذر تحميل إعداد مزامنة المناطق");
     }
     const scopes = (connection.data?.scopes ?? []) as string[];
@@ -168,6 +182,7 @@ export const getDafterDeliveryWorkspaceSetup = createServerFn({ method: "GET" })
       installation: installation.data,
       governorates: governorates.data ?? [],
       zones: zones.data ?? [],
+      shippingRegions: shippingRegions.data ?? [],
     };
   });
 
@@ -240,4 +255,75 @@ export const activateDafterDeliveryWorkspaceInstallation = createServerFn({ meth
       .maybeSingle();
     if (error || !row) throw new Error("التثبيت غير موجود أو غير مملوك لهذا المستخدم");
     return row;
+  });
+
+export const syncDafterDeliveryCatalog = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(deliveryWorkspaceInput)
+  .handler(async ({ context, data }) => {
+    const { data: canManage, error: roleError } = await context.supabase.rpc("has_workspace_role", {
+      _ws: data.workspaceId,
+      _user: context.userId,
+      _roles: ["owner", "admin"],
+    });
+    if (roleError || !canManage)
+      throw new Error("تشغيل مزامنة Dafter متاح لمالك المساحة أو مديرها فقط");
+    const { syncDafterDeliveryCatalogForWorkspace } =
+      await import("@/lib/dafter-delivery-catalog-sync.server");
+    return syncDafterDeliveryCatalogForWorkspace(data.workspaceId, context.userId);
+  });
+
+export const mapDafterDeliveryZone = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    deliveryWorkspaceInput.extend({
+      shippingRegionId: z.string().uuid(),
+      deliveryZoneId: z.string().uuid().nullable(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    const { data: canManage, error: roleError } = await context.supabase.rpc("has_workspace_role", {
+      _ws: data.workspaceId,
+      _user: context.userId,
+      _roles: ["owner", "admin"],
+    });
+    if (roleError || !canManage)
+      throw new Error("ربط مناطق الشحن متاح لمالك المساحة أو مديرها فقط");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const admin = (await oauthDb()) as any;
+    const { data: region, error: regionError } = await admin
+      .from("shipping_regions")
+      .select("id")
+      .eq("id", data.shippingRegionId)
+      .eq("workspace_id", data.workspaceId)
+      .maybeSingle();
+    if (regionError || !region) throw new Error("منطقة الشحن المحلية غير موجودة في مساحة العمل");
+    if (data.deliveryZoneId) {
+      const { data: zone, error: zoneError } = await admin
+        .from("dafter_delivery_zones")
+        .select("id,is_active,governorate_id")
+        .eq("id", data.deliveryZoneId)
+        .eq("workspace_id", data.workspaceId)
+        .maybeSingle();
+      if (zoneError || !zone) throw new Error("منطقة Dafter غير موجودة في مساحة العمل");
+      const { data: governorate, error: governorateError } = await admin
+        .from("dafter_governorates")
+        .select("is_active")
+        .eq("id", zone.governorate_id)
+        .eq("workspace_id", data.workspaceId)
+        .maybeSingle();
+      if (governorateError || !governorate || !zone.is_active || !governorate.is_active) {
+        throw new Error("لا يمكن ربط منطقة Dafter غير نشطة أو بمحافظة غير نشطة");
+      }
+    }
+    const { error } = await admin
+      .from("shipping_regions")
+      .update({
+        dafter_delivery_zone_id: data.deliveryZoneId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", data.shippingRegionId)
+      .eq("workspace_id", data.workspaceId);
+    if (error) throw new Error("تعذر حفظ ربط منطقة الشحن");
+    return { ok: true };
   });

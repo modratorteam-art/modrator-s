@@ -130,4 +130,29 @@ describe("Dafter mapper", () => {
       toDafterOutboundOrderPayload({ ...order, order_items: [] }, "order.created", merchant),
     ).toThrow(/بلا أصناف/);
   });
+
+  it("sends the mapped Dafter zone UUID, never the local shipping-region UUID", () => {
+    const externalId = "a82741d4-f65c-48c2-a89c-5e927f6a73c0";
+    const mapped = toDafterOutboundOrderPayload(
+      {
+        ...order,
+        delivery_zone_id: "local-region-uuid",
+        shipping_regions: { dafter_delivery_zone_id: externalId },
+      },
+      "order.created",
+      merchant,
+    );
+    expect(mapped.delivery_zone_id).toBe(externalId);
+    expect(mapped.delivery_zone_id).not.toBe("local-region-uuid");
+  });
+
+  it("blocks sending an order with a local region that has no explicit Dafter mapping", () => {
+    expect(() =>
+      toDafterOutboundOrderPayload(
+        { ...order, delivery_zone_id: "local-region-uuid", shipping_regions: null },
+        "order.created",
+        merchant,
+      ),
+    ).toThrow(/غير مربوطة/);
+  });
 });

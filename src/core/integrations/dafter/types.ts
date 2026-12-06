@@ -12,6 +12,7 @@ export type DafterGeneralStatus =
 export interface DafterOutboundOrderPayload {
   event: DafterOutboundEvent;
   modrator_order_id: string;
+  delivery_zone_id?: string;
   customer: {
     name: string | null;
     phone: string | null;
@@ -52,6 +53,7 @@ export interface DafterInboundWebhookPayload {
 export interface DafterOrderSource {
   id: string;
   reference: string | null;
+  delivery_zone_id?: string | null;
   total: number | string | null;
   subtotal: number | string | null;
   shipping_amount: number | string | null;
@@ -59,6 +61,7 @@ export interface DafterOrderSource {
   phone: string | null;
   shipping_address: string | null;
   shipping_city: string | null;
+  shipping_regions?: { dafter_delivery_zone_id: string | null } | null;
   customers?: {
     name: string;
     phone: string | null;

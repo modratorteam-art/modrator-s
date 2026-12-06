@@ -140,6 +140,33 @@ export async function getDafterConfig(): Promise<DafterConfig | null> {
   };
 }
 
+export function getDafterDeliveryCatalogUrl(): URL {
+  const value = env("DAFTER_DELIVERY_CATALOG_URL");
+  if (!value)
+    throw new Error(
+      "يلزم ضبط DAFTER_DELIVERY_CATALOG_URL بعنوان Dafter الكامل قبل المزامنة الأولية",
+    );
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("DAFTER_DELIVERY_CATALOG_URL ليس عنوان URL صالحاً");
+  }
+  if (
+    url.protocol !== "https:" ||
+    url.pathname !== "/api/public/integrations/modrator/delivery-catalog" ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error(
+      "يجب أن يكون DAFTER_DELIVERY_CATALOG_URL عنوان HTTPS لمسار كتالوج Dafter المحدد دون بيانات اعتماد أو معاملات",
+    );
+  }
+  return url;
+}
+
 const DAFTER_SECRET_COLUMNS = "dafter_webhook_secret_ciphertext,dafter_webhook_secret_iv";
 type DafterSecretBoxRow = {
   dafter_webhook_secret_ciphertext: string | null;

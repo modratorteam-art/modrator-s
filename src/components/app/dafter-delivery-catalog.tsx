@@ -7,7 +7,9 @@ import {
   activateDafterDeliveryWorkspaceInstallation,
   createDafterDeliveryWorkspaceInstallation,
   getDafterDeliveryWorkspaceSetup,
+  mapDafterDeliveryZone,
   startDafterConnection,
+  syncDafterDeliveryCatalog,
 } from "@/lib/dafter-client.functions";
 
 const setupQueryKey = (workspaceId: string) =>
@@ -49,6 +51,35 @@ export function DafterDeliveryCatalog() {
     },
     onError: (error) => toast.error(error.message),
   });
+  const sync = useMutation({
+    mutationFn: () => syncDafterDeliveryCatalog({ data: { workspaceId: workspace!.id } }),
+    onSuccess: async (result) => {
+      toast.success(
+        result.complete
+          ? `اكتملت المزامنة؛ طُبّقت ${result.pagesApplied} صفحة`
+          : `حُفظت ${result.pagesApplied} صفحة؛ يمكن استئنافها من المؤشر ${result.nextOffset}`,
+      );
+      await queryClient.invalidateQueries({ queryKey: setupQueryKey(workspace!.id) });
+    },
+    onError: (error) => toast.error(error.message),
+  });
+  const mapZone = useMutation({
+    mutationFn: ({
+      shippingRegionId,
+      deliveryZoneId,
+    }: {
+      shippingRegionId: string;
+      deliveryZoneId: string | null;
+    }) =>
+      mapDafterDeliveryZone({
+        data: { workspaceId: workspace!.id, shippingRegionId, deliveryZoneId },
+      }),
+    onSuccess: async () => {
+      toast.success("حُفظ الربط الصريح بمعرّف منطقة Dafter");
+      await queryClient.invalidateQueries({ queryKey: setupQueryKey(workspace!.id) });
+    },
+    onError: (error) => toast.error(error.message),
+  });
 
   const canManage = workspace?.role === "owner" || workspace?.role === "admin";
   const state = setup.data;
@@ -56,19 +87,26 @@ export function DafterDeliveryCatalog() {
     id: string;
     status: "pending" | "active" | "revoked";
     created_at: string;
+    initial_sync_offset: number;
+    initial_sync_complete: boolean;
   } | null;
   const governorates = (state?.governorates ?? []) as Array<{
     dafter_governorate_id: string;
     name: string;
     is_active: boolean;
-    version: number;
+    version: string | number;
   }>;
   const zones = (state?.zones ?? []) as Array<{
     dafter_delivery_zone_id: string;
     dafter_governorate_id: string;
     name: string;
     is_active: boolean;
-    version: number;
+    version: string | number;
+  }>;
+  const shippingRegions = (state?.shippingRegions ?? []) as Array<{
+    id: string;
+    name: string;
+    dafter_delivery_zone_id: string | null;
   }>;
 
   async function copyInstallationId() {
@@ -176,11 +214,32 @@ export function DafterDeliveryCatalog() {
                   {activate.isPending ? "جارٍ التفعيل…" : "تأكيد تسجيل المعرّف لدى Dafter"}
                 </Button>
               )}
+              {canManage &&
+                installation.status !== "revoked" &&
+                state?.connected &&
+                state.hasDeliveryScope && (
+                  <div className="space-y-2">
+                    <p className="text-sm">
+                      {installation.initial_sync_complete
+                        ? "اكتملت المزامنة الأولية."
+                        : `المزامنة الأولية ${installation.initial_sync_offset > 0 ? "قابلة للاستئناف" : "لم تبدأ"} (المؤشر ${installation.initial_sync_offset}).`}
+                    </p>
+                    {!installation.initial_sync_complete && (
+                      <Button size="sm" disabled={sync.isPending} onClick={() => sync.mutate()}>
+                        {sync.isPending
+                          ? "جارٍ جلب الصفحات…"
+                          : installation.initial_sync_offset > 0
+                            ? "استكمال المزامنة الأولية"
+                            : "بدء المزامنة الأولية"}
+                      </Button>
+                    )}
+                  </div>
+                )}
             </div>
           )}
           <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm">
-            أحداث الإنتاج والمزامنة الأولية غير مفعّلة. المناطق الـ12 بلا محافظة تبقى بلا تعيين حتى
-            اعتماد الخريطة؛ لن تُستنتج محافظاتها من الأسماء.
+            استقبال Webhook يبقى مغلقاً افتراضياً. لن تبدأ المزامنة قبل ضبط عنوان Dafter الكامل، وقد
+            يرفضها Dafter حتى اعتماد تعيين المحافظات.
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-lg border p-3">
@@ -190,7 +249,7 @@ export function DafterDeliveryCatalog() {
                   <li key={item.dafter_governorate_id} className="flex justify-between gap-2">
                     <span>{item.name}</span>
                     <span className="text-muted-foreground">
-                      {item.is_active ? "نشطة" : "معطلة"} · v{item.version}
+                      {item.is_active ? "نشطة" : "معطلة"} · v{String(item.version)}
                     </span>
                   </li>
                 ))}
@@ -203,13 +262,63 @@ export function DafterDeliveryCatalog() {
                   <li key={item.dafter_delivery_zone_id} className="flex justify-between gap-2">
                     <span>{item.name}</span>
                     <span className="text-muted-foreground">
-                      {item.is_active ? "نشطة" : "معطلة"} · v{item.version}
+                      {item.is_active ? "نشطة" : "معطلة"} · v{String(item.version)}
                     </span>
                   </li>
                 ))}
               </ul>
             </div>
           </div>
+          {canManage && (
+            <div className="rounded-lg border p-3">
+              <h3 className="font-medium">ربط مناطق الشحن المحلية يدوياً</h3>
+              <p className="mt-1 text-xs text-muted-foreground">
+                اختر منطقة Dafter صراحةً لكل منطقة محلية. لا تُنشأ أي مطابقة تلقائية من الاسم.
+              </p>
+              <div className="mt-3 space-y-2">
+                {shippingRegions.map((region) => (
+                  <label
+                    key={region.id}
+                    className="grid gap-1 text-sm sm:grid-cols-[1fr_2fr] sm:items-center"
+                  >
+                    <span>{region.name}</span>
+                    <select
+                      className="rounded-md border bg-background px-3 py-2"
+                      value={region.dafter_delivery_zone_id ?? ""}
+                      disabled={mapZone.isPending}
+                      onChange={(event) =>
+                        mapZone.mutate({
+                          shippingRegionId: region.id,
+                          deliveryZoneId: event.currentTarget.value || null,
+                        })
+                      }
+                    >
+                      <option value="">غير مربوط</option>
+                      {zones
+                        .filter((zone) => zone.is_active)
+                        .map((zone) => (
+                          <option
+                            key={zone.dafter_delivery_zone_id}
+                            value={zone.dafter_delivery_zone_id}
+                          >
+                            {zone.name} ·{" "}
+                            {governorates.find(
+                              (governorate) =>
+                                governorate.dafter_governorate_id === zone.dafter_governorate_id,
+                            )?.name ?? "محافظة Dafter"}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                ))}
+                {!shippingRegions.length && (
+                  <p className="text-sm text-muted-foreground">
+                    لا توجد مناطق شحن محلية في مساحة العمل.
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </section>

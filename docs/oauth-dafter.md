@@ -17,19 +17,27 @@ A platform administrator registers a client at `/admin/oauth-apps`. Redirect URI
 
 A signed-in user starts the connection at `/app/integrations`. Modrator creates a random state, stores only its hash, seals the PKCE verifier with the existing server vault, and returns to `/oauth/callback/dafter`. The callback requires the same authenticated Modrator user that initiated the state. Dafter access and refresh tokens are encrypted with `vaultSeal` before storage in `oauth_connections`; the browser only receives a safe connection summary. Refresh is performed server-side and rotates the encrypted values. Local disconnect wipes the stored ciphertext; a configured Dafter revoke endpoint is called best-effort.
 
+## Workspace delivery-catalog synchronization
+
+The Dafter OAuth client requests `delivery_catalog:read` in addition to its user-profile scope. An owner or admin can create one Dafter installation binding per workspace and trigger the initial catalog pull from the Dafter integration panel. The full Dafter GET URL is intentionally not guessed or derived from OAuth endpoints: configure `DAFTER_DELIVERY_CATALOG_URL` as the exact HTTPS URL ending in `/api/public/integrations/modrator/delivery-catalog`. The application adds `limit=100` and the persisted `offset`, applies each accepted page atomically, and resumes from the last committed offset after a failure. Dafter's `409 governorate_mapping_incomplete` response stops the pull without applying that page; resolve the mapping in Dafter and retry.
+
+Existing `shipping_regions` are preserved. A workspace owner/admin must explicitly select the Dafter zone for each local shipping region; there is no name-based matching. Orders with a selected local region are sent with its original Dafter `delivery_zone_id` only after workspace, region, zone, governorate, installation, and OAuth checks succeed. Orders without a delivery region retain the existing optional-zone behavior.
+
+The inbound route is `/api/public/integrations/dafter/delivery-catalog-webhook`. It verifies HMAC-SHA256 over the raw request body and requires an event `installation_id` that matches an active workspace binding, the connected OAuth user's `delivery_catalog:read` scope, and the `idempotency-key` header. The route remains closed unless `DAFTER_DELIVERY_CATALOG_WEBHOOK_ENABLED=true`; keep it closed until Dafter confirms that its actual event payload contains `installation_id` and the deployment has the approved HTTPS callback and shared secret. The shared secret remains encrypted in the existing Supabase Vault flow and is never emitted to logs.
+
 ## Dafter client settings in Supabase Vault
 
 Production settings are stored as named secrets in Supabase Vault. The application reads them through `public.get_dafter_oauth_config()`, a server-only RPC granted to `service_role`; `anon` and `authenticated` cannot execute it. Never add these values to Vite public variables, browser configuration, logs, or Git. Server environment variables with the names below remain supported as a local-development override:
 
-| Vault secret name / environment override | Purpose |
-| --- | --- |
-| `modrator_dafter_client_id` / `DAFTER_CLIENT_ID` | Dafter OAuth client ID registered for Modrator |
-| `modrator_dafter_client_secret` / `DAFTER_CLIENT_SECRET` | Dafter client secret |
-| `modrator_dafter_authorize_url` / `DAFTER_AUTHORIZE_URL` | Dafter authorization endpoint (HTTPS) |
-| `modrator_dafter_token_url` / `DAFTER_TOKEN_URL` | Dafter token endpoint (HTTPS) |
-| `modrator_dafter_userinfo_url` / `DAFTER_USERINFO_URL` | Dafter user-info endpoint (HTTPS); response must contain a stable `sub` (or documented stable `id`) |
-| `modrator_public_base_url` / `MODRATOR_PUBLIC_BASE_URL` | Canonical public origin of Modrator; callback path is fixed as `/oauth/callback/dafter` |
-| `modrator_dafter_revoke_url` / `DAFTER_REVOKE_URL` | Optional revocation endpoint (HTTPS) |
+| Vault secret name / environment override                 | Purpose                                                                                             |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `modrator_dafter_client_id` / `DAFTER_CLIENT_ID`         | Dafter OAuth client ID registered for Modrator                                                      |
+| `modrator_dafter_client_secret` / `DAFTER_CLIENT_SECRET` | Dafter client secret                                                                                |
+| `modrator_dafter_authorize_url` / `DAFTER_AUTHORIZE_URL` | Dafter authorization endpoint (HTTPS)                                                               |
+| `modrator_dafter_token_url` / `DAFTER_TOKEN_URL`         | Dafter token endpoint (HTTPS)                                                                       |
+| `modrator_dafter_userinfo_url` / `DAFTER_USERINFO_URL`   | Dafter user-info endpoint (HTTPS); response must contain a stable `sub` (or documented stable `id`) |
+| `modrator_public_base_url` / `MODRATOR_PUBLIC_BASE_URL`  | Canonical public origin of Modrator; callback path is fixed as `/oauth/callback/dafter`             |
+| `modrator_dafter_revoke_url` / `DAFTER_REVOKE_URL`       | Optional revocation endpoint (HTTPS)                                                                |
 
 The token endpoint currently uses `client_secret_post` for compatibility with the supplied implementation. Confirm Dafter's supported client authentication and response contract before production; if it requires HTTP Basic, change the server request builder or use an environment-configurable auth mode before turning the connection on. Also confirm the exact token response fields (`access_token`, optional `refresh_token`, `token_type`, `expires_in`, optional `scope`) and userinfo identity field with Dafter.
 

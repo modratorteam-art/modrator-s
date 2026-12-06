@@ -50,6 +50,10 @@ export function toDafterOutboundOrderPayload(
   if (!order.order_items.length) throw new Error("لا يمكن مزامنة طلب بلا أصناف محفوظة");
   if (order.total == null) throw new Error("إجمالي التحصيل غير محفوظ للطلب");
   if (order.shipping_amount == null) throw new Error("رسوم الشحن غير محفوظة للطلب");
+  const dafterDeliveryZoneId = order.shipping_regions?.dafter_delivery_zone_id ?? null;
+  if (order.delivery_zone_id && !dafterDeliveryZoneId) {
+    throw new Error("منطقة الشحن المحلية غير مربوطة بمنطقة Dafter؛ لن يُرسل معرف محلي بدلاً منها");
+  }
   const customer = order.customers;
   const items = order.order_items.map((item) => {
     if (!item.item_id) throw new Error("معرّف الصنف غير محفوظ لأحد بنود الطلب");
@@ -73,6 +77,7 @@ export function toDafterOutboundOrderPayload(
   return {
     event,
     modrator_order_id: order.id,
+    ...(dafterDeliveryZoneId ? { delivery_zone_id: dafterDeliveryZoneId } : {}),
     customer: {
       name: customer?.name ?? order.recipient_name,
       phone: customer?.phone ?? order.phone,
