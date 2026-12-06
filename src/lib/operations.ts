@@ -20,10 +20,25 @@ export const ordersQuery = (s: Scope) =>
       must(
         await supabase
           .from("orders")
-          .select("*, customers(id, name), order_items(id, item_name, quantity, unit_price)")
+          .select("*, customers(id, name), order_items(id, item_name, quantity, unit_price, notes)")
           .eq("workspace_id", s.workspaceId)
           .eq("system", s.system)
           .order("created_at", { ascending: false }),
+      ),
+  });
+
+export const shippingRegionsQuery = (s: Scope) =>
+  queryOptions({
+    queryKey: ["shipping-regions", ...scopeKey(s)],
+    enabled: s.system === "ecommerce",
+    queryFn: async () =>
+      must(
+        await supabase
+          .from("shipping_regions")
+          .select("id,name,price")
+          .eq("workspace_id", s.workspaceId)
+          .eq("system", s.system)
+          .order("name"),
       ),
   });
 
@@ -55,8 +70,8 @@ function invalidateOps(qc: ReturnType<typeof useQueryClient>, s: Scope) {
 export type OrderEdit = {
   id: string;
   prevStatus: OrderStatus;
-  order: Pick<T["orders"]["Update"], "reference" | "recipient_name" | "phone" | "shipping_address" | "shipping_city" | "shipping_amount" | "notes" | "subtotal" | "total"> & { status: OrderStatus };
-  lines: { id: string; quantity: number; unit_price: number | null }[];
+  order: Pick<T["orders"]["Update"], "reference" | "recipient_name" | "phone" | "shipping_address" | "shipping_city" | "shipping_amount" | "delivery_zone_id" | "notes" | "subtotal" | "total"> & { status: OrderStatus };
+  lines: { id: string; quantity: number; unit_price: number | null; notes: string | null }[];
   removedLines: string[];
 };
 
@@ -67,7 +82,7 @@ export function useUpdateOrder(s: Scope) {
     mutationFn: async (v: OrderEdit) => {
       for (const l of v.lines) {
         const total_price = l.unit_price == null ? null : Math.round(l.quantity * l.unit_price * 100) / 100;
-        const r = must(await supabase.from("order_items").update({ quantity: l.quantity, unit_price: l.unit_price, total_price })
+        const r = must(await supabase.from("order_items").update({ quantity: l.quantity, unit_price: l.unit_price, total_price, notes: l.notes })
           .eq("id", l.id).eq("order_id", v.id).eq("workspace_id", s.workspaceId).select("id"));
         if (!r?.length) throw new Error("لا تملك صلاحية التعديل");
       }

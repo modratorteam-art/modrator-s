@@ -80,7 +80,7 @@ function AddCustomer() {
   const s = useScope();
   const save = useSaveCustomer(s);
   const [open, setOpen] = useState(false);
-  const [v, setV] = useState({ name: "", phone: "", email: "" });
+  const [v, setV] = useState({ name: "", phone: "", alternate_phone: "", email: "", governorate: "", city: "", address: "", landmark: "" });
   const cf = useCustomFields("customer");
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -89,17 +89,26 @@ function AddCustomer() {
         <DialogHeader><DialogTitle>عميل جديد</DialogTitle></DialogHeader>
         <form className="space-y-3" onSubmit={(e) => {
           e.preventDefault();
-          save.mutate({ input: { name: v.name.trim(), phone: v.phone || null, email: v.email || null } }, {
+          save.mutate({ input: { name: v.name.trim(), phone: v.phone || null, alternate_phone: v.alternate_phone || null, email: v.email || null, governorate: v.governorate || null, city: v.city || null, address: v.address || null, landmark: v.landmark || null } }, {
             onSuccess: async (row) => {
               try { if (row) await cf.persist(row.id); } catch (er) { toast.error(`فشل حفظ الخانات: ${(er as Error).message}`); return; }
-              toast.success("تمت إضافة العميل"); setOpen(false); setV({ name: "", phone: "", email: "" });
+              toast.success("تمت إضافة العميل"); setOpen(false); setV({ name: "", phone: "", alternate_phone: "", email: "", governorate: "", city: "", address: "", landmark: "" });
             },
             onError: (er) => toast.error(`فشل الحفظ: ${er.message}`),
           });
         }}>
           <Field label="الاسم"><Input required value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></Field>
-          <Field label="الهاتف"><Input dir="ltr" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} /></Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="الهاتف"><Input dir="ltr" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} /></Field>
+            <Field label="هاتف بديل"><Input dir="ltr" value={v.alternate_phone} onChange={(e) => setV({ ...v, alternate_phone: e.target.value })} /></Field>
+          </div>
           <Field label="البريد"><Input dir="ltr" type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} /></Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="المحافظة"><Input value={v.governorate} onChange={(e) => setV({ ...v, governorate: e.target.value })} /></Field>
+            <Field label="المدينة"><Input value={v.city} onChange={(e) => setV({ ...v, city: e.target.value })} /></Field>
+          </div>
+          <Field label="العنوان"><Input value={v.address} onChange={(e) => setV({ ...v, address: e.target.value })} /></Field>
+          <Field label="علامة مميزة"><Input value={v.landmark} onChange={(e) => setV({ ...v, landmark: e.target.value })} /></Field>
           {cf.inputs}
           <Button type="submit" className="w-full" disabled={save.isPending || cf.busy || !v.name.trim()}>حفظ</Button>
         </form>

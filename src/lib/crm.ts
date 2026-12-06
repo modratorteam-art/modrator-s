@@ -56,12 +56,12 @@ export const customerQuery = (s: Scope, id: string) =>
 export function useSaveCustomer(s: Scope) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, input }: { id?: string; input: Partial<Pick<Customer, "name" | "phone" | "email" | "notes" | "status">> }) => {
+    mutationFn: async ({ id, input }: { id?: string; input: Partial<Pick<Customer, "name" | "phone" | "email" | "notes" | "status" | "alternate_phone" | "governorate" | "city" | "address" | "landmark">> }) => {
       if (id) return must(await supabase.from("customers").update(input).eq("id", id).select().single());
       return must(
         await supabase
           .from("customers")
-          .insert({ name: input.name ?? "", phone: input.phone ?? null, email: input.email ?? null, notes: input.notes ?? null, workspace_id: s.workspaceId, system: s.system })
+          .insert({ name: input.name ?? "", phone: input.phone ?? null, email: input.email ?? null, notes: input.notes ?? null, alternate_phone: input.alternate_phone ?? null, governorate: input.governorate ?? null, city: input.city ?? null, address: input.address ?? null, landmark: input.landmark ?? null, workspace_id: s.workspaceId, system: s.system })
           .select()
           .single(),
       );

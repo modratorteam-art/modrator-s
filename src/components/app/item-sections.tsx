@@ -79,7 +79,7 @@ export function VariantsSection({ item, variants }: { item: CatalogItem; variant
   const s = useScope();
   const saveV = useSaveVariant(s, item.id);
   const delV = useDeleteVariant(s, item.id);
-  const [nv, setNv] = useState<{ name: string; price: string; notes: string; image_url: string | null }>({ name: "", price: "", notes: "", image_url: null });
+  const [nv, setNv] = useState<{ name: string; price: string; cost_price: string; notes: string; image_url: string | null }>({ name: "", price: "", cost_price: "", notes: "", image_url: null });
   const fq = useQuery(dataFieldsQuery(s));
   const vq = useQuery(fieldValuesQuery(s, item.id, variants.map((x) => x.id)));
   const dfs = fq.data ?? [];
@@ -96,11 +96,14 @@ export function VariantsSection({ item, variants }: { item: CatalogItem; variant
           e.preventDefault();
           const price = nv.price.trim() === "" ? null : Number(nv.price);
           if (price != null && Number.isNaN(price)) { toast.error("السعر غير صالح"); return; }
-          saveV.mutate({ name: nv.name.trim(), price, notes: nv.notes || null, image_url: nv.image_url },
-            { onSuccess: () => { toast.success("تمت الإضافة"); setNv({ name: "", price: "", notes: "", image_url: null }); }, onError: err });
+          const cost_price = nv.cost_price.trim() === "" ? null : Number(nv.cost_price);
+          if (cost_price != null && (!Number.isFinite(cost_price) || cost_price < 0)) { toast.error("سعر التكلفة غير صالح"); return; }
+          saveV.mutate({ name: nv.name.trim(), price, cost_price, notes: nv.notes || null, image_url: nv.image_url },
+            { onSuccess: () => { toast.success("تمت الإضافة"); setNv({ name: "", price: "", cost_price: "", notes: "", image_url: null }); }, onError: err });
         }}>
           <Input placeholder="الاسم" value={nv.name} onChange={(e) => setNv({ ...nv, name: e.target.value })} />
           <Input placeholder="السعر" dir="ltr" value={nv.price} onChange={(e) => setNv({ ...nv, price: e.target.value })} />
+          <Input placeholder="التكلفة" dir="ltr" value={nv.cost_price} onChange={(e) => setNv({ ...nv, cost_price: e.target.value })} />
           <Button size="sm" type="submit" disabled={!nv.name.trim() || saveV.isPending}>إضافة</Button>
           <div className="col-span-3"><VariantImageField workspaceId={s.workspaceId} value={nv.image_url} onChange={(path) => { if (nv.image_url && nv.image_url !== path) void removeCatalogImage(s.workspaceId, nv.image_url); setNv({ ...nv, image_url: path }); }} /></div>
         </form>
@@ -110,12 +113,12 @@ export function VariantsSection({ item, variants }: { item: CatalogItem; variant
   );
 }
 
-type VariantPatch = { name?: string; price?: number | null; notes?: string | null; attributes?: Record<string, string>; image_url?: string | null };
+type VariantPatch = { name?: string; price?: number | null; cost_price?: number | null; notes?: string | null; attributes?: Record<string, string>; image_url?: string | null };
 
 function VariantCard({ x, currency, workspaceId, onSave, onDelete, busy, fields, values }: { x: ItemVariant; currency: string; workspaceId: string; onSave: (p: VariantPatch, done?: () => void) => void; onDelete: () => void; busy: boolean; fields: DataField[]; values: FieldValue[] }) {
   const attrs = asRecord(x.attributes);
   const [na, setNa] = useState({ k: "", v: "" });
-  const [editV, setEditV] = useState<{ name: string; price: string; notes: string } | null>(null);
+  const [editV, setEditV] = useState<{ name: string; price: string; cost_price: string; notes: string } | null>(null);
   const [editA, setEditA] = useState<{ old: string; k: string; v: string } | null>(null);
   return (
     <div className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm">
@@ -124,12 +127,15 @@ function VariantCard({ x, currency, workspaceId, onSave, onDelete, busy, fields,
           e.preventDefault();
           const price = editV.price.trim() === "" ? null : Number(editV.price);
           if (price != null && Number.isNaN(price)) { toast.error("السعر غير صالح"); return; }
-          onSave({ name: editV.name.trim(), price, notes: editV.notes.trim() || null }, () => setEditV(null));
+          const cost_price = editV.cost_price.trim() === "" ? null : Number(editV.cost_price);
+          if (cost_price != null && (!Number.isFinite(cost_price) || cost_price < 0)) { toast.error("سعر التكلفة غير صالح"); return; }
+          onSave({ name: editV.name.trim(), price, cost_price, notes: editV.notes.trim() || null }, () => setEditV(null));
         }}>
           <div className="grid grid-cols-[1fr_6rem] gap-2">
             <Input placeholder="الاسم" value={editV.name} onChange={(e) => setEditV({ ...editV, name: e.target.value })} />
             <Input placeholder="السعر" dir="ltr" value={editV.price} onChange={(e) => setEditV({ ...editV, price: e.target.value })} />
           </div>
+          <Input placeholder="سعر التكلفة" dir="ltr" value={editV.cost_price} onChange={(e) => setEditV({ ...editV, cost_price: e.target.value })} />
           <Textarea placeholder="ملاحظات" value={editV.notes} onChange={(e) => setEditV({ ...editV, notes: e.target.value })} />
           <div className="flex gap-2">
             <Button size="sm" type="submit" disabled={!editV.name.trim() || busy}>حفظ</Button>
@@ -140,7 +146,7 @@ function VariantCard({ x, currency, workspaceId, onSave, onDelete, busy, fields,
         <div className="flex items-center justify-between gap-2">
           <span className="font-semibold">{x.name} <span className="font-normal text-muted-foreground">· {fmtMoney(x.price, currency)}</span></span>
           <span className="flex">
-            <Button size="sm" variant="ghost" onClick={() => setEditV({ name: x.name, price: x.price == null ? "" : String(x.price), notes: x.notes ?? "" })}>تعديل</Button>
+            <Button size="sm" variant="ghost" onClick={() => setEditV({ name: x.name, price: x.price == null ? "" : String(x.price), cost_price: x.cost_price == null ? "" : String(x.cost_price), notes: x.notes ?? "" })}>تعديل</Button>
             <Confirm trigger={<Button size="sm" variant="ghost">حذف</Button>} title="حذف الباقة وكل خصائصها؟" onConfirm={onDelete} />
           </span>
         </div>

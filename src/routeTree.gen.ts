@@ -44,6 +44,7 @@ import { Route as AuthenticatedAppConversationsIdRouteImport } from './routes/_a
 import { Route as AuthenticatedAppCustomersIndexRouteImport } from './routes/_authenticated/app.customers.index'
 import { Route as AuthenticatedAppCustomersIdRouteImport } from './routes/_authenticated/app.customers.$id'
 import { Route as ApiPublicCronWorkflowTimeoutsRouteImport } from './routes/api/public/cron/workflow-timeouts'
+import { Route as ApiPublicDafterWebhookRouteImport } from './routes/api/public/dafter/webhook'
 import { Route as ApiPublicMessengerWebhookRouteImport } from './routes/api/public/messenger/webhook'
 import { Route as ApiPublicMetaDataDeletionRouteImport } from './routes/api/public/meta/data-deletion'
 import { Route as ApiPublicMetaDeauthorizeRouteImport } from './routes/api/public/meta/deauthorize'
@@ -251,6 +252,11 @@ const ApiPublicCronWorkflowTimeoutsRoute =
     path: '/api/public/cron/workflow-timeouts',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicDafterWebhookRoute = ApiPublicDafterWebhookRouteImport.update({
+  id: '/api/public/dafter/webhook',
+  path: '/api/public/dafter/webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicMessengerWebhookRoute =
   ApiPublicMessengerWebhookRouteImport.update({
     id: '/api/public/messenger/webhook',
@@ -340,6 +346,7 @@ export interface FileRoutesByFullPath {
   '/app/conversations/$id': typeof AuthenticatedAppConversationsIdRoute
   '/app/customers/$id': typeof AuthenticatedAppCustomersIdRoute
   '/api/public/cron/workflow-timeouts': typeof ApiPublicCronWorkflowTimeoutsRoute
+  '/api/public/dafter/webhook': typeof ApiPublicDafterWebhookRoute
   '/api/public/messenger/webhook': typeof ApiPublicMessengerWebhookRoute
   '/api/public/meta/data-deletion': typeof ApiPublicMetaDataDeletionRoute
   '/api/public/meta/deauthorize': typeof ApiPublicMetaDeauthorizeRoute
@@ -384,6 +391,7 @@ export interface FileRoutesByTo {
   '/app/conversations/$id': typeof AuthenticatedAppConversationsIdRoute
   '/app/customers/$id': typeof AuthenticatedAppCustomersIdRoute
   '/api/public/cron/workflow-timeouts': typeof ApiPublicCronWorkflowTimeoutsRoute
+  '/api/public/dafter/webhook': typeof ApiPublicDafterWebhookRoute
   '/api/public/messenger/webhook': typeof ApiPublicMessengerWebhookRoute
   '/api/public/meta/data-deletion': typeof ApiPublicMetaDataDeletionRoute
   '/api/public/meta/deauthorize': typeof ApiPublicMetaDeauthorizeRoute
@@ -432,6 +440,7 @@ export interface FileRoutesById {
   '/_authenticated/app/conversations/$id': typeof AuthenticatedAppConversationsIdRoute
   '/_authenticated/app/customers/$id': typeof AuthenticatedAppCustomersIdRoute
   '/api/public/cron/workflow-timeouts': typeof ApiPublicCronWorkflowTimeoutsRoute
+  '/api/public/dafter/webhook': typeof ApiPublicDafterWebhookRoute
   '/api/public/messenger/webhook': typeof ApiPublicMessengerWebhookRoute
   '/api/public/meta/data-deletion': typeof ApiPublicMetaDataDeletionRoute
   '/api/public/meta/deauthorize': typeof ApiPublicMetaDeauthorizeRoute
@@ -480,6 +489,7 @@ export interface FileRouteTypes {
     | '/app/conversations/$id'
     | '/app/customers/$id'
     | '/api/public/cron/workflow-timeouts'
+    | '/api/public/dafter/webhook'
     | '/api/public/messenger/webhook'
     | '/api/public/meta/data-deletion'
     | '/api/public/meta/deauthorize'
@@ -524,6 +534,7 @@ export interface FileRouteTypes {
     | '/app/conversations/$id'
     | '/app/customers/$id'
     | '/api/public/cron/workflow-timeouts'
+    | '/api/public/dafter/webhook'
     | '/api/public/messenger/webhook'
     | '/api/public/meta/data-deletion'
     | '/api/public/meta/deauthorize'
@@ -571,6 +582,7 @@ export interface FileRouteTypes {
     | '/_authenticated/app/conversations/$id'
     | '/_authenticated/app/customers/$id'
     | '/api/public/cron/workflow-timeouts'
+    | '/api/public/dafter/webhook'
     | '/api/public/messenger/webhook'
     | '/api/public/meta/data-deletion'
     | '/api/public/meta/deauthorize'
@@ -593,6 +605,7 @@ export interface RootRouteChildren {
   OauthAuthorizeRoute: typeof OauthAuthorizeRoute
   OauthCallbackDafterRoute: typeof OauthCallbackDafterRoute
   ApiPublicCronWorkflowTimeoutsRoute: typeof ApiPublicCronWorkflowTimeoutsRoute
+  ApiPublicDafterWebhookRoute: typeof ApiPublicDafterWebhookRoute
   ApiPublicMessengerWebhookRoute: typeof ApiPublicMessengerWebhookRoute
   ApiPublicMetaDataDeletionRoute: typeof ApiPublicMetaDataDeletionRoute
   ApiPublicMetaDeauthorizeRoute: typeof ApiPublicMetaDeauthorizeRoute
@@ -852,6 +865,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicCronWorkflowTimeoutsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/dafter/webhook': {
+      id: '/api/public/dafter/webhook'
+      path: '/api/public/dafter/webhook'
+      fullPath: '/api/public/dafter/webhook'
+      preLoaderRoute: typeof ApiPublicDafterWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/messenger/webhook': {
       id: '/api/public/messenger/webhook'
       path: '/api/public/messenger/webhook'
@@ -1019,6 +1039,7 @@ const rootRouteChildren: RootRouteChildren = {
   OauthAuthorizeRoute: OauthAuthorizeRoute,
   OauthCallbackDafterRoute: OauthCallbackDafterRoute,
   ApiPublicCronWorkflowTimeoutsRoute: ApiPublicCronWorkflowTimeoutsRoute,
+  ApiPublicDafterWebhookRoute: ApiPublicDafterWebhookRoute,
   ApiPublicMessengerWebhookRoute: ApiPublicMessengerWebhookRoute,
   ApiPublicMetaDataDeletionRoute: ApiPublicMetaDataDeletionRoute,
   ApiPublicMetaDeauthorizeRoute: ApiPublicMetaDeauthorizeRoute,

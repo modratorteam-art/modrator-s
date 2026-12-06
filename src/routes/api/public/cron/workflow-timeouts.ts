@@ -24,7 +24,9 @@ export const Route = createFileRoute("/api/public/cron/workflow-timeouts")({
           const rec = await recoverDue(supabaseAdmin, 25).catch((e) => { console.error("recovery sweep failed", e instanceof Error ? e.message : e); return null; });
           const { dispatchPixelEvents } = await import("@/lib/pixel.server");
           const pixel = await dispatchPixelEvents(supabaseAdmin, { limit: 100 }).catch((e) => { console.error("pixel sweep failed", e instanceof Error ? e.message : e); return null; });
-          return Response.json({ checkedAt: new Date().toISOString(), recovered: rec, pixel });
+          const { dispatchDafterOutbox } = await import("@/lib/dafter-sync.server");
+          const dafter = await dispatchDafterOutbox(supabaseAdmin, 25).catch((e) => { console.error("Dafter outbox sweep failed", e instanceof Error ? e.message : String(e)); return null; });
+          return Response.json({ checkedAt: new Date().toISOString(), recovered: rec, pixel, dafter });
         } catch (e) {
           console.error("maintenance sweep failed", e instanceof Error ? e.message : e);
           return new Response("error", { status: 500 });

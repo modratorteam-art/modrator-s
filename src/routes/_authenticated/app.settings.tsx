@@ -20,6 +20,7 @@ import { LoadingState, ErrorState, PageHeader } from "@/components/app/states";
 import { IntegrationSections } from "@/components/app/integrations-panel";
 import { ResponseTone } from "@/components/app/response-tone";
 import { PixelSettings } from "@/components/app/pixel-settings";
+import { dafterMerchantQuery, useSaveDafterMerchant } from "@/lib/dafter";
 
 export const Route = createFileRoute("/_authenticated/app/settings")({
   head: () => ({
@@ -142,6 +143,34 @@ function PasswordBox() {
   );
 }
 
+function DafterMerchantBox() {
+  const s = useScope();
+  const canEdit = s.role === "owner" || s.role === "admin";
+  const profile = useQuery(dafterMerchantQuery(s));
+  const save = useSaveDafterMerchant(s);
+  const [v, setV] = useState({ merchant_id: "", name: "", phone: "" });
+  useEffect(() => {
+    if (profile.data) setV({ merchant_id: profile.data.dafter_merchant_id ?? "", name: profile.data.dafter_merchant_name ?? "", phone: profile.data.dafter_merchant_phone ?? "" });
+  }, [profile.data]);
+  if (s.system !== "ecommerce") return null;
+  return (
+    <AccordionBox title="بيانات التاجر لـ Dafter">
+      <p className="mb-3 text-sm text-muted-foreground">تُرسل هذه القيم كما تُدخلها هنا؛ لا تُستنتج من اسم الحساب أو بيانات أخرى. معرّف التاجر اختياري، والاسم والهاتف مطلوبان للإرسال.</p>
+      {profile.error && <p className="mb-2 text-sm text-destructive">تعذر قراءة البيانات: {profile.error.message}</p>}
+      <form className="space-y-3" onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate(v, { onSuccess: () => toast.success("تم حفظ بيانات التاجر"), onError: (er) => toast.error(`فشل الحفظ: ${er.message}`) });
+      }}>
+        <label className="block space-y-1 text-sm"><span>معرّف التاجر (اختياري)</span><Input dir="ltr" value={v.merchant_id} onChange={(e) => setV({ ...v, merchant_id: e.target.value })} /></label>
+        <label className="block space-y-1 text-sm"><span>اسم التاجر</span><Input required value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></label>
+        <label className="block space-y-1 text-sm"><span>هاتف التاجر</span><Input required dir="ltr" inputMode="tel" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} /></label>
+        {!canEdit && <p className="text-xs text-muted-foreground">يتطلب تعديل بيانات التاجر دور المالك أو المدير.</p>}
+        <Button type="submit" size="sm" disabled={!canEdit || save.isPending || profile.isLoading}>حفظ بيانات التاجر</Button>
+      </form>
+    </AccordionBox>
+  );
+}
+
 function Settings() {
   const s = useScope();
   const account = useQuery(accountQuery);
@@ -226,6 +255,8 @@ function Settings() {
       </AccordionBox>
 
       <IntegrationSections />
+
+      <DafterMerchantBox />
 
       <PixelSettings />
 

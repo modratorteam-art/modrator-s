@@ -29,6 +29,7 @@ export function ItemFormDialog({ trigger, item, onSaved }: { trigger: ReactNode;
     summary: item?.summary ?? "",
     description: item?.description ?? "",
     price: item?.price != null ? String(item.price) : "",
+    cost_price: item?.cost_price != null ? String(item.cost_price) : "",
     currency: item?.currency ?? "EGP",
     image_urls: item ? itemImages(item) : ([] as string[]),
     status: (item?.status ?? "draft") as ItemStatus,
@@ -50,11 +51,13 @@ export function ItemFormDialog({ trigger, item, onSaved }: { trigger: ReactNode;
           if (uploading) { toast.error("انتظر حتى يكتمل رفع الصور"); return; }
           const price = v.price.trim() === "" ? null : Number(v.price);
           if (price != null && Number.isNaN(price)) { toast.error("السعر غير صالح"); return; }
+          const cost_price = v.cost_price.trim() === "" ? null : Number(v.cost_price);
+          if (cost_price != null && (!Number.isFinite(cost_price) || cost_price < 0)) { toast.error("سعر التكلفة غير صالح"); return; }
           save.mutate({
             ...(item ? { id: item.id } : {}),
             input: {
               name: v.name.trim(), summary: v.summary || null, description: v.description || null,
-              price, currency: v.currency || "EGP", ...(isShop ? { image_urls: normalizeImageList(v.image_urls) } : {}), status: v.status,
+              price, ...(isShop ? { cost_price } : {}), currency: v.currency || "EGP", ...(isShop ? { image_urls: normalizeImageList(v.image_urls) } : {}), status: v.status,
             },
           }, {
             onSuccess: async (row) => {
@@ -75,6 +78,7 @@ export function ItemFormDialog({ trigger, item, onSaved }: { trigger: ReactNode;
             <Field label="السعر"><Input dir="ltr" inputMode="decimal" value={v.price} onChange={(e) => setV({ ...v, price: e.target.value })} /></Field>
             <Field label="العملة"><Input dir="ltr" value={v.currency} onChange={(e) => setV({ ...v, currency: e.target.value.toUpperCase() })} /></Field>
           </div>
+          {isShop && <Field label="سعر التكلفة (اختياري)"><Input dir="ltr" inputMode="decimal" value={v.cost_price} onChange={(e) => setV({ ...v, cost_price: e.target.value })} /></Field>}
           {isShop && (
             <p className="text-xs text-muted-foreground -mt-2">
               لو المنتج له أكثر من سعر (مثلاً جملة وقطاعي): اترك السعر فاضي وأضف كل سعر كمتغير من قسم «المتغيرات» في صفحة المنتج (مثل «جملة» و«بالقطعة»).

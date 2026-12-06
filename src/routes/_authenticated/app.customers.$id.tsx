@@ -42,12 +42,12 @@ function CustomerPage() {
   const delCustomer = useDeleteCustomer(s);
   const navigate = useNavigate();
   const canDelete = s.role === "owner" || s.role === "admin";
-  const [v, setV] = useState({ name: "", phone: "", email: "", notes: "" });
+  const [v, setV] = useState({ name: "", phone: "", alternate_phone: "", email: "", governorate: "", city: "", address: "", landmark: "", notes: "" });
   const [ch, setCh] = useState<{ channel: ChannelKind; handle: string }>({ channel: "whatsapp", handle: "" });
   const c = data?.customer;
   const cf = useCustomFields("customer", id);
   useEffect(() => {
-    if (c) setV({ name: c.name, phone: c.phone ?? "", email: c.email ?? "", notes: c.notes ?? "" });
+    if (c) setV({ name: c.name, phone: c.phone ?? "", alternate_phone: c.alternate_phone ?? "", email: c.email ?? "", governorate: c.governorate ?? "", city: c.city ?? "", address: c.address ?? "", landmark: c.landmark ?? "", notes: c.notes ?? "" });
   }, [c]);
 
   if (isLoading) return <LoadingState />;
@@ -67,14 +67,23 @@ function CustomerPage() {
         </div>
         <form className="space-y-3" onSubmit={(e) => {
           e.preventDefault();
-          save.mutate({ id, input: { name: v.name.trim(), phone: v.phone || null, email: v.email || null, notes: v.notes || null } },
+          save.mutate({ id, input: { name: v.name.trim(), phone: v.phone || null, alternate_phone: v.alternate_phone || null, email: v.email || null, governorate: v.governorate || null, city: v.city || null, address: v.address || null, landmark: v.landmark || null, notes: v.notes || null } },
             { onSuccess: async () => { try { await cf.persist(id); } catch (er) { err(er as Error); return; } toast.success("تم حفظ بيانات العميل"); refetch(); }, onError: err });
         }}>
           <Field label="الاسم"><Input required value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="الهاتف"><Input dir="ltr" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} /></Field>
-            <Field label="البريد"><Input dir="ltr" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} /></Field>
+            <Field label="هاتف بديل"><Input dir="ltr" value={v.alternate_phone} onChange={(e) => setV({ ...v, alternate_phone: e.target.value })} /></Field>
           </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="البريد"><Input dir="ltr" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} /></Field>
+            <Field label="المحافظة"><Input value={v.governorate} onChange={(e) => setV({ ...v, governorate: e.target.value })} /></Field>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="المدينة"><Input value={v.city} onChange={(e) => setV({ ...v, city: e.target.value })} /></Field>
+            <Field label="علامة مميزة"><Input value={v.landmark} onChange={(e) => setV({ ...v, landmark: e.target.value })} /></Field>
+          </div>
+          <Field label="العنوان"><Textarea value={v.address} onChange={(e) => setV({ ...v, address: e.target.value })} /></Field>
           <Field label="ملاحظات"><Textarea value={v.notes} onChange={(e) => setV({ ...v, notes: e.target.value })} /></Field>
           {cf.inputs}
           <div className="flex gap-2">

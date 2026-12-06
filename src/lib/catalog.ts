@@ -55,6 +55,7 @@ export interface ItemInput {
   summary?: string | null;
   description?: string | null;
   price?: number | null;
+  cost_price?: number | null;
   currency?: string;
   image_url?: string | null;
   image_urls?: string[];
@@ -97,13 +98,13 @@ export function useDeleteItem(s: Scope) {
 export function useSaveVariant(s: Scope, itemId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: { id?: string; name: string; price: number | null; notes: string | null; attributes?: Record<string, string>; image_url?: string | null }) => {
+    mutationFn: async (v: { id?: string; name: string; price: number | null; cost_price?: number | null; notes: string | null; attributes?: Record<string, string>; image_url?: string | null }) => {
       const attributes = v.attributes ?? {};
-      if (v.id) must(await supabase.from("item_variants").update({ name: v.name, price: v.price, notes: v.notes, attributes, ...(v.image_url !== undefined ? { image_url: v.image_url } : {}) }).eq("id", v.id));
+      if (v.id) must(await supabase.from("item_variants").update({ name: v.name, price: v.price, notes: v.notes, attributes, ...(v.cost_price !== undefined ? { cost_price: v.cost_price } : {}), ...(v.image_url !== undefined ? { image_url: v.image_url } : {}) }).eq("id", v.id));
       else
         must(
           await supabase.from("item_variants").insert({
-            name: v.name, price: v.price, notes: v.notes, attributes, image_url: v.image_url ?? null, item_id: itemId, workspace_id: s.workspaceId, system: s.system,
+            name: v.name, price: v.price, cost_price: v.cost_price ?? null, notes: v.notes, attributes, image_url: v.image_url ?? null, item_id: itemId, workspace_id: s.workspaceId, system: s.system,
           }),
         );
     },
@@ -142,4 +143,3 @@ export function useDeleteKnowledge(s: Scope, itemId: string) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["catalog", ...scopeKey(s), itemId] }),
   });
 }
-

@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ActiveSwitch } from "@/components/app/active-switch";
 import { useScope } from "@/lib/scope";
-import { bookingsQuery, ordersQuery, useDeleteOperation, useUpdateBooking, useUpdateOrder } from "@/lib/operations";
+import { bookingsQuery, ordersQuery, shippingRegionsQuery, useDeleteOperation, useUpdateBooking, useUpdateOrder } from "@/lib/operations";
 import { orderTotals, parseAmount, parseQuantity } from "@/lib/manual-edit";
 import { orderLifecycle } from "@/core/orders/lifecycle";
 import type { Database } from '@/integrations/supabase/types';
@@ -201,8 +201,8 @@ type OrderStatus = Database['public']['Enums']['order_status'];
 type EditableOrder = {
   id: string; status: OrderStatus; reference: string | null; total: number | null; currency: string;
   recipient_name: string | null; phone: string | null; shipping_address: string | null; shipping_city: string | null;
-  shipping_amount: number | null; notes: string | null;
-  order_items: { id: string; item_name: string; quantity: number; unit_price: number | null }[];
+  shipping_amount: number | null; delivery_zone_id: string | null; notes: string | null;
+  order_items: { id: string; item_name: string; quantity: number; unit_price: number | null; notes: string | null }[];
 };
 const str = (n: number | null) => (n == null ? "" : String(n));
 
@@ -210,16 +210,17 @@ function OrderEditor({ o, onClose }: { o: EditableOrder; onClose: () => void }) 
   const s = useScope();
   const save = useUpdateOrder(s);
   const pixel = useFlushPixel(s);
+  const regions = useQuery(shippingRegionsQuery(s));
   const [v, setV] = useState({
     status: o.status, reference: o.reference ?? "", total: str(o.total),
     recipient_name: o.recipient_name ?? "", phone: o.phone ?? "", shipping_address: o.shipping_address ?? "",
-    shipping_city: o.shipping_city ?? "", shipping: str(o.shipping_amount), notes: o.notes ?? "",
+    shipping_city: o.shipping_city ?? "", shipping: str(o.shipping_amount), delivery_zone_id: o.delivery_zone_id ?? "none", notes: o.notes ?? "",
   });
-  const [lines, setLines] = useState(o.order_items.map((i) => ({ id: i.id, name: i.item_name, qty: String(i.quantity), price: str(i.unit_price) })));
+  const [lines, setLines] = useState(o.order_items.map((i) => ({ id: i.id, name: i.item_name, qty: String(i.quantity), price: str(i.unit_price), notes: i.notes ?? "" })));
   const [removed, setRemoved] = useState<string[]>([]);
   const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV({ ...v, [k]: e.target.value });
 
-  const parsed = lines.map((l) => ({ id: l.id, quantity: parseQuantity(l.qty), unit_price: parseAmount(l.price) }));
+  const parsed = lines.map((l) => ({ id: l.id, quantity: parseQuantity(l.qty), unit_price: parseAmount(l.price), notes: l.notes.trim() || null }));
   const linesBad = parsed.some((l) => l.quantity === "invalid" || l.unit_price === "invalid");
   const shipping = parseAmount(v.shipping);
   const manualTotal = parseAmount(v.total);
@@ -231,12 +232,12 @@ function OrderEditor({ o, onClose }: { o: EditableOrder; onClose: () => void }) 
     if (invalid) return;
     save.mutate({
       id: o.id, prevStatus: o.status, removedLines: removed,
-      lines: parsed as { id: string; quantity: number; unit_price: number | null }[],
+      lines: parsed as { id: string; quantity: number; unit_price: number | null; notes: string | null }[],
       order: {
         status: v.status, reference: v.reference.trim() || null,
         recipient_name: v.recipient_name.trim() || null, phone: v.phone.trim() || null,
         shipping_address: v.shipping_address.trim() || null, shipping_city: v.shipping_city.trim() || null,
-        shipping_amount: shipping as number | null, notes: v.notes.trim() || null,
+        shipping_amount: shipping as number | null, delivery_zone_id: v.delivery_zone_id === "none" ? null : v.delivery_zone_id, notes: v.notes.trim() || null,
         ...(auto ? { subtotal: auto.subtotal, total: auto.total } : { total: manualTotal as number | null }),
       },
     }, { onSuccess: () => { toast.success("تم حفظ الطلب"); onClose(); if (v.status !== o.status) pixel.mutate(); }, onError: (e) => toast.error(`فشل الحفظ: ${e.message}`) });
@@ -269,6 +270,8 @@ function OrderEditor({ o, onClose }: { o: EditableOrder; onClose: () => void }) 
                 <Field label={`سعر القطعة (${o.currency})`}><Input dir="ltr" inputMode="decimal" value={l.price}
                   onChange={(e) => setLines(lines.map((x, j) => (j === idx ? { ...x, price: e.target.value } : x)))} /></Field>
               </div>
+              <Field label="ملاحظات البند"><Textarea rows={2} value={l.notes}
+                onChange={(e) => setLines(lines.map((x, j) => (j === idx ? { ...x, notes: e.target.value } : x)))} /></Field>
             </div>
           ))}
           {linesBad && <p className="text-xs text-destructive">الكمية رقم صحيح من 1 فأكثر، والسعر رقم أكبر من أو يساوي صفر.</p>}
@@ -280,6 +283,15 @@ function OrderEditor({ o, onClose }: { o: EditableOrder; onClose: () => void }) 
         <Field label="الهاتف"><Input dir="ltr" inputMode="tel" value={v.phone} onChange={set("phone")} /></Field>
         <Field label="العنوان"><Input value={v.shipping_address} onChange={set("shipping_address")} /></Field>
         <Field label="المدينة / المحافظة"><Input value={v.shipping_city} onChange={set("shipping_city")} /></Field>
+        <Field label="منطقة الشحن">
+          <Select value={v.delivery_zone_id} onValueChange={(delivery_zone_id) => setV({ ...v, delivery_zone_id })}>
+            <SelectTrigger><SelectValue placeholder="اختر المنطقة" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">غير محددة</SelectItem>
+              {(regions.data ?? []).map((region) => <SelectItem key={region.id} value={region.id}>{region.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </Field>
         <Field label={`الشحن (${o.currency})`}><Input dir="ltr" inputMode="decimal" value={v.shipping} onChange={set("shipping")} /></Field>
         {auto ? (
           <Field label={`الإجمالي (${o.currency})`}>
