@@ -140,6 +140,136 @@ export async function getDafterConfig(): Promise<DafterConfig | null> {
   };
 }
 
+const DAFTER_SECRET_COLUMNS = "dafter_webhook_secret_ciphertext,dafter_webhook_secret_iv";
+type DafterSecretBoxRow = {
+  dafter_webhook_secret_ciphertext: string | null;
+  dafter_webhook_secret_iv: string | null;
+};
+type DbResult<T> = PromiseLike<{ data: T; error: { message: string } | null }>;
+type DafterVaultAdmin = {
+  from: (table: "platform_vault") => {
+    select: (columns: string) => {
+      eq: (column: "id", value: 1) => { maybeSingle: () => DbResult<DafterSecretBoxRow | null> };
+    };
+    update: (values: Partial<DafterSecretBoxRow>) => {
+      eq: (
+        column: "id",
+        value: 1,
+      ) => {
+        is: (
+          column: "dafter_webhook_secret_ciphertext",
+          value: null,
+        ) => {
+          select: (columns: string) => { maybeSingle: () => DbResult<DafterSecretBoxRow | null> };
+        };
+        select: (columns: "id") => { maybeSingle: () => DbResult<{ id: number } | null> };
+      };
+    };
+  };
+};
+
+function assertDafterSecret(secret: string): string {
+  if (!/^[0-9a-fA-F]{64}$/.test(secret)) {
+    throw new Error("سر Dafter يجب أن يتكون من 64 خانة Hexadecimal");
+  }
+  return secret;
+}
+
+function generateDafterSecret(): string {
+  return [...globalThis.crypto.getRandomValues(new Uint8Array(32))]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function readDafterSecretBox(): Promise<{ ciphertext: string; iv: string } | null> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const db = supabaseAdmin as unknown as DafterVaultAdmin;
+  const { data, error } = await db
+    .from("platform_vault")
+    .select(DAFTER_SECRET_COLUMNS)
+    .eq("id", 1)
+    .maybeSingle();
+  if (error) throw new Error("تعذر قراءة إعداد السر المشترك لـ Dafter");
+  if (!data) return null;
+  const row = data;
+  if (!row.dafter_webhook_secret_ciphertext && !row.dafter_webhook_secret_iv) return null;
+  if (!row.dafter_webhook_secret_ciphertext || !row.dafter_webhook_secret_iv) {
+    throw new Error("تخزين السر المشترك لـ Dafter غير مكتمل");
+  }
+  return { ciphertext: row.dafter_webhook_secret_ciphertext, iv: row.dafter_webhook_secret_iv };
+}
+
+async function openDafterSecretBox(box: { ciphertext: string; iv: string }): Promise<string> {
+  const { vaultOpen } = await import("@/lib/vault.server");
+  return assertDafterSecret((await vaultOpen(box, [])).plain);
+}
+
+async function persistDafterSecretIfMissing(secret: string): Promise<string> {
+  const { masterKey, vaultOpen, vaultSeal } = await import("@/lib/vault.server");
+  await masterKey();
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const db = supabaseAdmin as unknown as DafterVaultAdmin;
+  const box = await vaultSeal(secret);
+  const { data, error } = await db
+    .from("platform_vault")
+    .update({ dafter_webhook_secret_ciphertext: box.ciphertext, dafter_webhook_secret_iv: box.iv })
+    .eq("id", 1)
+    .is("dafter_webhook_secret_ciphertext", null)
+    .select(DAFTER_SECRET_COLUMNS)
+    .maybeSingle();
+  if (error) throw new Error("تعذر حفظ السر المشترك لـ Dafter");
+  if (data) return secret;
+
+  // Another request may have won the first-write race. Keep that stored value authoritative.
+  const current = await readDafterSecretBox();
+  if (!current) throw new Error("تعذر تثبيت السر المشترك لـ Dafter");
+  return assertDafterSecret((await vaultOpen(current, [])).plain);
+}
+
+/** Reads the persisted secret first; only the first explicit use may install the env or generated fallback. */
+export async function getOrGenerateDafterWebhookSecret(): Promise<string> {
+  const current = await readDafterSecretBox();
+  if (current) return openDafterSecretBox(current);
+  const configured = env("DAFTER_WEBHOOK_SECRET");
+  return persistDafterSecretIfMissing(assertDafterSecret(configured || generateDafterSecret()));
+}
+
+/** Saves a validated shared secret as an encrypted box; never persists plaintext. */
+export async function saveDafterWebhookSecret(secret: string): Promise<void> {
+  const validated = assertDafterSecret(secret);
+  const { masterKey, vaultSeal } = await import("@/lib/vault.server");
+  await masterKey();
+  const box = await vaultSeal(validated);
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const db = supabaseAdmin as unknown as DafterVaultAdmin;
+  const { data, error } = await db
+    .from("platform_vault")
+    .update({ dafter_webhook_secret_ciphertext: box.ciphertext, dafter_webhook_secret_iv: box.iv })
+    .eq("id", 1)
+    .select("id")
+    .maybeSingle();
+  if (error || !data) throw new Error("تعذر حفظ السر المشترك لـ Dafter");
+}
+
+/** Reports presence and last four characters only; opening the page never generates a secret. */
+export async function getDafterWebhookSecretStatus(): Promise<{
+  configured: boolean;
+  source: "vault" | "environment" | "missing";
+  last4: string | null;
+}> {
+  const box = await readDafterSecretBox();
+  if (box) {
+    const secret = await openDafterSecretBox(box);
+    return { configured: true, source: "vault", last4: secret.slice(-4) };
+  }
+  const configured = env("DAFTER_WEBHOOK_SECRET");
+  if (configured) {
+    const secret = assertDafterSecret(configured);
+    return { configured: true, source: "environment", last4: secret.slice(-4) };
+  }
+  return { configured: false, source: "missing", last4: null };
+}
+
 export async function fetchProviderJson(
   url: URL,
   init: RequestInit,

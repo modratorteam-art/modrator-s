@@ -39,10 +39,13 @@ export async function verifyDafterSignature(
 
   try {
     const key = await importHmacKey(secret);
+    const signatureBytes = fromHex(signatureHeader.slice("sha256=".length));
+    const signatureBuffer = new ArrayBuffer(signatureBytes.byteLength);
+    new Uint8Array(signatureBuffer).set(signatureBytes);
     return await globalThis.crypto.subtle.verify(
       "HMAC",
       key,
-      fromHex(signatureHeader.slice("sha256=".length)),
+      signatureBuffer,
       encoder.encode(rawBody),
     );
   } catch {

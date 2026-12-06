@@ -11,6 +11,7 @@ import {
   revokeGrantedOAuthApp,
   startDafterConnection,
 } from "@/lib/dafter-client.functions";
+import { DafterWebhookSettings } from "@/components/app/dafter-webhook-settings";
 
 export const Route = createFileRoute("/_authenticated/app/integrations")({
   head: () => ({
@@ -167,6 +168,8 @@ function PersonalIntegrations() {
           </p>
         )}
       </section>
+
+      <DafterWebhookSettings />
 
       <section className="rounded-xl border bg-card p-4 sm:p-5">
         <div className="mb-3 flex items-center gap-2">

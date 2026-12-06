@@ -68,7 +68,12 @@ function Orders() {
   const [editing, setEditing] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const toggle = (id: string) => setOpen((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const list = (data ?? []).filter((o) => f === "all" || o.status === f);
+  const list = ((data ?? []).filter((o) => f === "all" || o.status === f)) as Array<
+    NonNullable<typeof data>[number] & {
+      dafter_status: string | null;
+      collected_amount: number | null;
+    }
+  >;
   return (
     <>
       {data && <OrdersCsvBar orders={data} />}
@@ -84,6 +89,9 @@ function Orders() {
                 </div>
                 <span className="flex flex-wrap justify-end items-center gap-1">
                   <Badge variant="secondary">{ORDER_STATUS[o.status]}</Badge>
+                  {o.dafter_status && (
+                    <Badge variant="outline">Dafter: {dafterStatusLabel(o.dafter_status)}</Badge>
+                  )}
                   <Badge variant="outline">{orderLifecycle(o.status) === 'closed' ? 'مغلق' : 'نشط'}</Badge>
                   <ActiveSwitch scope={s} source="orders" id={o.id} active={o.is_active} />
                   <ChevronDown className={`size-4 text-muted-foreground transition-transform ${open.has(o.id) ? "rotate-180" : ""}`} />
@@ -96,6 +104,11 @@ function Orders() {
                 <ul className="text-sm text-muted-foreground">
                   {o.order_items.map((i) => <li key={i.id}>{i.item_name} × {i.quantity}{i.unit_price != null ? ` · ${fmtMoney(i.unit_price, o.currency)}` : ""}</li>)}
                 </ul>
+              )}
+              {o.collected_amount != null && o.dafter_status && (
+                <p className="text-sm font-medium">
+                  المبلغ المحصل من Dafter: {fmtMoney(o.collected_amount, o.currency)}
+                </p>
               )}
               {(o.recipient_name || o.phone || o.shipping_address) && (
                 <div className="space-y-0.5 rounded-lg bg-muted/50 p-2 text-sm">
@@ -172,6 +185,26 @@ function RecordFieldsForm({ id, onClose }: { id: string; onClose: () => void }) 
 }
 
 const sourceLabel = (src: string) => (src === "manual" ? "تعديل يدوي" : src === "conversation" ? "المحادثة" : src);
+
+function dafterStatusLabel(status: string): string {
+  switch (status) {
+    case "in_delivery":
+    case "assigned":
+      return "جاري التوصيل";
+    case "delivered":
+      return "تم التسليم";
+    case "partially_delivered":
+    case "returned_partial":
+      return "تم التسليم جزئياً";
+    case "returned":
+    case "returned_full":
+      return "مرتجع";
+    case "cancelled":
+      return "ملغي";
+    default:
+      return status;
+  }
+}
 
 /** Edit + permanent delete, owner/admin only (RLS enforces it too). */
 function OpActions({ id, label, onEdit }: { id: string; label: string; onEdit: () => void }) {
