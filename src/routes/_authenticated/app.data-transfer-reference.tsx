@@ -137,10 +137,7 @@ function ReferenceCard({
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-sm font-bold text-primary">
             {item.item_number}
           </span>
-          <span
-            className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-right font-semibold [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            title={item.title}
-          >
+          <span className="min-w-0 flex-1 text-right text-xs font-semibold leading-4 sm:text-sm">
             {item.title}
           </span>
           <ChevronDown
