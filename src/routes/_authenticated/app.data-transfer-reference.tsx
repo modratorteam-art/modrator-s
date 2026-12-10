@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, ChevronDown, Database, Save } from "lucide-react";
+import { ChevronDown, Save } from "lucide-react";
 import { useScope } from "@/lib/scope";
 import {
   DATA_TRANSFER_SECTIONS,
@@ -92,7 +92,9 @@ function DataTransferReferencePage() {
                   canEdit={canEdit}
                   onToggle={() =>
                     setOpen(
-                      open === `${item.section}-${item.item_number}` ? null : item.item_number,
+                      open === `${item.section}-${item.item_number}`
+                        ? null
+                        : `${item.section}-${item.item_number}`,
                     )
                   }
                   onSave={(patch) => save.mutate({ id: item.id, patch })}
@@ -130,7 +132,6 @@ function ReferenceCard({
   onSave: (patch: Partial<DataTransferItem>) => void;
   saving: boolean;
 }) {
-  const status = DATA_TRANSFER_STATUSES.find((x) => x.value === item.status);
   return (
     <Card className="overflow-hidden p-0">
       <div className="flex min-h-16 items-center gap-2 p-3">
@@ -143,17 +144,6 @@ function ReferenceCard({
             {item.item_number}
           </span>
           <span className="min-w-0 flex-1 truncate font-semibold">{item.title}</span>
-          {status ? (
-            <span
-              className={`shrink-0 rounded-full border px-2 py-1 text-[11px] font-medium ${status.className}`}
-            >
-              {status.label}
-            </span>
-          ) : (
-            <span className="shrink-0 rounded-full border px-2 py-1 text-[11px] text-muted-foreground">
-              غير محددة
-            </span>
-          )}
           <ChevronDown
             className={`size-4 shrink-0 transition-transform ${isOpen ? "rotate-180" : ""}`}
           />
@@ -165,7 +155,7 @@ function ReferenceCard({
             onChange={(e) =>
               onSave({ status: (e.target.value || null) as DataTransferItem["status"] })
             }
-            className="h-8 max-w-32 rounded-md border bg-background px-1 text-[11px]"
+            className="h-8 w-28 shrink-0 rounded-md border bg-background px-1 text-[11px] sm:w-36"
             disabled={saving}
           >
             <option value="">غير محددة</option>
