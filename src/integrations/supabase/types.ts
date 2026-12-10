@@ -1537,6 +1537,7 @@ export type Database = {
         Row: {
           ai_settings: NonNullable<Json>
           attributes: NonNullable<Json>
+          cost_price: number | null
           created_at: string
           created_by: string | null
           currency: string
@@ -1556,6 +1557,7 @@ export type Database = {
         Insert: {
           ai_settings?: NonNullable<Json>
           attributes?: NonNullable<Json>
+          cost_price?: number | null
           created_at?: string
           created_by?: string | null
           currency?: string
@@ -1574,6 +1576,7 @@ export type Database = {
         Update: {
           ai_settings?: NonNullable<Json>
           attributes?: NonNullable<Json>
+          cost_price?: number | null
           created_at?: string
           created_by?: string | null
           currency?: string
@@ -1956,10 +1959,13 @@ export type Database = {
       customers: {
         Row: {
           address: string | null
+          alternate_phone: string | null
+          city: string | null
           created_at: string
           email: string | null
           governorate: string | null
           id: string
+          landmark: string | null
           name: string
           notes: string | null
           phone: string | null
@@ -1971,10 +1977,13 @@ export type Database = {
         ComputedFields: never
         Insert: {
           address?: string | null
+          alternate_phone?: string | null
+          city?: string | null
           created_at?: string
           email?: string | null
           governorate?: string | null
           id?: string
+          landmark?: string | null
           name: string
           notes?: string | null
           phone?: string | null
@@ -1985,10 +1994,13 @@ export type Database = {
         }
         Update: {
           address?: string | null
+          alternate_phone?: string | null
+          city?: string | null
           created_at?: string
           email?: string | null
           governorate?: string | null
           id?: string
+          landmark?: string | null
           name?: string
           notes?: string | null
           phone?: string | null
@@ -2002,6 +2014,289 @@ export type Database = {
             foreignKeyName: "customers_workspace_id_fkey"
             columns: ["workspace_id"]
             isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      dafter_delivery_zones: {
+        Row: {
+          dafter_delivery_zone_id: string
+          dafter_governorate_id: string
+          governorate_id: string
+          id: string
+          is_active: boolean
+          name: string
+          received_at: string
+          source_updated_at: string
+          version: number
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          dafter_delivery_zone_id: string
+          dafter_governorate_id: string
+          governorate_id: string
+          id?: string
+          is_active: boolean
+          name: string
+          received_at?: string
+          source_updated_at: string
+          version: number
+          workspace_id: string
+        }
+        Update: {
+          dafter_delivery_zone_id?: string
+          dafter_governorate_id?: string
+          governorate_id?: string
+          id?: string
+          is_active?: boolean
+          name?: string
+          received_at?: string
+          source_updated_at?: string
+          version?: number
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dafter_delivery_zones_governorate_id_workspace_id_fkey"
+            columns: ["governorate_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "dafter_governorates"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "dafter_delivery_zones_workspace_id_dafter_governorate_id_fkey"
+            columns: ["workspace_id", "dafter_governorate_id"]
+            isOneToOne: false
+            referencedRelation: "dafter_governorates"
+            referencedColumns: ["workspace_id", "dafter_governorate_id"]
+          },
+          {
+            foreignKeyName: "dafter_delivery_zones_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      dafter_governorates: {
+        Row: {
+          dafter_governorate_id: string
+          id: string
+          is_active: boolean
+          name: string
+          received_at: string
+          source_updated_at: string
+          version: number
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          dafter_governorate_id: string
+          id?: string
+          is_active: boolean
+          name: string
+          received_at?: string
+          source_updated_at: string
+          version: number
+          workspace_id: string
+        }
+        Update: {
+          dafter_governorate_id?: string
+          id?: string
+          is_active?: boolean
+          name?: string
+          received_at?: string
+          source_updated_at?: string
+          version?: number
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dafter_governorates_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      dafter_inbound_events: {
+        Row: {
+          collected_amount: number | null
+          dafter_status: string | null
+          event_id: string | null
+          event_type: string
+          id: string
+          idempotency_key: string | null
+          installation_id: string | null
+          occurred_at: string | null
+          order_id: string | null
+          payload: Json | null
+          payload_hash: string
+          received_at: string
+          status: string | null
+          workspace_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          collected_amount?: number | null
+          dafter_status?: string | null
+          event_id?: string | null
+          event_type: string
+          id?: string
+          idempotency_key?: string | null
+          installation_id?: string | null
+          occurred_at?: string | null
+          order_id?: string | null
+          payload?: Json | null
+          payload_hash: string
+          received_at?: string
+          status?: string | null
+          workspace_id?: string | null
+        }
+        Update: {
+          collected_amount?: number | null
+          dafter_status?: string | null
+          event_id?: string | null
+          event_type?: string
+          id?: string
+          idempotency_key?: string | null
+          installation_id?: string | null
+          occurred_at?: string | null
+          order_id?: string | null
+          payload?: Json | null
+          payload_hash?: string
+          received_at?: string
+          status?: string | null
+          workspace_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dafter_inbound_events_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dafter_inbound_events_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      dafter_outbox_events: {
+        Row: {
+          attempts: number
+          created_at: string
+          event_type: string
+          id: string
+          last_error: string | null
+          locked_until: string | null
+          next_attempt_at: string
+          order_id: string
+          payload: Json | null
+          response_status: number | null
+          sent_at: string | null
+          status: string
+          updated_at: string
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          created_at?: string
+          event_type: string
+          id?: string
+          last_error?: string | null
+          locked_until?: string | null
+          next_attempt_at?: string
+          order_id: string
+          payload?: Json | null
+          response_status?: number | null
+          sent_at?: string | null
+          status?: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          event_type?: string
+          id?: string
+          last_error?: string | null
+          locked_until?: string | null
+          next_attempt_at?: string
+          order_id?: string
+          payload?: Json | null
+          response_status?: number | null
+          sent_at?: string | null
+          status?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dafter_outbox_events_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dafter_outbox_events_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      dafter_workspace_installations: {
+        Row: {
+          created_at: string
+          id: string
+          initial_sync_complete: boolean
+          initial_sync_offset: number
+          initial_sync_updated_at: string | null
+          status: string
+          updated_at: string
+          user_id: string
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          initial_sync_complete?: boolean
+          initial_sync_offset?: number
+          initial_sync_updated_at?: string | null
+          status?: string
+          updated_at?: string
+          user_id: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          initial_sync_complete?: boolean
+          initial_sync_offset?: number
+          initial_sync_updated_at?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dafter_workspace_installations_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: true
             referencedRelation: "workspaces"
             referencedColumns: ["id"]
           },
@@ -2054,6 +2349,63 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "data_fields_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      data_transfer_reference_items: {
+        Row: {
+          created_at: string
+          external_requirements: string
+          id: string
+          item_number: number
+          other: string
+          ours: string
+          section: string
+          status:
+            | Database["public"]["Enums"]["data_transfer_reference_status"]
+            | null
+          title: string
+          updated_at: string
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          external_requirements?: string
+          id?: string
+          item_number: number
+          other?: string
+          ours?: string
+          section: string
+          status?:
+            | Database["public"]["Enums"]["data_transfer_reference_status"]
+            | null
+          title: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          external_requirements?: string
+          id?: string
+          item_number?: number
+          other?: string
+          ours?: string
+          section?: string
+          status?:
+            | Database["public"]["Enums"]["data_transfer_reference_status"]
+            | null
+          title?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "data_transfer_reference_items_workspace_id_fkey"
             columns: ["workspace_id"]
             isOneToOne: false
             referencedRelation: "workspaces"
@@ -2575,6 +2927,7 @@ export type Database = {
       item_variants: {
         Row: {
           attributes: NonNullable<Json>
+          cost_price: number | null
           created_at: string
           id: string
           image_url: string | null
@@ -2593,6 +2946,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           attributes?: NonNullable<Json>
+          cost_price?: number | null
           created_at?: string
           id?: string
           image_url?: string | null
@@ -2610,6 +2964,7 @@ export type Database = {
         }
         Update: {
           attributes?: NonNullable<Json>
+          cost_price?: number | null
           created_at?: string
           id?: string
           image_url?: string | null
@@ -3413,11 +3768,14 @@ export type Database = {
           id: string
           item_id: string | null
           item_name: string
+          notes: string | null
           order_id: string
           quantity: number
           system: Database["public"]["Enums"]["business_system"]
           total_price: number | null
+          unit_cost: number | null
           unit_price: number | null
+          variant_id: string | null
           workspace_id: string
         }
         ComputedFields: never
@@ -3426,11 +3784,14 @@ export type Database = {
           id?: string
           item_id?: string | null
           item_name: string
+          notes?: string | null
           order_id: string
           quantity?: number
           system?: Database["public"]["Enums"]["business_system"]
           total_price?: number | null
+          unit_cost?: number | null
           unit_price?: number | null
+          variant_id?: string | null
           workspace_id: string
         }
         Update: {
@@ -3438,11 +3799,14 @@ export type Database = {
           id?: string
           item_id?: string | null
           item_name?: string
+          notes?: string | null
           order_id?: string
           quantity?: number
           system?: Database["public"]["Enums"]["business_system"]
           total_price?: number | null
+          unit_cost?: number | null
           unit_price?: number | null
+          variant_id?: string | null
           workspace_id?: string
         }
         Relationships: [
@@ -3461,6 +3825,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "order_items_variant_id_fkey"
+            columns: ["variant_id"]
+            isOneToOne: false
+            referencedRelation: "item_variants"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "order_items_workspace_id_fkey"
             columns: ["workspace_id"]
             isOneToOne: false
@@ -3471,10 +3842,14 @@ export type Database = {
       }
       orders: {
         Row: {
+          collected_amount: number | null
           conversation_id: string | null
           created_at: string
           currency: string
           customer_id: string | null
+          dafter_occurred_at: string | null
+          dafter_status: string | null
+          delivery_zone_id: string | null
           discount_amount: number
           id: string
           is_active: boolean
@@ -3497,10 +3872,14 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          collected_amount?: number | null
           conversation_id?: string | null
           created_at?: string
           currency?: string
           customer_id?: string | null
+          dafter_occurred_at?: string | null
+          dafter_status?: string | null
+          delivery_zone_id?: string | null
           discount_amount?: number
           id?: string
           is_active?: boolean
@@ -3522,10 +3901,14 @@ export type Database = {
           workspace_id: string
         }
         Update: {
+          collected_amount?: number | null
           conversation_id?: string | null
           created_at?: string
           currency?: string
           customer_id?: string | null
+          dafter_occurred_at?: string | null
+          dafter_status?: string | null
+          delivery_zone_id?: string | null
           discount_amount?: number
           id?: string
           is_active?: boolean
@@ -3559,6 +3942,13 @@ export type Database = {
             columns: ["customer_id"]
             isOneToOne: false
             referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "orders_delivery_zone_id_fkey"
+            columns: ["delivery_zone_id"]
+            isOneToOne: false
+            referencedRelation: "shipping_regions"
             referencedColumns: ["id"]
           },
           {
@@ -3650,19 +4040,53 @@ export type Database = {
       platform_vault: {
         Row: {
           created_at: string
+          dafter_webhook_secret_ciphertext: string | null
+          dafter_webhook_secret_iv: string | null
           id: number
           master_key: string
+          previous_master_key: string | null
+          updated_at: string
         }
         ComputedFields: never
         Insert: {
           created_at?: string
+          dafter_webhook_secret_ciphertext?: string | null
+          dafter_webhook_secret_iv?: string | null
           id?: number
           master_key: string
+          previous_master_key?: string | null
+          updated_at?: string
         }
         Update: {
           created_at?: string
+          dafter_webhook_secret_ciphertext?: string | null
+          dafter_webhook_secret_iv?: string | null
           id?: number
           master_key?: string
+          previous_master_key?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      platform_vault_key_history: {
+        Row: {
+          id: number
+          key_version: number
+          master_key_hash: string
+          retired_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: number
+          key_version: number
+          master_key_hash: string
+          retired_at?: string
+        }
+        Update: {
+          id?: number
+          key_version?: number
+          master_key_hash?: string
+          retired_at?: string
         }
         Relationships: []
       }
@@ -3904,6 +4328,7 @@ export type Database = {
       shipping_regions: {
         Row: {
           created_at: string
+          dafter_delivery_zone_id: string | null
           id: string
           name: string
           price: number
@@ -3914,6 +4339,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           created_at?: string
+          dafter_delivery_zone_id?: string | null
           id?: string
           name: string
           price: number
@@ -3923,6 +4349,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          dafter_delivery_zone_id?: string | null
           id?: string
           name?: string
           price?: number
@@ -3931,6 +4358,13 @@ export type Database = {
           workspace_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "shipping_regions_dafter_delivery_zone_fkey"
+            columns: ["workspace_id", "dafter_delivery_zone_id"]
+            isOneToOne: false
+            referencedRelation: "dafter_delivery_zones"
+            referencedColumns: ["workspace_id", "dafter_delivery_zone_id"]
+          },
           {
             foreignKeyName: "shipping_regions_workspace_id_fkey"
             columns: ["workspace_id"]
@@ -4304,6 +4738,9 @@ export type Database = {
       workspaces: {
         Row: {
           created_at: string
+          dafter_merchant_id: string | null
+          dafter_merchant_name: string | null
+          dafter_merchant_phone: string | null
           id: string
           name: string
           owner_id: string
@@ -4314,6 +4751,9 @@ export type Database = {
         ComputedFields: never
         Insert: {
           created_at?: string
+          dafter_merchant_id?: string | null
+          dafter_merchant_name?: string | null
+          dafter_merchant_phone?: string | null
           id?: string
           name: string
           owner_id: string
@@ -4323,6 +4763,9 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          dafter_merchant_id?: string | null
+          dafter_merchant_name?: string | null
+          dafter_merchant_phone?: string | null
           id?: string
           name?: string
           owner_id?: string
@@ -4559,6 +5002,57 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      apply_dafter_delivery_catalog_event: {
+        Args: {
+          p_event_id: string
+          p_event_type: string
+          p_idempotency_key: string
+          p_installation_id: string
+          p_payload: Json
+          p_payload_hash: string
+          p_workspace_id: string
+        }
+        Returns: Json
+      }
+      apply_dafter_delivery_catalog_snapshot_page: {
+        Args: {
+          p_delivery_zones: Json
+          p_governorates: Json
+          p_installation_id: string
+          p_next_offset: number
+          p_offset: number
+          p_workspace_id: string
+        }
+        Returns: Json
+      }
+      apply_dafter_order_status: {
+        Args: { _payload: Json; _payload_hash: string }
+        Returns: Json
+      }
+      apply_dafter_order_status_update: {
+        Args: {
+          p_collected_amount: number
+          p_dafter_status: string
+          p_occurred_at: string
+          p_order_id: string
+          p_payload_hash: string
+          p_raw_payload: Json
+          p_status: string
+        }
+        Returns: Json
+      }
+      apply_dafter_order_status_update_v2: {
+        Args: {
+          p_collected_amount: number
+          p_dafter_status: string
+          p_occurred_at: string
+          p_order_id: string
+          p_payload_hash: string
+          p_raw_payload: Json
+          p_status: string
+        }
+        Returns: Json
+      }
       approve_payment_request: {
         Args: { _id: string }
         Returns: {
@@ -4581,6 +5075,111 @@ export type Database = {
           to: "deposit_requests"
           isOneToOne: true
           isSetofReturn: false
+        }
+      }
+      claim_dafter_outbox: {
+        Args: { _limit?: number }
+        Returns: {
+          attempts: number
+          created_at: string
+          event_type: string
+          id: string
+          last_error: string | null
+          locked_until: string | null
+          next_attempt_at: string
+          order_id: string
+          payload: Json | null
+          response_status: number | null
+          sent_at: string | null
+          status: string
+          updated_at: string
+          workspace_id: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "dafter_outbox_events"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      claim_dafter_outbox_batch: {
+        Args: { p_limit: number; p_lock_seconds: number }
+        Returns: {
+          attempts: number
+          created_at: string
+          event_type: string
+          id: string
+          last_error: string | null
+          locked_until: string | null
+          next_attempt_at: string
+          order_id: string
+          payload: Json | null
+          response_status: number | null
+          sent_at: string | null
+          status: string
+          updated_at: string
+          workspace_id: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "dafter_outbox_events"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      claim_dafter_outbox_batch_v2: {
+        Args: { p_limit: number; p_lock_seconds: number }
+        Returns: {
+          attempts: number
+          created_at: string
+          event_type: string
+          id: string
+          last_error: string | null
+          locked_until: string | null
+          next_attempt_at: string
+          order_id: string
+          payload: Json | null
+          response_status: number | null
+          sent_at: string | null
+          status: string
+          updated_at: string
+          workspace_id: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "dafter_outbox_events"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      claim_dafter_outbox_events: {
+        Args: {
+          _event_type?: string
+          _lease_seconds?: number
+          _limit?: number
+          _order_id?: string
+        }
+        Returns: {
+          attempts: number
+          created_at: string
+          event_type: string
+          id: string
+          last_error: string | null
+          locked_until: string | null
+          next_attempt_at: string
+          order_id: string
+          payload: Json | null
+          response_status: number | null
+          sent_at: string | null
+          status: string
+          updated_at: string
+          workspace_id: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "dafter_outbox_events"
+          isOneToOne: false
+          isSetofReturn: true
         }
       }
       close_idle_conversations: {
@@ -4624,7 +5223,37 @@ export type Database = {
         }
         Returns: string
       }
+      enqueue_dafter_order_event: {
+        Args: { _event_type: string; _order_id: string }
+        Returns: undefined
+      }
       ensure_ai_account: { Args: { _ws: string }; Returns: undefined }
+      finish_dafter_outbox: {
+        Args: {
+          _error?: string
+          _id: string
+          _payload?: Json
+          _response_status?: number
+          _success: boolean
+        }
+        Returns: undefined
+      }
+      finish_dafter_outbox_event: {
+        Args: { _error_code?: string; _event_id: string; _http_status: number }
+        Returns: boolean
+      }
+      get_dafter_oauth_config: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          authorize_url: string
+          client_id: string
+          client_secret: string
+          public_base_url: string
+          revoke_url: string
+          token_url: string
+          userinfo_url: string
+        }[]
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -4733,7 +5362,52 @@ export type Database = {
         }
         Returns: Json
       }
+      seed_data_transfer_reference: {
+        Args: { _workspace_id: string }
+        Returns: undefined
+      }
       set_active_workspace: { Args: { _ws: string }; Returns: undefined }
+      settle_dafter_outbox_event: {
+        Args: {
+          p_backoff_seconds: number
+          p_error: string
+          p_event_id: string
+          p_response_status: number
+          p_status: string
+        }
+        Returns: {
+          attempts: number
+          created_at: string
+          event_type: string
+          id: string
+          last_error: string | null
+          locked_until: string | null
+          next_attempt_at: string
+          order_id: string
+          payload: Json | null
+          response_status: number | null
+          sent_at: string | null
+          status: string
+          updated_at: string
+          workspace_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "dafter_outbox_events"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      settle_dafter_outbox_event_v2: {
+        Args: {
+          p_backoff_seconds: number
+          p_error: string
+          p_event_id: string
+          p_response_status: number
+          p_status: string
+        }
+        Returns: boolean
+      }
       verify_pricing_cron_token: { Args: { _token: string }; Returns: boolean }
       wallet_post: {
         Args: {
@@ -4779,6 +5453,12 @@ export type Database = {
       business_system: "services" | "ecommerce"
       channel_kind: "messenger" | "whatsapp" | "other"
       conversation_status: "open" | "needs_human" | "closed"
+      data_transfer_reference_status:
+        | "complete_ready_for_testing"
+        | "incomplete"
+        | "errors"
+        | "external_information_needed"
+        | "tested_ready_for_work"
       flow_status: "draft" | "active" | "archived"
       item_status: "draft" | "active" | "archived"
       knowledge_kind: "policy" | "faq" | "rule"
@@ -4935,6 +5615,13 @@ export const Constants = {
       business_system: ["services", "ecommerce"],
       channel_kind: ["messenger", "whatsapp", "other"],
       conversation_status: ["open", "needs_human", "closed"],
+      data_transfer_reference_status: [
+        "complete_ready_for_testing",
+        "incomplete",
+        "errors",
+        "external_information_needed",
+        "tested_ready_for_work",
+      ],
       flow_status: ["draft", "active", "archived"],
       item_status: ["draft", "active", "archived"],
       knowledge_kind: ["policy", "faq", "rule"],
