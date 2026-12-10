@@ -54,17 +54,9 @@ export async function handleDafterWebhook(request: Request): Promise<Response> {
     await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rawBody)),
   );
   const payloadHash = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  // Dafter tables are already deployed but are not yet present in the checked-in generated Database type.
+  // Dafter tables are not yet present in the checked-in generated Database type.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db = supabaseAdmin as any;
-  const { data: duplicate, error: duplicateError } = await db
-    .from("dafter_inbound_events")
-    .select("id,order_id")
-    .eq("payload_hash", payloadHash)
-    .maybeSingle();
-  if (duplicateError) return json({ error: "failed to check duplicate event" }, 500);
-  if (duplicate) return json({ ok: true, order_id: duplicate.order_id }, 200);
-
   let query = db.from("orders").select("id,workspace_id");
   if (uuidPattern.test(payload.modrator_order_id)) {
     query = query.eq("id", payload.modrator_order_id);
@@ -75,35 +67,23 @@ export async function handleDafterWebhook(request: Request): Promise<Response> {
   if (orderError) return json({ error: "failed to match order" }, 500);
   if (!order) return json({ error: "order not found" }, 404);
 
-  const { data: updated, error: updateError } = await db
-    .from("orders")
-    .update({
-      status: mapped.status,
-      dafter_status: mapped.dafter_status,
-      collected_amount: payload.collected_amount,
-      dafter_occurred_at: payload.occurred_at,
-      status_source: "dafter",
-      status_updated_at: payload.occurred_at,
-    })
-    .eq("id", order.id)
-    .select("id")
-    .maybeSingle();
-  if (updateError || !updated) return json({ error: "failed to update order" }, 500);
-
-  const { error: eventError } = await db.from("dafter_inbound_events").insert({
-    order_id: order.id,
-    event_type: payload.event_type,
-    status: mapped.status,
-    dafter_status: mapped.dafter_status,
-    collected_amount: payload.collected_amount,
-    occurred_at: payload.occurred_at,
-    payload_hash: payloadHash,
+  const { data: applied, error: applyError } = await db.rpc("apply_dafter_order_status_update", {
+    p_order_id: order.id,
+    p_status: mapped.status,
+    p_dafter_status: mapped.dafter_status,
+    p_collected_amount: payload.collected_amount,
+    p_occurred_at: payload.occurred_at,
+    p_payload_hash: payloadHash,
+    p_raw_payload: parsed,
   });
-  if (eventError) {
-    console.error("Dafter inbound event log failed", eventError.message);
-    return json({ error: "order updated but event logging failed" }, 500);
+  if (applyError) {
+    if (applyError.code === "P0002") return json({ error: "order not found" }, 404);
+    if (applyError.code === "42501")
+      return json({ error: "Dafter installation is not active" }, 403);
+    console.error("Dafter order update RPC failed", applyError.code ?? "unknown");
+    return json({ error: "failed to apply order update" }, 500);
   }
-  return json({ ok: true, order_id: order.id }, 200);
+  return json({ ok: true, order_id: order.id, duplicate: applied?.duplicate === true }, 200);
 }
 
 export const Route = createFileRoute("/api/public/integrations/dafter/webhook")({
