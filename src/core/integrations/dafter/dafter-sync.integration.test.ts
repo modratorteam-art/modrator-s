@@ -13,13 +13,16 @@ import {
 } from "@/lib/dafter-sync.server";
 import { handleDafterWebhook } from "@/routes/api/public/integrations/dafter/webhook";
 
-const { mockFrom, mockToken, mockSecret } = vi.hoisted(() => ({
+const { mockFrom, mockRpc, mockToken, mockSecret } = vi.hoisted(() => ({
   mockFrom: vi.fn(),
+  mockRpc: vi.fn(),
   mockToken: vi.fn(async () => "mocked-dafter-access-token"),
   mockSecret: vi.fn(async () => "0123456789abcdef".repeat(4)),
 }));
 
-vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: { from: mockFrom } }));
+vi.mock("@/integrations/supabase/client.server", () => ({
+  supabaseAdmin: { from: mockFrom, rpc: mockRpc },
+}));
 vi.mock("@/lib/dafter-client.server", () => ({ dafterAccessTokenForUser: mockToken }));
 vi.mock("@/lib/dafter-config.server", () => ({ getOrGenerateDafterWebhookSecret: mockSecret }));
 
@@ -50,6 +53,7 @@ const fixture: DafterOrderSource = {
 describe("Dafter integration mock", () => {
   beforeEach(() => {
     mockFrom.mockReset();
+    mockRpc.mockReset();
     mockToken.mockClear();
     mockSecret.mockClear();
   });
@@ -203,7 +207,7 @@ describe("Dafter integration mock", () => {
     expect(mockFrom).toHaveBeenCalledWith("dafter_outbox_events");
   });
 
-  it("rejects an invalid webhook signature before database access, then updates a real-reference match", async () => {
+  it("rejects an invalid webhook signature before database access", async () => {
     const incoming = {
       event_type: "order.status_changed",
       modrator_order_id: "MDR-INT-1",
@@ -225,29 +229,27 @@ describe("Dafter integration mock", () => {
     const rejected = await handleDafterWebhook(badRequest);
     expect(rejected.status).toBe(401);
     expect(mockFrom).not.toHaveBeenCalled();
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
 
-    const updates: Record<string, unknown>[] = [];
-    const inserts: Record<string, unknown>[] = [];
-    mockFrom.mockImplementation((table: string) => {
-      // This loose builder deliberately mocks only the Supabase chain exercised by the webhook.
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const builder: any = {
-        select: () => builder,
-        eq: () => builder,
-        maybeSingle: async () => ({
-          data: table === "orders" ? { id: fixture.id, workspace_id: "workspace-1" } : null,
-          error: null,
-        }),
-        update: (patch: Record<string, unknown>) => {
-          updates.push(patch);
-          return builder;
-        },
-        insert: async (row: Record<string, unknown>) => {
-          inserts.push(row);
-          return { error: null };
-        },
-      };
-      return builder;
+  it("applies a signed order webhook through the atomic workspace RPC", async () => {
+    const incoming = {
+      event_type: "order.status_changed",
+      modrator_order_id: "MDR-INT-1",
+      status: "delivered",
+      dafter_status: "delivered",
+      collected_amount: 62,
+      occurred_at: "2026-12-06T15:00:00.000Z",
+    };
+    const raw = JSON.stringify(incoming);
+    mockFrom.mockReturnValue({
+      select: () => ({
+        eq: () => ({ maybeSingle: async () => ({ data: { id: fixture.id }, error: null }) }),
+      }),
+    });
+    mockRpc.mockResolvedValue({
+      data: { accepted: true, duplicate: false, order_id: fixture.id },
+      error: null,
     });
     const signature = await createDafterSignature(raw, secret);
     const accepted = await handleDafterWebhook(
@@ -258,14 +260,50 @@ describe("Dafter integration mock", () => {
       }),
     );
     expect(accepted.status).toBe(200);
-    await expect(accepted.json()).resolves.toEqual({ ok: true, order_id: fixture.id });
-    expect(updates[0]).toMatchObject({
+    await expect(accepted.json()).resolves.toEqual({
+      ok: true,
+      order_id: fixture.id,
+      duplicate: false,
+    });
+    expect(mockRpc).toHaveBeenCalledWith("apply_dafter_order_status_update_v2", {
+      p_order_id: fixture.id,
+      p_status: "delivered",
+      p_dafter_status: "delivered",
+      p_collected_amount: 62,
+      p_occurred_at: incoming.occurred_at,
+      p_payload_hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+      p_raw_payload: incoming,
+    });
+  });
+
+  it("rejects a signed order webhook when the workspace has no active Dafter installation", async () => {
+    const incoming = {
+      event_type: "order.status_changed",
+      modrator_order_id: "MDR-INT-1",
       status: "delivered",
       dafter_status: "delivered",
       collected_amount: 62,
-      dafter_occurred_at: incoming.occurred_at,
-      status_source: "dafter",
+      occurred_at: "2026-12-06T15:00:00.000Z",
+    };
+    const raw = JSON.stringify(incoming);
+    mockFrom.mockReturnValue({
+      select: () => ({
+        eq: () => ({ maybeSingle: async () => ({ data: { id: fixture.id }, error: null }) }),
+      }),
     });
-    expect(inserts[0]).toMatchObject({ order_id: fixture.id, event_type: "order.status_changed" });
+    mockRpc.mockResolvedValue({
+      data: null,
+      error: { code: "42501", message: "installation_not_active" },
+    });
+    const signature = await createDafterSignature(raw, secret);
+    const response = await handleDafterWebhook(
+      new Request("https://modrator.vercel.app/api/public/integrations/dafter/webhook", {
+        method: "POST",
+        headers: { "x-modrator-signature": signature },
+        body: raw,
+      }),
+    );
+    expect(response.status).toBe(403);
+    expect(mockRpc).toHaveBeenCalledOnce();
   });
 });
