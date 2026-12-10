@@ -1,0 +1,133 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { processDafterOutboxBatch } from "@/lib/dafter-sync.server";
+import { handleDafterWebhook } from "@/routes/api/public/integrations/dafter/webhook";
+import { createDafterSignature, verifyDafterSignature } from "./signature";
+const { from, rpc } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
+vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: { from, rpc } }));
+vi.mock("@/lib/dafter-client.server", () => ({ dafterAccessTokenForUser: async () => "fixture-token" }));
+vi.mock("@/lib/dafter-config.server", () => ({ getOrGenerateDafterWebhookSecret: async () => "fixture-signature-material-0123456789012345" }));
+const secret = "fixture-signature-material-0123456789012345";
+const orderId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const installationId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const otherInstallationId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+let currentOrder: Record<string, unknown>;
+let queue: { id: string; workspace_id: string; order_id: string; event_type: string; attempts: number; status: string };
+let backoff: number;
+let writes: number;
+let active: boolean;
+let regionMapped: boolean;
+let seen: Set<string>;
+async function incoming(installation?: string) {
+  const body = JSON.stringify({ event_type: "order.status_changed", modrator_order_id: orderId,
+    status: "delivered", dafter_status: "delivered", collected_amount: 60, occurred_at: "2026-12-10T20:00:00Z" });
+  return new Request("https://example.test/api/public/integrations/dafter/webhook", { method: "POST", body,
+    headers: { "x-modrator-signature": await createDafterSignature(body, secret),
+      ...(installation === undefined ? {} : { "x-dafter-installation-id": installation }) } });
+}
+beforeEach(() => {
+  backoff = 0; writes = 0; active = true; regionMapped = false; seen = new Set();
+  currentOrder = { id: orderId, workspace_id: "workspace-1", status: "pending", status_source: "manual",
+    delivery_zone_id: null, total: 60, subtotal: 50, shipping_amount: 10, recipient_name: "عميل اختبار",
+    phone: null, shipping_city: null, shipping_address: null,
+    order_items: [{ id: "line", item_id: "item", variant_id: null, quantity: 2, unit_price: 25, unit_cost: 10 }] };
+  queue = { id: "event", workspace_id: "workspace-1", order_id: orderId, event_type: "order.created", attempts: 0, status: "pending" };
+  from.mockImplementation((table: string) => {
+    const filters: Record<string, unknown> = {};
+    const builder = {
+      select: () => builder, update: () => builder,
+      eq: (column: string, value: unknown) => { filters[column] = value; return builder; },
+      maybeSingle: async () => {
+        let data: unknown = null;
+        if (table === "orders") data = currentOrder;
+        if (table === "workspaces") data = { id: "workspace-1", name: "Store", owner_id: "owner" };
+        if (table === "oauth_connections") data = { status: "connected", scopes: [] };
+        if (table === "shipping_regions" && regionMapped) data = { dafter_delivery_zone_id: installationId };
+        if (table === "dafter_workspace_installations" && active &&
+          (!filters["id"] || filters["id"] === installationId) && filters["workspace_id"] === "workspace-1") data = { id: installationId };
+        return { data, error: null };
+      },
+      then: (resolve: (value: unknown) => unknown) => Promise.resolve({ error: null }).then(resolve),
+    };
+    return builder;
+  });
+  rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+    if (name === "claim_dafter_outbox_batch_v2") { queue.attempts++; return { data: [{ ...queue }], error: null }; }
+    if (name === "settle_dafter_outbox_event_v2") {
+      queue.status = String(args["p_status"]); backoff = Number(args["p_backoff_seconds"]);
+      return { data: true, error: null };
+    }
+    if (!active) return { data: null, error: { code: "42501" } };
+    const hash = String(args["p_payload_hash"]);
+    const duplicate = seen.has(hash);
+    if (!duplicate) { seen.add(hash); writes++; currentOrder["status"] = args["p_status"]; currentOrder["collected_amount"] = args["p_collected_amount"]; currentOrder["status_source"] = "dafter"; }
+    return { data: { duplicate }, error: null };
+  });
+  vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    if (!await verifyDafterSignature(String(init?.body), headers.get("x-modrator-signature"), secret)) throw new Error("invalid mock signature");
+    return Response.json({ received: true });
+  }));
+});
+afterEach(() => vi.unstubAllGlobals());
+describe("Dafter complete mocked lifecycle", () => {
+  it("sends a signed order then reads back delivered status and collection after a signed callback", async () => {
+    expect(await processDafterOutboxBatch({ from, rpc })).toEqual({ claimed: 1, sent: 1, failed: 0 });
+    expect(queue.status).toBe("sent");
+    const callback = await handleDafterWebhook(await incoming());
+    expect(callback.status).toBe(200);
+    expect(currentOrder).toMatchObject({ status: "delivered", collected_amount: 60, status_source: "dafter" });
+  });
+  it("deduplicates a repeated signed callback without writing twice", async () => {
+    await handleDafterWebhook(await incoming());
+    const repeated = await handleDafterWebhook(await incoming());
+    expect(await repeated.json()).toMatchObject({ duplicate: true });
+    expect(writes).toBe(1);
+  });
+  it("accepts a matching optional installation identity", async () => {
+    expect((await handleDafterWebhook(await incoming(installationId))).status).toBe(200);
+    expect(writes).toBe(1);
+  });
+  it("rejects a different installation without applying a signed update", async () => {
+    expect((await handleDafterWebhook(await incoming(otherInstallationId))).status).toBe(403);
+    expect(writes).toBe(0);
+  });
+  it("rejects a malformed installation identifier", async () => {
+    expect((await handleDafterWebhook(await incoming("invalid"))).status).toBe(400);
+    expect(writes).toBe(0);
+  });
+  it("rejects an inactive binding even without the optional header", async () => {
+    active = false;
+    expect((await handleDafterWebhook(await incoming())).status).toBe(403);
+    expect(writes).toBe(0);
+  });
+  it("retries an HTTP 500 with 30 then 60 second backoff and recovers on 200", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("failure", { status: 500 }))
+      .mockResolvedValueOnce(new Response("failure", { status: 500 }));
+    await processDafterOutboxBatch({ from, rpc }); expect(queue.status).toBe("failed"); expect(backoff).toBe(30);
+    await processDafterOutboxBatch({ from, rpc }); expect(backoff).toBe(60);
+    await processDafterOutboxBatch({ from, rpc }); expect(queue.status).toBe("sent"); expect(queue.attempts).toBe(3);
+  });
+  it.each([new TypeError("network unavailable"), new DOMException("timeout", "TimeoutError")])("settles a network/timeout failure for retry", async (error) => {
+    vi.mocked(fetch).mockRejectedValueOnce(error);
+    expect((await processDafterOutboxBatch({ from, rpc })).failed).toBe(1);
+    expect(queue.status).toBe("failed"); expect(backoff).toBe(30);
+  });
+  it("sends null rather than a local UUID when the shipping region has no Dafter mapping", async () => {
+    currentOrder["delivery_zone_id"] = "local-region";
+    expect((await processDafterOutboxBatch({ from, rpc })).sent).toBe(1);
+    const call = vi.mocked(fetch).mock.calls[0];
+    expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ delivery_zone_id: null });
+  });
+  it("prevents resending an inbound-origin order", async () => {
+    await handleDafterWebhook(await incoming());
+    expect((await processDafterOutboxBatch({ from, rpc })).sent).toBe(1);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it("rejects a tampered payload before database access", async () => {
+    const signed = await incoming();
+    const body = (await signed.text()).replace('"collected_amount":60', '"collected_amount":600');
+    from.mockClear(); rpc.mockClear();
+    expect((await handleDafterWebhook(new Request(signed.url, { method: "POST", headers: signed.headers, body }))).status).toBe(401);
+    expect(from).not.toHaveBeenCalled(); expect(rpc).not.toHaveBeenCalled();
+  });
+});

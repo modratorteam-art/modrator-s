@@ -1,4 +1,10 @@
 # Roadmap
+## Dafter integration — first five reference items
+- [ ] Repair outbox status constraint and recover the specified expired event
+- [ ] Support authenticated GET/POST maintenance and add Vercel scheduling
+- [ ] Implement safe vault rotation with historical-key recovery and tests
+- [ ] Verify optional installation identity and nullable delivery-zone payloads
+- [ ] Run mock lifecycle/database tests and update reference items with evidence
 ## Architecture → live reply engine (phased, gated)
 - [x] Phase 1: deterministic claim verifier, intent validation, blocker/non-blocker nodes (src/core/runtime)
 - [x] Phase 2: G-stage dependency plan, pre-send human lock, action idempotency (architecture_action_executions)

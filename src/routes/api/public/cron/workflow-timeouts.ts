@@ -10,17 +10,17 @@ async function safeEqual(a: string, b: string) {
   const u = new Uint8Array(x),
     v = new Uint8Array(y);
   let d = 0;
-  for (let i = 0; i < u.length; i++) d |= u[i]! ^ v[i]!;
+  for (let i = 0; i < u.length; i++) d |= (u[i] ?? 0) ^ (v[i] ?? 0);
   return d === 0;
 }
 
-export const Route = createFileRoute("/api/public/cron/workflow-timeouts")({
-  server: {
-    handlers: {
-      POST: async ({ request }) => {
+export async function handleMaintenance(request: Request): Promise<Response> {
         const secret = process.env["CRON_SECRET"];
         if (!secret) return new Response("not configured", { status: 503 });
-        const got = request.headers.get("x-cron-secret") ?? "";
+        const authorization = request.headers.get("authorization");
+        const got = authorization?.startsWith("Bearer ")
+          ? authorization.slice(7)
+          : request.headers.get("x-cron-secret") ?? "";
         if (!got || !(await safeEqual(got, secret)))
           return new Response("forbidden", { status: 403 });
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -51,7 +51,11 @@ export const Route = createFileRoute("/api/public/cron/workflow-timeouts")({
           console.error("maintenance sweep failed", e instanceof Error ? e.message : e);
           return new Response("error", { status: 500 });
         }
-      },
-    },
-  },
+}
+
+export const Route = createFileRoute("/api/public/cron/workflow-timeouts")({
+  server: { handlers: {
+    GET: ({ request }) => handleMaintenance(request),
+    POST: ({ request }) => handleMaintenance(request),
+  } },
 });

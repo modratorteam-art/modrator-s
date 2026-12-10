@@ -42,3 +42,6 @@
 - Product pricing in the runtime: C15 AI matches names only (ids validated in code), then pure `src/core/runtime/catalog.ts` decides C03/C09/C08/K11 and only the approved price enters the fact pack, so the AI never sees or invents other prices.
 - Runtime purchases use `runtime/order.ts` and durable `runtime_order_drafts`; service-only `save_runtime_order` atomically locks, validates fresh prices and writes order/lines/pointer; sandbox carries state without writes to prevent duplicates and fictional orders.
 - Public Supabase browser settings live in `src/integrations/supabase/public-config.ts` and are shared by the client and Vite build defaults; only the URL and publishable key may be bundled, never service-role values.
+
+- Vault rotation is an internal service-only atomic compare-and-swap across encrypted boxes, with a new-key-encrypted retired-key ring and fresh key reads; concurrent requests must not lose access to existing credentials.
+- Dafter maintenance keeps authenticated GET/POST compatibility and the existing durable outbox; unmapped delivery zones send null, never local UUIDs, while explicit mapped zones retain workspace/active checks.

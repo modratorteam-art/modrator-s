@@ -75,7 +75,7 @@ export async function dispatchOrderToDafter(
   if (workspaceError || !workspace) throw new Error("تعذر تحميل بيانات مساحة المتجر");
   if (!workspace.owner_id) throw new Error("لا يوجد مالك لمساحة المتجر");
 
-  const source = order as DafterOrderSource;
+  const source = { ...order, delivery_zone_id: order.delivery_zone_id ?? null } as DafterOrderSource;
   if (order.delivery_zone_id) {
     const { data: region, error: regionError } = await db
       .from("shipping_regions")
@@ -84,9 +84,8 @@ export async function dispatchOrderToDafter(
       .eq("workspace_id", order.workspace_id)
       .maybeSingle();
     const dafterZoneId = region?.dafter_delivery_zone_id as string | null | undefined;
-    if (regionError || !dafterZoneId) {
-      throw new Error("منطقة الشحن غير مربوطة صراحة بمنطقة Dafter في مساحة العمل");
-    }
+    if (regionError) throw new Error("تعذر قراءة منطقة الشحن");
+    if (dafterZoneId) {
     const [zone, installation, connection] = await Promise.all([
       db
         .from("dafter_delivery_zones")
@@ -131,6 +130,7 @@ export async function dispatchOrderToDafter(
       throw new Error("اتصال Dafter لا يملك صلاحية قراءة كتالوج مناطق التوصيل");
     }
     source.shipping_regions = { dafter_delivery_zone_id: dafterZoneId };
+    }
   }
   const { data: savedEvent, error: outboxError } = await db
     .from("dafter_outbox_events")
@@ -301,7 +301,7 @@ export async function processDafterOutboxBatch(
         throw new Error("اتصال Dafter لمالك المساحة غير نشط");
       }
 
-      const source = order as DafterOrderSource;
+      const source = { ...order, delivery_zone_id: order.delivery_zone_id ?? null } as DafterOrderSource;
       if (order.delivery_zone_id) {
         const { data: region, error: regionError } = await db
           .from("shipping_regions")
@@ -310,8 +310,8 @@ export async function processDafterOutboxBatch(
           .eq("workspace_id", event.workspace_id)
           .maybeSingle();
         const zoneId = region?.dafter_delivery_zone_id as string | null | undefined;
-        if (regionError || !zoneId)
-          throw new Error("منطقة الشحن غير مربوطة بمنطقة Dafter في مساحة العمل");
+        if (regionError) throw new Error("تعذر قراءة منطقة الشحن");
+        if (zoneId) {
         const { data: zone, error: zoneError } = await db
           .from("dafter_delivery_zones")
           .select("id,governorate_id")
@@ -330,6 +330,7 @@ export async function processDafterOutboxBatch(
           throw new Error("محافظة منطقة Dafter غير موجودة أو معطلة في مساحة العمل");
         }
         source.shipping_regions = { dafter_delivery_zone_id: zoneId };
+        }
       }
 
       const outboundEvent = order.status === "cancelled" ? "order.cancelled" : event.event_type;

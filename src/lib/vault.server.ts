@@ -1,82 +1,127 @@
-// Server-only shared encryption for every secret entered through the UI (OpenAI keys, Meta secrets, page tokens).
-// The master key lives in `platform_vault` (service-role only), so ANY host (Lovable, Vercel, Hostinger…) connected
-// to the same backend can decrypt — no per-host env setup. Boxes sealed with it are tagged "v2:".
-// Older boxes (sealed with an env/derived key) are still opened via legacy keys and re-sealed on read.
+// Server-only AES-GCM vault. Rotations commit all snapshots atomically; the encrypted
+// retired-key ring also recovers boxes written by requests already in flight.
 import { openSecret, sealSecret } from "@/core/billing/secret-box";
+import { z } from "zod";
 
 const V2 = "v2:";
-let cached: string | null = null;
-
 async function admin() {
   return (await import("@/integrations/supabase/client.server")).supabaseAdmin;
 }
 
 export async function masterKey(): Promise<string> {
-  if (cached) return cached;
   const fallback = process.env["PLATFORM_MASTER_KEY"]?.trim();
   if (fallback && fallback.length < 32) throw new Error("مرجع مفتاح الخزانة غير صالح");
-
-  // Dafter vault rows are outside the generated Supabase Database type.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let db: any;
-  try {
-    db = await admin();
-    const current = await db.from("platform_vault").select("master_key").eq("id", 1).maybeSingle();
-    if (
-      !current.error &&
-      typeof current.data?.master_key === "string" &&
-      current.data.master_key.length >= 32
-    ) {
-      return (cached = current.data.master_key);
-    }
-    if (current.error && fallback) return (cached = fallback);
-    if (current.error) throw new Error("تعذر قراءة مفتاح الخزانة");
-    if (!fallback) throw new Error("مفتاح الخزانة غير موجود؛ لن يتم إنشاء مفتاح بديل عشوائي");
-
-    const saved = await db
-      .from("platform_vault")
-      .upsert({ id: 1, master_key: fallback }, { onConflict: "id" });
-    if (saved.error) {
-      const again = await db.from("platform_vault").select("master_key").eq("id", 1).maybeSingle();
-      if (typeof again.data?.master_key === "string" && again.data.master_key.length >= 32) {
-        return (cached = again.data.master_key);
-      }
-      return (cached = fallback);
-    }
-    return (cached = fallback);
-  } catch (error) {
-    if (fallback && !db) return (cached = fallback);
-    throw error instanceof Error ? error : new Error("تعذر تجهيز مفتاح الخزانة");
+  let db;
+  try { db = await admin(); } catch {
+    if (fallback) return fallback;
+    throw new Error("تعذر تجهيز مفتاح الخزانة");
   }
+  const current = await db.from("platform_vault").select("master_key").eq("id", 1).maybeSingle();
+  if (!current.error && typeof current.data?.master_key === "string" && current.data.master_key.length >= 32)
+    return current.data.master_key;
+  if (current.error && fallback) return fallback;
+  if (current.error) throw new Error("تعذر قراءة مفتاح الخزانة");
+  if (!fallback) throw new Error("مفتاح الخزانة غير موجود؛ لن يتم إنشاء مفتاح بديل عشوائي");
+  // Ignore a competing initializer rather than overwriting its key.
+  const saved = await db.from("platform_vault").upsert({ id: 1, master_key: fallback }, { onConflict: "id", ignoreDuplicates: true });
+  if (saved.error) return fallback;
+  const again = await db.from("platform_vault").select("master_key").eq("id", 1).maybeSingle();
+  return typeof again.data?.master_key === "string" ? again.data.master_key : fallback;
 }
 
-export async function vaultSeal(plain: string): Promise<{ ciphertext: string; iv: string }> {
-  const b = await sealSecret(plain, await masterKey());
-  return { ciphertext: V2 + b.ciphertext, iv: b.iv };
+type Box = { ciphertext: string; iv: string };
+async function sealWith(plain: string, key: string): Promise<Box> {
+  const box = await sealSecret(plain, key);
+  return { ciphertext: V2 + box.ciphertext, iv: box.iv };
+}
+export async function vaultSeal(plain: string): Promise<Box> {
+  return sealWith(plain, await masterKey());
 }
 
-/** Opens a box; `legacy` = keys older boxes may have been sealed with. `upgraded` is set when a legacy box was opened. */
-export async function vaultOpen(
-  box: { ciphertext: string; iv: string },
-  legacy: string[],
-): Promise<{ plain: string; upgraded: { ciphertext: string; iv: string } | null }> {
+async function retiredKeys(key: string): Promise<string[]> {
+  const { data, error } = await (await admin()).from("platform_vault")
+    .select("retired_keys_ciphertext,retired_keys_iv,previous_master_key").eq("id", 1).maybeSingle();
+  if (error) throw new Error("تعذر قراءة سجل مفاتيح الخزانة");
+  let keys: string[] = [];
+  if (data?.retired_keys_ciphertext && data.retired_keys_iv) {
+    const plain = await openSecret({ ciphertext: data.retired_keys_ciphertext, iv: data.retired_keys_iv }, key);
+    keys = z.array(z.string().min(32)).parse(JSON.parse(plain));
+  }
+  if (data?.previous_master_key) keys.push(data.previous_master_key);
+  return [...new Set(keys)];
+}
+
+export async function vaultOpen(box: Box, legacy: string[]): Promise<{ plain: string; upgraded: Box | null }> {
+  const current = await masterKey();
   if (box.ciphertext.startsWith(V2)) {
-    return {
-      plain: await openSecret(
-        { ciphertext: box.ciphertext.slice(V2.length), iv: box.iv },
-        await masterKey(),
-      ),
-      upgraded: null,
-    };
-  }
-  let last: unknown = new Error("لا يوجد مفتاح قديم متاح");
-  for (const k of legacy.filter((x) => x && x.length >= 32)) {
-    try {
-      const plain = await openSecret(box, k);
-      return { plain, upgraded: await vaultSeal(plain) };
-    } catch (e) {
-      last = e;
+    const raw = { ciphertext: box.ciphertext.slice(V2.length), iv: box.iv };
+    try { return { plain: await openSecret(raw, current), upgraded: null }; } catch {
+      // A completed rotation can race this read: refresh before opening its ring.
+      const latest = await masterKey();
+      for (const key of [...new Set([latest, ...await retiredKeys(latest)])]) {
+        try { return { plain: await openSecret(raw, key), upgraded: await sealWith(await openSecret(raw, key), latest) }; } catch { /* try next retained key */ }
+      }
+      throw new Error("تعذر فتح صندوق الخزانة");
     }
   }
-  throw last;
+  for (const key of legacy.filter((value) => value.length >= 32)) {
+    try { return { plain: await openSecret(box, key), upgraded: await sealWith(await openSecret(box, key), current) }; } catch { /* legacy candidate */ }
+  }
+  throw new Error("لا يوجد مفتاح قديم صالح لفتح الصندوق");
+}
+
+// Explicit allowlist mirrors the privileged SQL function; never accepts a caller's table names.
+const targets = [
+  ["platform_vault", "id", "dafter_webhook_secret_ciphertext", "dafter_webhook_secret_iv"],
+  ["oauth_connections", "id", "access_token_ciphertext", "access_token_iv"],
+  ["oauth_connections", "id", "refresh_token_ciphertext", "refresh_token_iv"],
+  ["channel_credentials", "id", "ciphertext", "iv"],
+  ["openai_credentials", "id", "ciphertext", "iv"],
+  ["meta_settings", "id", "app_secret_ciphertext", "app_secret_iv"],
+  ["meta_settings", "id", "verify_token_ciphertext", "verify_token_iv"],
+  ["meta_settings", "id", "wa_token_ciphertext", "wa_token_iv"],
+  ["meta_settings", "id", "wa_verify_ciphertext", "wa_verify_iv"],
+  ["meta_pixel_settings", "workspace_id", "token_ciphertext", "token_iv"],
+  ["meta_oauth_states", "state", "user_token_ciphertext", "user_token_iv"],
+  ["oauth_client_states", "id", "code_verifier_ciphertext", "code_verifier_iv"],
+] as const;
+
+/** Internal service-only utility. Does not expose keys or plaintext in its result. */
+export async function vaultRotateMasterKey(newKey: string): Promise<{ rotated: number }> {
+  if (newKey.length < 32) throw new Error("مفتاح الخزانة الجديد غير صالح");
+  const current = await masterKey();
+  if (newKey === current) throw new Error("يجب استخدام مفتاح جديد");
+  const keys = [...new Set([current, ...await retiredKeys(current)])];
+  // Dynamic projections are restricted above, outside generated query inference.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const db: any = await admin();
+  const patches: Array<Record<string, string>> = [];
+  for (const [table, idColumn, ciphertextColumn, ivColumn] of targets) {
+    for (let offset = 0; ; offset += 200) {
+      const result = await db.from(table).select(`${idColumn},${ciphertextColumn},${ivColumn}`)
+        .order(idColumn).range(offset, offset + 199);
+      if (result.error) throw new Error("تعذر تجهيز تدوير الخزانة");
+      const rows = (result.data ?? []) as Array<Record<string, unknown>>;
+      for (const row of rows) {
+        const ciphertext = row[ciphertextColumn], iv = row[ivColumn], id = row[idColumn];
+        if (typeof ciphertext !== "string" || !ciphertext.startsWith(V2)) continue;
+        if (typeof iv !== "string" || id == null) throw new Error("صندوق الخزانة غير مكتمل");
+        let plain: string | undefined;
+        for (const key of keys) {
+          try { plain = await openSecret({ ciphertext: ciphertext.slice(V2.length), iv }, key); break; } catch { /* retained key */ }
+        }
+        if (plain === undefined) throw new Error("تعذر تجهيز تدوير الخزانة");
+        const sealed = await sealWith(plain, newKey);
+        patches.push({ table, idColumn, ciphertextColumn, ivColumn, id: String(id), oldCiphertext: ciphertext, oldIv: iv, ...sealed });
+      }
+      if (rows.length < 200) break;
+    }
+  }
+  const ring = await sealSecret(JSON.stringify(keys), newKey);
+  const { data, error } = await db.rpc("rotate_platform_vault", {
+    p_expected_key: current, p_new_key: newKey,
+    p_retired_ciphertext: ring.ciphertext, p_retired_iv: ring.iv, p_patches: patches,
+  });
+  if (error || typeof data !== "number") throw new Error("تعذر إتمام تدوير الخزانة؛ لم تُعتمد التغييرات");
+  return { rotated: data };
 }

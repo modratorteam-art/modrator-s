@@ -4045,6 +4045,8 @@ export type Database = {
           id: number
           master_key: string
           previous_master_key: string | null
+          retired_keys_ciphertext: string | null
+          retired_keys_iv: string | null
           updated_at: string
         }
         ComputedFields: never
@@ -4055,6 +4057,8 @@ export type Database = {
           id?: number
           master_key: string
           previous_master_key?: string | null
+          retired_keys_ciphertext?: string | null
+          retired_keys_iv?: string | null
           updated_at?: string
         }
         Update: {
@@ -4064,6 +4068,8 @@ export type Database = {
           id?: number
           master_key?: string
           previous_master_key?: string | null
+          retired_keys_ciphertext?: string | null
+          retired_keys_iv?: string | null
           updated_at?: string
         }
         Relationships: []
@@ -5349,6 +5355,16 @@ export type Database = {
       revoke_workspace_support: {
         Args: { _reason: string; _ws: string }
         Returns: undefined
+      }
+      rotate_platform_vault: {
+        Args: {
+          p_expected_key: string
+          p_new_key: string
+          p_patches: Json
+          p_retired_ciphertext: string
+          p_retired_iv: string
+        }
+        Returns: number
       }
       save_runtime_order: {
         Args: {

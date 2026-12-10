@@ -5,7 +5,6 @@ import {
 } from "@/core/integrations/dafter/mapper";
 import { verifyDafterSignature } from "@/core/integrations/dafter/signature";
 import { getOrGenerateDafterWebhookSecret } from "@/lib/dafter-config.server";
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
 const json = (value: unknown, status: number) =>
   new Response(JSON.stringify(value), {
@@ -56,6 +55,7 @@ export async function handleDafterWebhook(request: Request): Promise<Response> {
   const payloadHash = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
   // Dafter tables are not yet present in the checked-in generated Database type.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const db = supabaseAdmin as any;
   let query = db.from("orders").select("id,workspace_id");
   if (uuidPattern.test(payload.modrator_order_id)) {
@@ -66,6 +66,16 @@ export async function handleDafterWebhook(request: Request): Promise<Response> {
   const { data: order, error: orderError } = await query.maybeSingle();
   if (orderError) return json({ error: "failed to match order" }, 500);
   if (!order) return json({ error: "order not found" }, 404);
+
+  const installationId = request.headers.get("x-dafter-installation-id");
+  if (installationId !== null) {
+    if (!uuidPattern.test(installationId)) return json({ error: "invalid installation identity" }, 400);
+    const { data: installation, error } = await db.from("dafter_workspace_installations")
+      .select("id").eq("id", installationId).eq("workspace_id", order.workspace_id)
+      .eq("status", "active").maybeSingle();
+    if (error) return json({ error: "installation verification unavailable" }, 503);
+    if (!installation) return json({ error: "installation does not match order workspace" }, 403);
+  }
 
   const { data: applied, error: applyError } = await db.rpc("apply_dafter_order_status_update_v2", {
     p_order_id: order.id,

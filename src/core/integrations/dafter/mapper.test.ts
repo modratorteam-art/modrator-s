@@ -74,7 +74,7 @@ describe("Dafter mapper", () => {
       cost_price: 30,
     });
     expect(payload.items[1]).not.toHaveProperty("variant_id");
-    expect(payload.items[1]!.cost_price).toBeNull();
+    expect(payload.items[1]?.cost_price).toBeNull();
   });
 
   it("maps only the five approved Dafter status pairs", () => {
@@ -146,13 +146,14 @@ describe("Dafter mapper", () => {
     expect(mapped.delivery_zone_id).not.toBe("local-region-uuid");
   });
 
-  it("blocks sending an order with a local region that has no explicit Dafter mapping", () => {
-    expect(() =>
-      toDafterOutboundOrderPayload(
-        { ...order, delivery_zone_id: "local-region-uuid", shipping_regions: null },
-        "order.created",
-        merchant,
-      ),
-    ).toThrow(/غير مربوطة/);
+  it("sends null for an unmapped local region without leaking its UUID", () => {
+    const payload = toDafterOutboundOrderPayload(
+      { ...order, delivery_zone_id: "local-region-uuid", shipping_regions: null },
+      "order.created", merchant,
+    );
+    expect(payload.delivery_zone_id).toBeNull();
+  });
+  it("sends null when no delivery zone is saved", () => {
+    expect(toDafterOutboundOrderPayload(order, "order.created", merchant).delivery_zone_id).toBeNull();
   });
 });

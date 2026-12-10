@@ -12,7 +12,7 @@ export type DafterGeneralStatus =
 export interface DafterOutboundOrderPayload {
   event: DafterOutboundEvent;
   modrator_order_id: string;
-  delivery_zone_id?: string;
+  delivery_zone_id: string | null;
   customer: {
     name: string | null;
     phone: string | null;
