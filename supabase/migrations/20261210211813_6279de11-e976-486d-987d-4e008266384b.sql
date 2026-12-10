@@ -1,0 +1,1 @@
+ALTER TABLE public.data_transfer_reference_items ADD COLUMN IF NOT EXISTS other_app_requests text NOT NULL DEFAULT '';

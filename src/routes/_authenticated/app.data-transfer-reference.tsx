@@ -165,6 +165,12 @@ function ReferenceCard({
             disabled={!canEdit}
             onSave={(value) => onSave({ external_requirements: value })}
           />
+          <ReferenceField
+            label="ما يطلبه منك التطبيق الآخر"
+            value={item.other_app_requests ?? ""}
+            disabled={!canEdit}
+            onSave={(value) => onSave({ other_app_requests: value })}
+          />
         </div>
       )}
     </Card>

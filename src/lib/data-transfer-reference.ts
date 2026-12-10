@@ -37,6 +37,7 @@ export type DataTransferItem = {
   ours: string;
   other: string;
   external_requirements: string;
+  other_app_requests: string;
   status: (typeof DATA_TRANSFER_STATUSES)[number]["value"] | null;
   updated_at: string;
 };
@@ -47,7 +48,7 @@ export const dataTransferItemsQuery = (scope: Scope) => ({
     const { data, error } = await (supabase as any)
       .from("data_transfer_reference_items")
       .select(
-        "id,workspace_id,section,item_number,title,ours,other,external_requirements,status,updated_at",
+        "id,workspace_id,section,item_number,title,ours,other,external_requirements,other_app_requests,status,updated_at",
       )
       .eq("workspace_id", scope.workspaceId)
       .order("section")
@@ -59,7 +60,7 @@ export const dataTransferItemsQuery = (scope: Scope) => ({
 
 export async function updateDataTransferItem(
   id: string,
-  patch: Partial<Pick<DataTransferItem, "ours" | "other" | "external_requirements" | "status">>,
+  patch: Partial<Pick<DataTransferItem, "ours" | "other" | "external_requirements" | "other_app_requests" | "status">>,
 ) {
   const { error } = await (supabase as any)
     .from("data_transfer_reference_items")

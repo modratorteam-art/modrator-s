@@ -2363,6 +2363,7 @@ export type Database = {
           id: string
           item_number: number
           other: string
+          other_app_requests: string
           ours: string
           section: string
           status:
@@ -2379,6 +2380,7 @@ export type Database = {
           id?: string
           item_number: number
           other?: string
+          other_app_requests?: string
           ours?: string
           section: string
           status?:
@@ -2394,6 +2396,7 @@ export type Database = {
           id?: string
           item_number?: number
           other?: string
+          other_app_requests?: string
           ours?: string
           section?: string
           status?:
