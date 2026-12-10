@@ -133,7 +133,7 @@ function ReferenceCard({
             onChange={(e) =>
               onSave({ status: (e.target.value || null) as DataTransferItem["status"] })
             }
-            className="h-8 w-16 min-w-0 rounded-md border bg-background px-1 text-[10px] sm:w-20"
+            className="h-8 w-[9.5rem] min-w-0 rounded-md border bg-background px-1 text-[10px] sm:w-56"
             disabled={saving}
           >
             <option value="">غير محددة</option>

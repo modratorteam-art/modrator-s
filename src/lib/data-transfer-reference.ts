@@ -10,15 +10,20 @@ export const DATA_TRANSFER_SECTIONS = [
 
 export const DATA_TRANSFER_STATUSES = [
   {
-    value: "ready",
-    label: "جاهزة",
+    value: "complete_ready_for_testing",
+    label: "مكتمل وجاهز للاختبار",
+    className: "border-blue-300 bg-blue-50 text-blue-700",
+  },
+  {
+    value: "tested_ready_for_work",
+    label: "مختبر وجاهز للعمل",
     className: "border-emerald-300 bg-emerald-50 text-emerald-700",
   },
-  { value: "incomplete", label: "ناقصة", className: "border-amber-300 bg-amber-50 text-amber-700" },
+  { value: "incomplete", label: "ناقص", className: "border-amber-300 bg-amber-50 text-amber-700" },
   { value: "errors", label: "بها أخطاء", className: "border-red-300 bg-red-50 text-red-700" },
   {
     value: "external_information_needed",
-    label: "نحتاج معلومات من الخارج",
+    label: "يحتاج معلومات خارجية",
     className: "border-sky-300 bg-sky-50 text-sky-700",
   },
 ] as const;
