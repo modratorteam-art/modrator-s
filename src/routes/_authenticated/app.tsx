@@ -110,7 +110,8 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
       !!match({ to: "/app/customers", fuzzy: true }) ||
       !!match({ to: "/app/policies", fuzzy: true }) ||
       !!match({ to: "/app/sales", fuzzy: true }) ||
-      !!match({ to: "/app/guidance", fuzzy: true }),
+      !!match({ to: "/app/guidance", fuzzy: true }) ||
+      !!match({ to: "/app/data-transfer-reference", fuzzy: true }),
   );
   const [architecturesOpen, setArchitecturesOpen] = useState(
     () =>
@@ -171,6 +172,7 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
     { to: "/app/policies", label: "السياسات والشحن" },
     { to: "/app/sales", label: "عروض السيلز" },
     { to: "/app/guidance", label: "بطاقات التوجيه" },
+    { to: "/app/data-transfer-reference", label: "مرجعية نقل البيانات" },
   ];
   const architectureNav = [
     { to: "/app/guidance-architecture", label: "إنشاء البطاقة" },

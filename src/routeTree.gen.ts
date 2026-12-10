@@ -27,6 +27,7 @@ import { Route as AuthenticatedAdminPricingRouteImport } from './routes/_authent
 import { Route as AuthenticatedAdminSupportCodesRouteImport } from './routes/_authenticated/admin.support-codes'
 import { Route as AuthenticatedAppIndexRouteImport } from './routes/_authenticated/app.index'
 import { Route as AuthenticatedAppArchitectureRouteImport } from './routes/_authenticated/app.architecture'
+import { Route as AuthenticatedAppDataTransferReferenceRouteImport } from './routes/_authenticated/app.data-transfer-reference'
 import { Route as AuthenticatedAppGuidanceRouteImport } from './routes/_authenticated/app.guidance'
 import { Route as AuthenticatedAppGuidanceArchitectureRouteImport } from './routes/_authenticated/app.guidance-architecture'
 import { Route as AuthenticatedAppHealthRouteImport } from './routes/_authenticated/app.health'
@@ -153,6 +154,12 @@ const AuthenticatedAppArchitectureRoute =
   AuthenticatedAppArchitectureRouteImport.update({
     id: '/architecture',
     path: '/architecture',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
+const AuthenticatedAppDataTransferReferenceRoute =
+  AuthenticatedAppDataTransferReferenceRouteImport.update({
+    id: '/data-transfer-reference',
+    path: '/data-transfer-reference',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
 const AuthenticatedAppGuidanceRoute =
@@ -338,6 +345,7 @@ export interface FileRoutesByFullPath {
   '/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
   '/app/architecture': typeof AuthenticatedAppArchitectureRoute
+  '/app/data-transfer-reference': typeof AuthenticatedAppDataTransferReferenceRoute
   '/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/app/guidance-architecture': typeof AuthenticatedAppGuidanceArchitectureRoute
   '/app/health': typeof AuthenticatedAppHealthRoute
@@ -384,6 +392,7 @@ export interface FileRoutesByTo {
   '/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
   '/app/architecture': typeof AuthenticatedAppArchitectureRoute
+  '/app/data-transfer-reference': typeof AuthenticatedAppDataTransferReferenceRoute
   '/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/app/guidance-architecture': typeof AuthenticatedAppGuidanceArchitectureRoute
   '/app/health': typeof AuthenticatedAppHealthRoute
@@ -434,6 +443,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/_authenticated/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
   '/_authenticated/app/architecture': typeof AuthenticatedAppArchitectureRoute
+  '/_authenticated/app/data-transfer-reference': typeof AuthenticatedAppDataTransferReferenceRoute
   '/_authenticated/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/_authenticated/app/guidance-architecture': typeof AuthenticatedAppGuidanceArchitectureRoute
   '/_authenticated/app/health': typeof AuthenticatedAppHealthRoute
@@ -484,6 +494,7 @@ export interface FileRouteTypes {
     | '/admin/pricing'
     | '/admin/support-codes'
     | '/app/architecture'
+    | '/app/data-transfer-reference'
     | '/app/guidance'
     | '/app/guidance-architecture'
     | '/app/health'
@@ -530,6 +541,7 @@ export interface FileRouteTypes {
     | '/admin/pricing'
     | '/admin/support-codes'
     | '/app/architecture'
+    | '/app/data-transfer-reference'
     | '/app/guidance'
     | '/app/guidance-architecture'
     | '/app/health'
@@ -579,6 +591,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/pricing'
     | '/_authenticated/admin/support-codes'
     | '/_authenticated/app/architecture'
+    | '/_authenticated/app/data-transfer-reference'
     | '/_authenticated/app/guidance'
     | '/_authenticated/app/guidance-architecture'
     | '/_authenticated/app/health'
@@ -759,6 +772,13 @@ declare module '@tanstack/react-router' {
       path: '/architecture'
       fullPath: '/app/architecture'
       preLoaderRoute: typeof AuthenticatedAppArchitectureRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/data-transfer-reference': {
+      id: '/_authenticated/app/data-transfer-reference'
+      path: '/data-transfer-reference'
+      fullPath: '/app/data-transfer-reference'
+      preLoaderRoute: typeof AuthenticatedAppDataTransferReferenceRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
     '/_authenticated/app/guidance': {
@@ -998,6 +1018,7 @@ const AuthenticatedAdminRouteWithChildren =
 
 interface AuthenticatedAppRouteChildren {
   AuthenticatedAppArchitectureRoute: typeof AuthenticatedAppArchitectureRoute
+  AuthenticatedAppDataTransferReferenceRoute: typeof AuthenticatedAppDataTransferReferenceRoute
   AuthenticatedAppGuidanceRoute: typeof AuthenticatedAppGuidanceRoute
   AuthenticatedAppGuidanceArchitectureRoute: typeof AuthenticatedAppGuidanceArchitectureRoute
   AuthenticatedAppHealthRoute: typeof AuthenticatedAppHealthRoute
@@ -1018,6 +1039,8 @@ interface AuthenticatedAppRouteChildren {
 
 const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
   AuthenticatedAppArchitectureRoute: AuthenticatedAppArchitectureRoute,
+  AuthenticatedAppDataTransferReferenceRoute:
+    AuthenticatedAppDataTransferReferenceRoute,
   AuthenticatedAppGuidanceRoute: AuthenticatedAppGuidanceRoute,
   AuthenticatedAppGuidanceArchitectureRoute:
     AuthenticatedAppGuidanceArchitectureRoute,
