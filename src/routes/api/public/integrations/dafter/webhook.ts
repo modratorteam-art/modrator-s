@@ -67,7 +67,7 @@ export async function handleDafterWebhook(request: Request): Promise<Response> {
   if (orderError) return json({ error: "failed to match order" }, 500);
   if (!order) return json({ error: "order not found" }, 404);
 
-  const { data: applied, error: applyError } = await db.rpc("apply_dafter_order_status_update", {
+  const { data: applied, error: applyError } = await db.rpc("apply_dafter_order_status_update_v2", {
     p_order_id: order.id,
     p_status: mapped.status,
     p_dafter_status: mapped.dafter_status,

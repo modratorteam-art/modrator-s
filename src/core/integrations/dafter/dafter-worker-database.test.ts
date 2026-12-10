@@ -16,7 +16,7 @@ let db: PGlite;
 
 async function applyUpdate(orderId: string, hash: string) {
   return db.query(
-    `select public.apply_dafter_order_status_update(
+    `select public.apply_dafter_order_status_update_v2(
       $1::uuid, 'delivered', 'delivered', 42.50, now(), $2, '{"event_type":"order.status_changed"}'::jsonb
     ) as result`,
     [orderId, hash],
@@ -30,11 +30,12 @@ describe("Dafter queue and order-update database functions", () => {
       create role anon;
       create role authenticated;
       create role service_role;
+      create type public.order_status as enum ('pending','shipped','delivered','partially_delivered','returned','cancelled');
       create table public.workspaces(id uuid primary key, owner_id uuid not null);
       create table public.orders(
         id uuid primary key,
         workspace_id uuid not null references public.workspaces(id),
-        status text not null,
+        status public.order_status not null,
         dafter_status text,
         collected_amount numeric,
         dafter_occurred_at timestamptz,
@@ -94,13 +95,13 @@ describe("Dafter queue and order-update database functions", () => {
       [WORKSPACE_A, ORDER_A],
     );
     const first = await db.query<{ id: string; attempts: number; locked_until: string | null }>(
-      "select id,attempts,locked_until from public.claim_dafter_outbox_batch(10,300)",
+      "select id,attempts,locked_until from public.claim_dafter_outbox_batch_v2(10,300)",
     );
     expect(first.rows).toHaveLength(1);
     expect(first.rows[0]?.attempts).toBe(1);
     expect(first.rows[0]?.locked_until).not.toBeNull();
 
-    const competing = await db.query("select id from public.claim_dafter_outbox_batch(10,300)");
+    const competing = await db.query("select id from public.claim_dafter_outbox_batch_v2(10,300)");
     expect(competing.rows).toHaveLength(0);
   });
 
@@ -111,9 +112,9 @@ describe("Dafter queue and order-update database functions", () => {
       [WORKSPACE_A, ORDER_A],
     );
     const id = created.rows[0]!.id;
-    await db.query("select * from public.claim_dafter_outbox_batch(1,300)");
+    await db.query("select * from public.claim_dafter_outbox_batch_v2(1,300)");
     const settled = await db.query<{ value: boolean }>(
-      "select public.settle_dafter_outbox_event($1,'failed','temporary error',503,600) as value",
+      "select public.settle_dafter_outbox_event_v2($1,'failed','temporary error',503,600) as value",
       [id],
     );
     expect(settled.rows[0]?.value).toBe(true);
@@ -128,13 +129,13 @@ describe("Dafter queue and order-update database functions", () => {
     expect(delayed.rows[0]?.status).toBe("failed");
     expect(delayed.rows[0]?.locked_until).toBeNull();
 
-    const notDue = await db.query("select id from public.claim_dafter_outbox_batch(1,300)");
+    const notDue = await db.query("select id from public.claim_dafter_outbox_batch_v2(1,300)");
     expect(notDue.rows).toHaveLength(0);
     await db.query("update public.dafter_outbox_events set next_attempt_at=now() where id=$1", [
       id,
     ]);
     const retried = await db.query<{ id: string; attempts: number }>(
-      "select id,attempts from public.claim_dafter_outbox_batch(1,300)",
+      "select id,attempts from public.claim_dafter_outbox_batch_v2(1,300)",
     );
     expect(retried.rows).toEqual([{ id, attempts: 2 }]);
   });
@@ -206,11 +207,11 @@ describe("Dafter queue and order-update database functions", () => {
   });
 
   it("rejects invalid outbox claim bounds", async () => {
-    await expect(db.query("select * from public.claim_dafter_outbox_batch(0,300)")).rejects.toThrow(
-      "invalid_outbox_claim_parameters",
-    );
-    await expect(db.query("select * from public.claim_dafter_outbox_batch(1,5)")).rejects.toThrow(
-      "invalid_outbox_claim_parameters",
-    );
+    await expect(
+      db.query("select * from public.claim_dafter_outbox_batch_v2(0,300)"),
+    ).rejects.toThrow("invalid_outbox_claim_parameters");
+    await expect(
+      db.query("select * from public.claim_dafter_outbox_batch_v2(1,5)"),
+    ).rejects.toThrow("invalid_outbox_claim_parameters");
   });
 });

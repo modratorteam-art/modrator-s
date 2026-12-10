@@ -221,7 +221,7 @@ export async function processDafterOutboxBatch(
   db: any = supabaseAdmin,
   limit = 25,
 ): Promise<{ claimed: number; sent: number; failed: number }> {
-  const claim = await db.rpc("claim_dafter_outbox_batch", {
+  const claim = await db.rpc("claim_dafter_outbox_batch_v2", {
     p_limit: Math.max(1, Math.min(100, Math.floor(limit))),
     p_lock_seconds: OUTBOX_LOCK_SECONDS,
   });
@@ -260,7 +260,7 @@ export async function processDafterOutboxBatch(
         throw new Error("الطلب غير موجود في مساحة العمل المسجلة للحدث");
       }
       if (order.status_source === "dafter") {
-        const settled = await db.rpc("settle_dafter_outbox_event", {
+        const settled = await db.rpc("settle_dafter_outbox_event_v2", {
           p_event_id: event.id,
           p_status: "sent",
           p_error: null,
@@ -360,7 +360,7 @@ export async function processDafterOutboxBatch(
         .eq("workspace_id", event.workspace_id);
       if (orderUpdateError) throw new Error("تم إرسال الطلب لكن تعذر تحديث حالته محلياً");
 
-      const settled = await db.rpc("settle_dafter_outbox_event", {
+      const settled = await db.rpc("settle_dafter_outbox_event_v2", {
         p_event_id: event.id,
         p_status: "sent",
         p_error: null,
@@ -371,7 +371,7 @@ export async function processDafterOutboxBatch(
       sent += 1;
     } catch (error) {
       const message = error instanceof Error ? error.message : "فشل إرسال حدث Dafter";
-      const { error: settleError } = await db.rpc("settle_dafter_outbox_event", {
+      const { error: settleError } = await db.rpc("settle_dafter_outbox_event_v2", {
         p_event_id: event.id,
         p_status: "failed",
         p_error: message.slice(0, 500),

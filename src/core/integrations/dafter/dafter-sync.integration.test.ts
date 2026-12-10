@@ -265,7 +265,7 @@ describe("Dafter integration mock", () => {
       order_id: fixture.id,
       duplicate: false,
     });
-    expect(mockRpc).toHaveBeenCalledWith("apply_dafter_order_status_update", {
+    expect(mockRpc).toHaveBeenCalledWith("apply_dafter_order_status_update_v2", {
       p_order_id: fixture.id,
       p_status: "delivered",
       p_dafter_status: "delivered",

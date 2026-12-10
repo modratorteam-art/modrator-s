@@ -42,7 +42,7 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
 
-CREATE OR REPLACE FUNCTION public.claim_dafter_outbox_batch(
+CREATE OR REPLACE FUNCTION public.claim_dafter_outbox_batch_v2(
   p_limit integer,
   p_lock_seconds integer
 )
@@ -78,7 +78,7 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.settle_dafter_outbox_event(
+CREATE OR REPLACE FUNCTION public.settle_dafter_outbox_event_v2(
   p_event_id uuid,
   p_status text,
   p_error text,
@@ -117,15 +117,15 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.claim_dafter_outbox_batch(integer, integer) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.settle_dafter_outbox_event(uuid, text, text, integer, integer) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.claim_dafter_outbox_batch(integer, integer) TO service_role;
-GRANT EXECUTE ON FUNCTION public.settle_dafter_outbox_event(uuid, text, text, integer, integer) TO service_role;
+REVOKE ALL ON FUNCTION public.claim_dafter_outbox_batch_v2(integer, integer) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.settle_dafter_outbox_event_v2(uuid, text, text, integer, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.claim_dafter_outbox_batch_v2(integer, integer) TO service_role;
+GRANT EXECUTE ON FUNCTION public.settle_dafter_outbox_event_v2(uuid, text, text, integer, integer) TO service_role;
 
 -- Inbound order changes are atomic with the event ledger and require an active Dafter
 -- binding owned by the order's workspace. Source-installation attestation remains an
 -- external contract prerequisite because this plan's signature has no installation_id.
-CREATE OR REPLACE FUNCTION public.apply_dafter_order_status_update(
+CREATE OR REPLACE FUNCTION public.apply_dafter_order_status_update_v2(
   p_order_id uuid,
   p_status text,
   p_dafter_status text,
@@ -163,7 +163,12 @@ BEGIN
   WHERE e.payload_hash = p_payload_hash
   LIMIT 1;
   IF event_record_id IS NOT NULL THEN
-    RETURN pg_catalog.jsonb_build_object('accepted', true, 'duplicate', true);
+    RETURN pg_catalog.jsonb_build_object(
+      'accepted', true,
+      'duplicate', true,
+      'updated', false,
+      'order_id', p_order_id
+    );
   END IF;
 
   SELECT o.workspace_id INTO target_workspace_id
@@ -194,7 +199,7 @@ BEGIN
   END IF;
 
   UPDATE public.orders
-    SET status = p_status,
+    SET status = p_status::public.order_status,
         dafter_status = p_dafter_status,
         collected_amount = p_collected_amount,
         dafter_occurred_at = p_occurred_at,
@@ -210,19 +215,21 @@ BEGIN
     p_order_id, target_workspace_id, target_installation_id,
     'order.status_changed', p_status, p_dafter_status,
     p_collected_amount, p_occurred_at, p_payload_hash, p_raw_payload, pg_catalog.now()
-  );
+  ) RETURNING id INTO event_record_id;
 
   RETURN pg_catalog.jsonb_build_object(
     'accepted', true,
     'duplicate', false,
+    'updated', true,
     'order_id', p_order_id,
     'workspace_id', target_workspace_id,
-    'installation_id', target_installation_id
+    'installation_id', target_installation_id,
+    'event_id', event_record_id
   );
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.apply_dafter_order_status_update(uuid, text, text, numeric, timestamptz, text, jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.apply_dafter_order_status_update(uuid, text, text, numeric, timestamptz, text, jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.apply_dafter_order_status_update_v2(uuid, text, text, numeric, timestamptz, text, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.apply_dafter_order_status_update_v2(uuid, text, text, numeric, timestamptz, text, jsonb) TO service_role;
 
 COMMIT;

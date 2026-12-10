@@ -91,13 +91,13 @@ function setFromDefaults(
 
 function setClaimed(eventValue: unknown = event) {
   mockRpc.mockImplementation(async (name: string) => {
-    if (name === "claim_dafter_outbox_batch") return { data: eventValue, error: null };
+    if (name === "claim_dafter_outbox_batch_v2") return { data: eventValue, error: null };
     return { data: true, error: null };
   });
 }
 
 function settleCall() {
-  return mockRpc.mock.calls.find(([name]) => name === "settle_dafter_outbox_event");
+  return mockRpc.mock.calls.find(([name]) => name === "settle_dafter_outbox_event_v2");
 }
 
 describe("Dafter outbox worker", () => {
@@ -121,7 +121,7 @@ describe("Dafter outbox worker", () => {
       sent: 0,
       failed: 0,
     });
-    expect(mockRpc).toHaveBeenCalledWith("claim_dafter_outbox_batch", {
+    expect(mockRpc).toHaveBeenCalledWith("claim_dafter_outbox_batch_v2", {
       p_limit: 100,
       p_lock_seconds: 3600,
     });
