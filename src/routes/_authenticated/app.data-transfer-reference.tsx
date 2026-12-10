@@ -88,13 +88,9 @@ function DataTransferReferencePage() {
                 <ReferenceCard
                   key={item.id}
                   item={item}
-                  isOpen={open === `${item.section}-${item.item_number}`}
+                  isOpen={open === item.id}
                   canEdit={canEdit}
-                  onToggle={() =>
-                    setOpen(
-                      open === `${item.section}-${item.item_number}` ? null : item.item_number,
-                    )
-                  }
+                  onToggle={() => setOpen((current) => (current === item.id ? null : item.id))}
                   onSave={(patch) => save.mutate({ id: item.id, patch })}
                   saving={save.isPending}
                 />
@@ -130,7 +126,6 @@ function ReferenceCard({
   onSave: (patch: Partial<DataTransferItem>) => void;
   saving: boolean;
 }) {
-  const status = DATA_TRANSFER_STATUSES.find((x) => x.value === item.status);
   return (
     <Card className="overflow-hidden p-0">
       <div className="flex min-h-16 items-center gap-2 p-3">
@@ -143,17 +138,6 @@ function ReferenceCard({
             {item.item_number}
           </span>
           <span className="min-w-0 flex-1 truncate font-semibold">{item.title}</span>
-          {status ? (
-            <span
-              className={`shrink-0 rounded-full border px-2 py-1 text-[11px] font-medium ${status.className}`}
-            >
-              {status.label}
-            </span>
-          ) : (
-            <span className="shrink-0 rounded-full border px-2 py-1 text-[11px] text-muted-foreground">
-              غير محددة
-            </span>
-          )}
           <ChevronDown
             className={`size-4 shrink-0 transition-transform ${isOpen ? "rotate-180" : ""}`}
           />
