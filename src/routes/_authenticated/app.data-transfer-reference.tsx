@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Check, ChevronDown, Database, Save } from "lucide-react";
@@ -45,10 +45,6 @@ function DataTransferReferencePage() {
     onError: (e: Error) => toast.error(`تعذر الحفظ: ${e.message}`),
   });
   const items = query.data ?? [];
-  const counts = useMemo(
-    () => ({ text: items.length * 3, statuses: items.length, fields: items.length * 4 }),
-    [items.length],
-  );
   if (query.isLoading) return <LoadingState rows={6} />;
   if (query.error) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
   return (
@@ -57,12 +53,6 @@ function DataTransferReferencePage() {
         title="مرجعية نقل البيانات"
         subtitle="توثيق الواقع البرمجي الفعلي لنظام نقل البيانات والتكامل دون افتراضات."
       />
-      <Card className="grid grid-cols-2 gap-3 border-primary/20 bg-primary/[0.03] p-4 text-center sm:grid-cols-4">
-        <Stat value={items.length} label="عنصراً" />
-        <Stat value={counts.text} label="خانة توثيق" />
-        <Stat value={counts.statuses} label="حالة تقييم" />
-        <Stat value={counts.fields} label="إجمالي الحقول" />
-      </Card>
       {!canEdit && (
         <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
           الاطلاع متاح، والتعديل محفوظ للمالك والمدير فقط.
@@ -103,14 +93,6 @@ function DataTransferReferencePage() {
   );
 }
 
-function Stat({ value, label }: { value: number; label: string }) {
-  return (
-    <div>
-      <strong className="block text-2xl font-extrabold text-primary">{value}</strong>
-      <span className="text-xs text-muted-foreground">{label}</span>
-    </div>
-  );
-}
 function ReferenceCard({
   item,
   isOpen,
