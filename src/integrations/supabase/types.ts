@@ -5531,6 +5531,10 @@ export type Database = {
         Returns: undefined
       }
       set_active_workspace: { Args: { _ws: string }; Returns: undefined }
+      set_dafter_oauth_credentials: {
+        Args: { p_client_id: string; p_client_secret: string }
+        Returns: undefined
+      }
       settle_dafter_outbox_event: {
         Args: {
           p_backoff_seconds: number

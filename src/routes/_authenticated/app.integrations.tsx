@@ -13,6 +13,7 @@ import {
   startDafterConnection,
 } from "@/lib/dafter-client.functions";
 import { DafterWebhookSettings } from "@/components/app/dafter-webhook-settings";
+import { DafterCredentialsSettings } from "@/components/app/dafter-credentials-settings";
 import { DafterProductMappings } from "@/components/app/dafter-product-mappings";
 
 export const Route = createFileRoute("/_authenticated/app/integrations")({
@@ -175,6 +176,7 @@ function PersonalIntegrations() {
         )}
       </section>
 
+      <DafterCredentialsSettings />
       <DafterWebhookSettings />
       <DafterDeliveryCatalog />
       <DafterProductMappings />
