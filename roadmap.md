@@ -1,4 +1,9 @@
 # Roadmap
+## Current request — non-matching reference items 1–5
+- [x] Verify the five target rows across all 8 workspaces and preserve their original content
+- [x] Update only non-matching items 1–5 with the approved four-field evidence and statuses
+- [x] Test workspace isolation, unchanged sections, idempotency and later merchant edits in PGlite
+- [x] Verify 40 persisted rows and run the full suite: 494 tests passed in 70 files
 ## Current request — Dafter DLQ and reference items 16–20
 - [x] Inspect the current outbox settlement path and preserve items 16–19 without code changes
 - [x] Quarantine events after 8 attempts or fatal HTTP 400/401/403/404/422 responses
