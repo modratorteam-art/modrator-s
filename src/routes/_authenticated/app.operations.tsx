@@ -21,6 +21,7 @@ import { FieldsTemplateButton, useCustomFields } from "@/components/app/dynamic-
 import { OrdersCsvBar } from "@/components/app/orders-csv";
 import { useFlushPixel } from "@/lib/pixel";
 import { syncOrderWithDafter } from "@/lib/dafter-sync.functions";
+import { DafterIntegrationAudit } from "@/components/app/dafter-integration-audit";
 import { LoadingState, ErrorState, EmptyState, PageHeader, Confirm, Field } from "@/components/app/states";
 
 export const Route = createFileRoute("/_authenticated/app/operations")({
@@ -58,6 +59,9 @@ function Operations() {
       <PageHeader title={t.orders} action={<FieldsTemplateButton scope="order" />} />
       <p className="mb-4 text-sm text-muted-foreground">تصل {t.orders} من التكاملات، ويمكن للمالك والمدير تعديل حالتها وبياناتها يدويًا أو حذفها.</p>
       {s.system === "ecommerce" ? <Orders /> : <Bookings />}
+      {s.system === "ecommerce" && (s.role === "owner" || s.role === "admin") && (
+        <div className="mt-6"><DafterIntegrationAudit workspaceId={s.workspaceId} /></div>
+      )}
     </>
   );
 }
