@@ -22,6 +22,10 @@ export const Route = createFileRoute("/_authenticated/app/data-transfer-referenc
     meta: [
       { title: "مرجعية نقل البيانات — Modrator" },
       { name: "description", content: "المصفوفة المرجعية الفعلية لنقل البيانات والتكامل" },
+      { property: "og:title", content: "مرجعية نقل البيانات — Modrator" },
+      { property: "og:description", content: "حالات وأدلة التكامل ونقل البيانات بين Modrator ودفتر" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: DataTransferReferencePage,

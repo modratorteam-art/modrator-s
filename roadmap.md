@@ -1,4 +1,9 @@
 # Roadmap
+## Current request — reference items 11–15
+- [ ] Verify current Dafter tests, database structures and original four-field contents
+- [ ] Update only ours-section items 11–15 in all existing workspaces, preserving original information and recording evidence
+- [ ] Verify persisted values, workspace isolation and reference-page readback
+- [ ] Run regression suite and report tested internal readiness separately from production dependencies
 ## Current request — implement Dafter plan improvements
 - [x] Configure authenticated Vercel maintenance every ten minutes; document deployment prerequisites
 - [x] Add workspace-scoped product/variant mapping management in integrations
