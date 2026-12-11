@@ -2190,12 +2190,72 @@ export type Database = {
           },
         ]
       }
+      dafter_item_mappings: {
+        Row: {
+          created_at: string
+          dafter_product_id: string
+          dafter_variant_id: string | null
+          id: string
+          modrator_item_id: string
+          modrator_variant_id: string | null
+          updated_at: string
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          dafter_product_id: string
+          dafter_variant_id?: string | null
+          id?: string
+          modrator_item_id: string
+          modrator_variant_id?: string | null
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          dafter_product_id?: string
+          dafter_variant_id?: string | null
+          id?: string
+          modrator_item_id?: string
+          modrator_variant_id?: string | null
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dafter_item_mappings_modrator_item_id_fkey"
+            columns: ["modrator_item_id"]
+            isOneToOne: false
+            referencedRelation: "catalog_items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dafter_item_mappings_modrator_variant_id_fkey"
+            columns: ["modrator_variant_id"]
+            isOneToOne: false
+            referencedRelation: "item_variants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dafter_item_mappings_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       dafter_outbox_events: {
         Row: {
           attempts: number
+          capture_transaction: number | null
           created_at: string
+          event_payload_version: number
           event_type: string
           id: string
+          idempotency_key: string
+          installation_id: string | null
           last_error: string | null
           locked_until: string | null
           next_attempt_at: string
@@ -2210,9 +2270,13 @@ export type Database = {
         ComputedFields: never
         Insert: {
           attempts?: number
+          capture_transaction?: number | null
           created_at?: string
+          event_payload_version?: number
           event_type: string
           id?: string
+          idempotency_key: string
+          installation_id?: string | null
           last_error?: string | null
           locked_until?: string | null
           next_attempt_at?: string
@@ -2226,9 +2290,13 @@ export type Database = {
         }
         Update: {
           attempts?: number
+          capture_transaction?: number | null
           created_at?: string
+          event_payload_version?: number
           event_type?: string
           id?: string
+          idempotency_key?: string
+          installation_id?: string | null
           last_error?: string | null
           locked_until?: string | null
           next_attempt_at?: string
@@ -5086,13 +5154,52 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      backfill_dafter_order_events:
+        | { Args: { _limit?: number; _workspace_id: string }; Returns: number }
+        | {
+            Args: { _actor: string; _limit: number; _workspace_id: string }
+            Returns: number
+          }
+      claim_dafter_order_event: {
+        Args: { p_order_id: string }
+        Returns: {
+          attempts: number
+          capture_transaction: number | null
+          created_at: string
+          event_payload_version: number
+          event_type: string
+          id: string
+          idempotency_key: string
+          installation_id: string | null
+          last_error: string | null
+          locked_until: string | null
+          next_attempt_at: string
+          order_id: string
+          payload: Json | null
+          response_status: number | null
+          sent_at: string | null
+          status: string
+          updated_at: string
+          workspace_id: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "dafter_outbox_events"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       claim_dafter_outbox: {
         Args: { _limit?: number }
         Returns: {
           attempts: number
+          capture_transaction: number | null
           created_at: string
+          event_payload_version: number
           event_type: string
           id: string
+          idempotency_key: string
+          installation_id: string | null
           last_error: string | null
           locked_until: string | null
           next_attempt_at: string
@@ -5115,9 +5222,13 @@ export type Database = {
         Args: { p_limit: number; p_lock_seconds: number }
         Returns: {
           attempts: number
+          capture_transaction: number | null
           created_at: string
+          event_payload_version: number
           event_type: string
           id: string
+          idempotency_key: string
+          installation_id: string | null
           last_error: string | null
           locked_until: string | null
           next_attempt_at: string
@@ -5140,9 +5251,13 @@ export type Database = {
         Args: { p_limit: number; p_lock_seconds: number }
         Returns: {
           attempts: number
+          capture_transaction: number | null
           created_at: string
+          event_payload_version: number
           event_type: string
           id: string
+          idempotency_key: string
+          installation_id: string | null
           last_error: string | null
           locked_until: string | null
           next_attempt_at: string
@@ -5170,9 +5285,13 @@ export type Database = {
         }
         Returns: {
           attempts: number
+          capture_transaction: number | null
           created_at: string
+          event_payload_version: number
           event_type: string
           id: string
+          idempotency_key: string
+          installation_id: string | null
           last_error: string | null
           locked_until: string | null
           next_attempt_at: string
@@ -5369,6 +5488,28 @@ export type Database = {
         }
         Returns: number
       }
+      save_dafter_item_mapping:
+        | {
+            Args: {
+              _external_variant_id: string
+              _item_id: string
+              _product_id: string
+              _variant_id: string
+              _workspace_id: string
+            }
+            Returns: string
+          }
+        | {
+            Args: {
+              _actor: string
+              _external_variant_id: string
+              _item_id: string
+              _product_id: string
+              _variant_id: string
+              _workspace_id: string
+            }
+            Returns: string
+          }
       save_runtime_order: {
         Args: {
           _complete: boolean
@@ -5385,6 +5526,10 @@ export type Database = {
         Args: { _workspace_id: string }
         Returns: undefined
       }
+      seed_data_transfer_reference_internal: {
+        Args: { _workspace_id: string }
+        Returns: undefined
+      }
       set_active_workspace: { Args: { _ws: string }; Returns: undefined }
       settle_dafter_outbox_event: {
         Args: {
@@ -5396,9 +5541,13 @@ export type Database = {
         }
         Returns: {
           attempts: number
+          capture_transaction: number | null
           created_at: string
+          event_payload_version: number
           event_type: string
           id: string
+          idempotency_key: string
+          installation_id: string | null
           last_error: string | null
           locked_until: string | null
           next_attempt_at: string

@@ -1,250 +1,95 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DAFTER_OUTBOUND_URL, processDafterOutboxBatch } from "@/lib/dafter-sync.server";
-
-const { mockFrom, mockRpc, mockToken, mockSecret } = vi.hoisted(() => ({
-  mockFrom: vi.fn(),
-  mockRpc: vi.fn(),
-  mockToken: vi.fn(async () => "mocked-access-token"),
-  mockSecret: vi.fn(async () => "0123456789abcdef".repeat(4)),
-}));
-
-vi.mock("@/integrations/supabase/client.server", () => ({
-  supabaseAdmin: { from: mockFrom, rpc: mockRpc },
-}));
-vi.mock("@/lib/dafter-client.server", () => ({ dafterAccessTokenForUser: mockToken }));
-vi.mock("@/lib/dafter-config.server", () => ({ getOrGenerateDafterWebhookSecret: mockSecret }));
-
-const order = {
-  id: "order-1",
-  reference: "MDR-1",
-  delivery_zone_id: null,
-  total: 60,
-  subtotal: 50,
-  shipping_amount: 10,
-  recipient_name: "Test Customer",
-  phone: "01000000000",
-  shipping_address: "Test street",
-  shipping_city: "Cairo",
-  status: "pending",
-  status_source: "automatic",
-  workspace_id: "workspace-1",
-  customer_id: null,
-  order_items: [
-    {
-      id: "line-1",
-      item_id: "item-1",
-      variant_id: null,
-      quantity: 2,
-      unit_price: 25,
-      unit_cost: 10,
-    },
-  ],
-  customers: null,
-};
-const event = {
-  id: "event-1",
-  workspace_id: "workspace-1",
-  order_id: "order-1",
-  event_type: "order.created",
-  attempts: 3,
-};
-const workspace = {
-  id: "workspace-1",
-  name: "Store",
-  owner_id: "user-1",
-  dafter_merchant_name: null,
-  dafter_merchant_phone: null,
-};
-
-function setFromDefaults(
-  options: {
-    order?: unknown;
-    workspace?: unknown;
-    installation?: unknown;
-    connection?: unknown;
-    errors?: Record<string, unknown>;
-  } = {},
-) {
-  mockFrom.mockImplementation((table: string) => {
-    const dataByTable: Record<string, unknown> = {
-      orders: options.order === undefined ? order : options.order,
-      workspaces: options.workspace === undefined ? workspace : options.workspace,
-      dafter_workspace_installations:
-        options.installation === undefined ? { id: "installation-1" } : options.installation,
-      oauth_connections:
-        options.connection === undefined ? { status: "connected", scopes: [] } : options.connection,
-    };
-    const result = { data: dataByTable[table] ?? null, error: options.errors?.[table] ?? null };
-    // The mock models Supabase's dynamically chained query builder.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const builder: any = {
-      select: () => builder,
-      update: () => builder,
-      eq: () => builder,
-      maybeSingle: async () => result,
-      then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
-        Promise.resolve({ error: options.errors?.[table] ?? null }).then(resolve, reject),
-    };
+import { DAFTER_OUTBOUND_URL, getDafterOutboundUrl, processDafterOutboxBatch } from "@/lib/dafter-sync.server";
+import { verifyDafterSignature } from "./signature";
+const { from, rpc, token, secret } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), token: vi.fn(), secret: vi.fn() }));
+vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: { from, rpc } }));
+vi.mock("@/lib/dafter-client.server", () => ({ dafterAccessTokenForUser: token }));
+vi.mock("@/lib/dafter-config.server", () => ({ getOrGenerateDafterWebhookSecret: secret }));
+const signatureMaterial = "fixture-signature-material-0123456789012345";
+const order = { id: "order-1", workspace_id: "workspace-1", status: "pending", status_source: "manual", reference: null,
+  total: 60, subtotal: 50, shipping_amount: 10, recipient_name: "عميل", phone: null, shipping_city: null, shipping_address: null,
+  order_items: [{ id: "line", item_id: "item", variant_id: null, quantity: 2, unit_price: 25, unit_cost: 10 }] };
+const merchant = { workspace_id: "workspace-1", store_name: "Store", contact_phone: null };
+let event: Record<string, unknown>;
+let installation: Record<string, unknown> | null;
+let connection: Record<string, unknown>;
+let role: boolean;
+let saveError: boolean;
+let saved: Record<string, unknown> | null;
+let filters: Record<string, unknown>;
+const settle = () => rpc.mock.calls.find(([name]) => name === "settle_dafter_outbox_event_v2")?.[1];
+beforeEach(() => {
+  event = { id: "event-1", workspace_id: "workspace-1", order_id: "order-1", event_type: "order.created", attempts: 3,
+    installation_id: "install-1", idempotency_key: "modrator:order-event:event-1", created_at: "2026-12-11T01:00:00Z",
+    payload: { snapshot_version: 1, installation_id: "install-1", order: structuredClone(order), merchant } };
+  installation = { id: "install-1", user_id: "admin-not-owner", status: "active" };
+  connection = { status: "connected", scopes: [] }; role = true; saveError = false; saved = null; filters = {};
+  from.mockReset(); rpc.mockReset(); token.mockReset().mockResolvedValue("fixture-token"); secret.mockReset().mockResolvedValue(signatureMaterial);
+  from.mockImplementation((table: string) => {
+    const builder = { select: () => builder, eq: (key: string, value: unknown) => { if (table === "dafter_workspace_installations") filters[key] = value; return builder; },
+      update: (patch: Record<string, unknown>) => { saved = patch; return builder; },
+      maybeSingle: async () => ({ data: table === "dafter_workspace_installations" ? installation : connection, error: null }),
+      then: (resolve: (value: unknown) => unknown) => Promise.resolve({ error: saveError ? { code: "XX000" } : null }).then(resolve) };
     return builder;
   });
-}
-
-function setClaimed(eventValue: unknown = event) {
-  mockRpc.mockImplementation(async (name: string) => {
-    if (name === "claim_dafter_outbox_batch_v2") return { data: eventValue, error: null };
-    return { data: true, error: null };
+  rpc.mockImplementation(async (name: string) => ({ data: name === "claim_dafter_outbox_batch_v2" ? [event] : name === "has_workspace_role" ? role : true, error: null }));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ received: true })));
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+const run = () => processDafterOutboxBatch({ from, rpc });
+describe("snapshot-based Dafter outbox", () => {
+  it("bounds a batch to 100 and handles an empty queue", async () => {
+    rpc.mockResolvedValue({ data: [], error: null });
+    expect(await processDafterOutboxBatch({ from, rpc }, 500)).toEqual({ claimed: 0, sent: 0, failed: 0 });
+    expect(rpc).toHaveBeenCalledWith("claim_dafter_outbox_batch_v2", { p_limit: 100, p_lock_seconds: 3600 }); expect(from).not.toHaveBeenCalled();
   });
-}
-
-function settleCall() {
-  return mockRpc.mock.calls.find(([name]) => name === "settle_dafter_outbox_event_v2");
-}
-
-describe("Dafter outbox worker", () => {
-  beforeEach(() => {
-    mockFrom.mockReset();
-    mockRpc.mockReset();
-    mockToken.mockReset().mockResolvedValue("mocked-access-token");
-    mockSecret.mockReset().mockResolvedValue("0123456789abcdef".repeat(4));
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response('{"received":true}', { status: 200 })),
-    );
+  it("fails closed on a claim error", async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: "XX000" } }); await expect(run()).rejects.toThrow("تعذر حجز");
   });
-
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("claims a bounded batch and does no work when the queue is empty", async () => {
-    mockRpc.mockResolvedValue({ data: [], error: null });
-    await expect(processDafterOutboxBatch({ rpc: mockRpc, from: mockFrom }, 500)).resolves.toEqual({
-      claimed: 0,
-      sent: 0,
-      failed: 0,
-    });
-    expect(mockRpc).toHaveBeenCalledWith("claim_dafter_outbox_batch_v2", {
-      p_limit: 100,
-      p_lock_seconds: 3600,
-    });
-    expect(mockFrom).not.toHaveBeenCalled();
+  it("uses the authorized admin installation, not the workspace owner", async () => {
+    expect(await run()).toEqual({ claimed: 1, sent: 1, failed: 0 });
+    expect(token).toHaveBeenCalledWith("admin-not-owner"); expect(filters).toEqual({ workspace_id: "workspace-1", status: "active", id: "install-1" });
+    expect(rpc).toHaveBeenCalledWith("has_workspace_role", { _ws: "workspace-1", _user: "admin-not-owner", _roles: ["owner", "admin"] });
   });
-
-  it("fails closed when the atomic claim RPC returns an error", async () => {
-    mockRpc.mockResolvedValue({ data: null, error: { code: "XX000" } });
-    await expect(processDafterOutboxBatch({ rpc: mockRpc, from: mockFrom }, 10)).rejects.toThrow(
-      "تعذر حجز أحداث Dafter",
-    );
-    expect(mockFrom).not.toHaveBeenCalled();
+  it("signs the entire envelope and mirrors the signed identities in headers", async () => {
+    await run(); const call = vi.mocked(fetch).mock.calls[0]; if (!call) throw new Error("Missing send");
+    expect(String(call[0])).toBe(DAFTER_OUTBOUND_URL); const headers = new Headers(call[1]?.headers); const body = String(call[1]?.body);
+    const payload = JSON.parse(body); expect(payload).toMatchObject({ schema_version: 1, event_id: "event-1", installation_id: "install-1", event_type: "order.created", idempotency_key: event["idempotency_key"] });
+    expect(headers.get("idempotency-key")).toBe(payload.idempotency_key); expect(headers.get("x-dafter-installation-id")).toBe(payload.installation_id);
+    expect(await verifyDafterSignature(body, headers.get("x-modrator-signature"), signatureMaterial)).toBe(true);
+    expect(await verifyDafterSignature(body.replace('"quantity":2', '"quantity":3'), headers.get("x-modrator-signature"), signatureMaterial)).toBe(false);
   });
-
-  it("settles an inbound-origin event without sending it back to Dafter", async () => {
-    setFromDefaults({ order: { ...order, status_source: "dafter" } });
-    setClaimed([event]);
-    await expect(processDafterOutboxBatch({ rpc: mockRpc, from: mockFrom }, 10)).resolves.toEqual({
-      claimed: 1,
-      sent: 1,
-      failed: 0,
-    });
-    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
-    expect(settleCall()?.[1]).toMatchObject({ p_status: "sent", p_response_status: null });
+  it("never queries live order, customer or item rows", async () => {
+    await run(); expect(from.mock.calls.map(([table]) => table)).not.toContain("orders");
+    const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body)); expect(body.items[0].quantity).toBe(2); expect(body.event).toBe("order.created");
   });
-
-  it("records unsupported event types as failed with exponential backoff", async () => {
-    setFromDefaults();
-    setClaimed([{ ...event, event_type: "unsupported.event" }]);
-    const result = await processDafterOutboxBatch({ rpc: mockRpc, from: mockFrom }, 10);
-    expect(result).toEqual({ claimed: 1, sent: 0, failed: 1 });
-    expect(settleCall()?.[1]).toMatchObject({ p_status: "failed", p_backoff_seconds: 120 });
-    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+  it("retries the exact saved envelope and stable key", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("temporary", { status: 503 })); await run();
+    const first = String(vi.mocked(fetch).mock.calls[0]?.[1]?.body); expect(saved).not.toBeNull();
+    event["payload"] = saved?.["payload"]; event["attempts"] = 4; await run();
+    expect(String(vi.mocked(fetch).mock.calls[1]?.[1]?.body)).toBe(first); expect(settle()).toMatchObject({ p_status: "failed", p_response_status: 503, p_backoff_seconds: 120 });
   });
-
-  it("does not process an order outside the event workspace", async () => {
-    setFromDefaults({ order: { ...order, workspace_id: "other-workspace" } });
-    setClaimed([event]);
-    await processDafterOutboxBatch({ rpc: mockRpc, from: mockFrom }, 10);
-    expect(mockFrom).toHaveBeenCalledWith("orders");
-    expect(settleCall()?.[1]).toMatchObject({ p_status: "failed" });
-    expect(mockToken).not.toHaveBeenCalled();
+  it("does not fabricate a snapshot for legacy null events", async () => {
+    event["payload"] = null; expect((await run()).failed).toBe(1); expect(fetch).not.toHaveBeenCalled(); expect(from).not.toHaveBeenCalled();
   });
-
-  it("fails an event when its order cannot be loaded", async () => {
-    setFromDefaults({ order: null });
-    setClaimed([event]);
-    const result = await processDafterOutboxBatch({ rpc: mockRpc, from: mockFrom }, 10);
-    expect(result.failed).toBe(1);
-    expect(settleCall()?.[1]).toMatchObject({ p_event_id: event.id, p_status: "failed" });
+  it("rejects a snapshot belonging to another workspace", async () => {
+    event["payload"] = { snapshot_version: 1, order: { ...order, workspace_id: "other" }, merchant }; await run(); expect(fetch).not.toHaveBeenCalled(); expect(token).not.toHaveBeenCalled();
   });
-
-  it("fails an event when the workspace owner is missing", async () => {
-    setFromDefaults({ workspace: { ...workspace, owner_id: null } });
-    setClaimed([event]);
-    await processDafterOutboxBatch({ rpc: mockRpc, from: mockFrom }, 10);
-    expect(settleCall()?.[1]).toMatchObject({ p_status: "failed" });
-    expect(mockToken).not.toHaveBeenCalled();
+  it("rejects unsupported events", async () => { event["event_type"] = "unknown"; await run(); expect(fetch).not.toHaveBeenCalled(); });
+  it("does not send when the installation is missing", async () => { installation = null; await run(); expect(token).not.toHaveBeenCalled(); });
+  it("does not send after the installer loses workspace admin membership", async () => { role = false; await run(); expect(token).not.toHaveBeenCalled(); });
+  it("does not send through a disconnected account", async () => { connection = { status: "revoked" }; await run(); expect(token).not.toHaveBeenCalled(); });
+  it("does not send until the envelope has persisted", async () => { saveError = true; await run(); expect(fetch).not.toHaveBeenCalled(); });
+  it("settles network failures with exponential backoff", async () => {
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError("network unavailable")); await run(); expect(settle()).toMatchObject({ p_status: "failed", p_backoff_seconds: 120 });
   });
-
-  it("does not use a different user's active Dafter installation", async () => {
-    setFromDefaults({ installation: null });
-    setClaimed([event]);
-    await processDafterOutboxBatch({ rpc: mockRpc, from: mockFrom }, 10);
-    expect(settleCall()?.[1]).toMatchObject({ p_status: "failed" });
-    expect(mockToken).not.toHaveBeenCalled();
+  it("sends null for an unmapped shipping region", async () => { await run(); expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body)).delivery_zone_id).toBeNull(); });
+  it("settles an inbound-origin snapshot without sending it back", async () => {
+    event["payload"] = { snapshot_version: 1, installation_id: "install-1", order: { ...order, status_source: "dafter" }, merchant };
+    expect((await run()).sent).toBe(1); expect(fetch).not.toHaveBeenCalled();
   });
-
-  it("requires the workspace owner's connected Dafter OAuth account", async () => {
-    setFromDefaults({ connection: { status: "revoked", scopes: [] } });
-    setClaimed([event]);
-    await processDafterOutboxBatch({ rpc: mockRpc, from: mockFrom }, 10);
-    expect(settleCall()?.[1]).toMatchObject({ p_status: "failed" });
-    expect(mockToken).not.toHaveBeenCalled();
-  });
-
-  it("retries an HTTP 503 response and preserves its response status", async () => {
-    setFromDefaults();
-    setClaimed([event]);
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response("temporary failure", { status: 503 })),
-    );
-    const result = await processDafterOutboxBatch({ rpc: mockRpc, from: mockFrom }, 10);
-    expect(result).toEqual({ claimed: 1, sent: 0, failed: 1 });
-    expect(settleCall()?.[1]).toMatchObject({
-      p_status: "failed",
-      p_response_status: 503,
-      p_backoff_seconds: 120,
-    });
-  });
-
-  it("sends a valid order with the owner token and settles successful delivery", async () => {
-    setFromDefaults();
-    setClaimed([event]);
-    const fetchMock = vi.mocked(fetch);
-    const result = await processDafterOutboxBatch({ rpc: mockRpc, from: mockFrom }, 10);
-    expect(result).toEqual({ claimed: 1, sent: 1, failed: 0 });
-    expect(mockToken).toHaveBeenCalledWith(workspace.owner_id);
-    expect(fetchMock).toHaveBeenCalledOnce();
-    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(DAFTER_OUTBOUND_URL);
-    expect(settleCall()?.[1]).toMatchObject({ p_status: "sent", p_response_status: 200 });
-  });
-
-  it("settles a token-loading failure for retry without logging secret values", async () => {
-    setFromDefaults();
-    setClaimed([event]);
-    mockToken.mockRejectedValue(new Error("token refresh unavailable"));
-    await processDafterOutboxBatch({ rpc: mockRpc, from: mockFrom }, 10);
-    expect(settleCall()?.[1]).toMatchObject({
-      p_status: "failed",
-      p_error: "token refresh unavailable",
-      p_response_status: null,
-    });
-    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
-  });
-
-  it("uses the newest order status to convert a pending event into a cancellation", async () => {
-    setFromDefaults({ order: { ...order, status: "cancelled" } });
-    setClaimed([event]);
-    const result = await processDafterOutboxBatch({ rpc: mockRpc, from: mockFrom }, 10);
-    expect(result.sent).toBe(1);
-    const rawPayload = String(vi.mocked(fetch).mock.calls[0]?.[1]?.body);
-    expect(JSON.parse(rawPayload)).toMatchObject({ event: "order.cancelled" });
+  it("uses the configurable HTTPS endpoint and rejects unsafe endpoints", () => {
+    vi.stubEnv("DAFTER_OUTBOUND_URL", "https://dafter.example/orders"); expect(getDafterOutboundUrl()).toBe("https://dafter.example/orders");
+    vi.stubEnv("DAFTER_OUTBOUND_URL", "http://localhost/orders"); expect(getDafterOutboundUrl).toThrow();
   });
 });

@@ -67,7 +67,13 @@ export async function handleDafterWebhook(request: Request): Promise<Response> {
   if (orderError) return json({ error: "failed to match order" }, 500);
   if (!order) return json({ error: "order not found" }, 404);
 
-  const installationId = request.headers.get("x-dafter-installation-id");
+  const headerInstallation = request.headers.get("x-dafter-installation-id");
+  if (payload.installation_id && headerInstallation && payload.installation_id !== headerInstallation)
+    return json({ error: "installation identity mismatch" }, 403);
+  const headerKey = request.headers.get("idempotency-key");
+  if (headerKey && headerKey !== payload.idempotency_key)
+    return json({ error: "idempotency identity mismatch" }, 400);
+  const installationId = payload.installation_id ?? headerInstallation;
   if (installationId !== null) {
     if (!uuidPattern.test(installationId)) return json({ error: "invalid installation identity" }, 400);
     const { data: installation, error } = await db.from("dafter_workspace_installations")
@@ -97,7 +103,10 @@ export async function handleDafterWebhook(request: Request): Promise<Response> {
   const { afterResponse } = await import("@/lib/background.server");
   const { runEventMaintenance } = await import("@/lib/maintenance.server");
   await afterResponse(request, "dafter.maintenance", () => runEventMaintenance(supabaseAdmin));
-  return json({ ok: true, order_id: order.id, duplicate: applied?.duplicate === true }, 200);
+  return json({ ok: true, order_id: order.id, duplicate: applied?.duplicate === true,
+    ...(typeof applied?.updated === "boolean" ? { updated: applied.updated } : {}),
+    ...(applied?.reason ? { reason: applied.reason } : {}),
+  }, 200);
 }
 
 export const Route = createFileRoute("/api/public/integrations/dafter/webhook")({

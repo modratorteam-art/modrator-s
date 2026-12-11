@@ -5,13 +5,14 @@ import { createDafterSignature, verifyDafterSignature } from "./signature";
 const { from, rpc } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: { from, rpc } }));
 vi.mock("@/lib/dafter-client.server", () => ({ dafterAccessTokenForUser: async () => "fixture-token" }));
+vi.mock("@/lib/maintenance.server", () => ({ runEventMaintenance: async () => ({}) }));
 vi.mock("@/lib/dafter-config.server", () => ({ getOrGenerateDafterWebhookSecret: async () => "fixture-signature-material-0123456789012345" }));
 const secret = "fixture-signature-material-0123456789012345";
 const orderId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const installationId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const otherInstallationId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 let currentOrder: Record<string, unknown>;
-let queue: { id: string; workspace_id: string; order_id: string; event_type: string; attempts: number; status: string };
+let queue: Record<string, unknown> & { attempts: number; status: string };
 let backoff: number;
 let writes: number;
 let active: boolean;
@@ -30,11 +31,11 @@ beforeEach(() => {
     delivery_zone_id: null, total: 60, subtotal: 50, shipping_amount: 10, recipient_name: "عميل اختبار",
     phone: null, shipping_city: null, shipping_address: null,
     order_items: [{ id: "line", item_id: "item", variant_id: null, quantity: 2, unit_price: 25, unit_cost: 10 }] };
-  queue = { id: "event", workspace_id: "workspace-1", order_id: orderId, event_type: "order.created", attempts: 0, status: "pending" };
+  queue = { id: "event", workspace_id: "workspace-1", order_id: orderId, event_type: "order.created", attempts: 0, status: "pending", installation_id: installationId, idempotency_key: "fixture-event-key", created_at: "2026-12-10T19:00:00Z", payload: { snapshot_version: 1, installation_id: installationId, order: structuredClone(currentOrder), merchant: { workspace_id: "workspace-1", store_name: "Store", contact_phone: null } } };
   from.mockImplementation((table: string) => {
     const filters: Record<string, unknown> = {};
     const builder = {
-      select: () => builder, update: () => builder,
+      select: () => builder, update: (patch: Record<string, unknown>) => { if (table === "dafter_outbox_events" && patch["payload"]) queue["payload"] = patch["payload"]; return builder; },
       eq: (column: string, value: unknown) => { filters[column] = value; return builder; },
       maybeSingle: async () => {
         let data: unknown = null;
@@ -43,7 +44,7 @@ beforeEach(() => {
         if (table === "oauth_connections") data = { status: "connected", scopes: [] };
         if (table === "shipping_regions" && regionMapped) data = { dafter_delivery_zone_id: installationId };
         if (table === "dafter_workspace_installations" && active &&
-          (!filters["id"] || filters["id"] === installationId) && filters["workspace_id"] === "workspace-1") data = { id: installationId };
+          (!filters["id"] || filters["id"] === installationId) && filters["workspace_id"] === "workspace-1") data = { id: installationId, user_id: "admin-user" };
         return { data, error: null };
       },
       then: (resolve: (value: unknown) => unknown) => Promise.resolve({ error: null }).then(resolve),
@@ -51,6 +52,7 @@ beforeEach(() => {
     return builder;
   });
   rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+    if (name === "has_workspace_role") return { data: true, error: null };
     if (name === "claim_dafter_outbox_batch_v2") { queue.attempts++; return { data: [{ ...queue }], error: null }; }
     if (name === "settle_dafter_outbox_event_v2") {
       queue.status = String(args["p_status"]); backoff = Number(args["p_backoff_seconds"]);
@@ -120,6 +122,7 @@ describe("Dafter complete mocked lifecycle", () => {
   });
   it("prevents resending an inbound-origin order", async () => {
     await handleDafterWebhook(await incoming());
+    queue["payload"] = { snapshot_version: 1, installation_id: installationId, order: structuredClone(currentOrder), merchant: { workspace_id: "workspace-1", store_name: "Store", contact_phone: null } };
     expect((await processDafterOutboxBatch({ from, rpc })).sent).toBe(1);
     expect(fetch).not.toHaveBeenCalled();
   });

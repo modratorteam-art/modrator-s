@@ -1,1 +1,8 @@
-{}
+{
+  "crons": [
+    {
+      "path": "/api/public/cron/workflow-timeouts",
+      "schedule": "*/10 * * * *"
+    }
+  ]
+}

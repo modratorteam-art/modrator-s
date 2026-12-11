@@ -33,6 +33,15 @@ Server environment variables the new host needs:
 
 Nothing is stored in browser storage or local files.
 
+## Scheduled maintenance on Vercel
+- `vercel.json` requests `/api/public/cron/workflow-timeouts` every ten minutes (144 runs/day).
+- Deploy the complete application, not just its static UI, to Vercel; scheduled calls apply to production deployments only.
+- Configure a private `CRON_SECRET` in the production environment. Vercel supplies it as `Authorization: Bearer`; the handler rejects missing/wrong secrets and returns 503 when not configured.
+- The Vercel plan must support ten-minute schedules; do not assume Hobby supports this frequency. This file alone does not activate a schedule on Lovable or another host.
+- Other hosts need an external scheduler calling the same authenticated endpoint. Never put the secret in a URL or source code.
+- Existing event-driven maintenance remains enabled regardless of scheduled deployment.
+- Historical-order backfill is explicit and bounded (100 by default, maximum 500). It queues current snapshots only for orders with no previous outbox event; it never reconstructs historical versions or overwrites captured events. Configure product mappings before backfill and confirm before queuing real orders.
+
 ## If the stable URL itself must change
 1. Deploy the backend at the new URL with the same DB + env.
 2. Save the new URL in `/admin/meta` (the page warns which Meta fields to update).

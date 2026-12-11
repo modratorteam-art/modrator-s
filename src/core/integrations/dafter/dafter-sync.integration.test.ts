@@ -24,6 +24,7 @@ vi.mock("@/integrations/supabase/client.server", () => ({
   supabaseAdmin: { from: mockFrom, rpc: mockRpc },
 }));
 vi.mock("@/lib/dafter-client.server", () => ({ dafterAccessTokenForUser: mockToken }));
+vi.mock("@/lib/maintenance.server", () => ({ runEventMaintenance: async () => ({}) }));
 vi.mock("@/lib/dafter-config.server", () => ({ getOrGenerateDafterWebhookSecret: mockSecret }));
 
 const secret = "0123456789abcdef".repeat(4);
@@ -74,7 +75,9 @@ describe("Dafter integration mock", () => {
       responseBody: '{"received":true}',
     });
     expect(fetcher).toHaveBeenCalledOnce();
-    const [url, init] = fetcher.mock.calls[0]!;
+    const call = fetcher.mock.calls[0];
+    if (!call) throw new Error("Missing send");
+    const [url, init] = call;
     expect(url).toBe(DAFTER_OUTBOUND_URL);
     expect(init?.method).toBe("POST");
     const headers = new Headers(init?.headers);
@@ -107,8 +110,8 @@ describe("Dafter integration mock", () => {
     const mapped = mapDafterStatus(webhook.status, webhook.dafter_status);
     expect(mapped).toEqual({ status: "delivered", dafter_status: "delivered" });
     const update = {
-      status: mapped!.status,
-      dafter_status: mapped!.dafter_status,
+      status: mapped?.status,
+      dafter_status: mapped?.dafter_status,
       collected_amount: webhook.collected_amount,
       dafter_occurred_at: webhook.occurred_at,
       status_source: "dafter",
@@ -143,68 +146,20 @@ describe("Dafter integration mock", () => {
     expect(mockToken).not.toHaveBeenCalled();
   });
 
-  it("dispatches from the central service and persists success against the mocked database", async () => {
-    const storedOrder = { ...fixture, status_source: "automatic", workspace_id: "workspace-1" };
+  it("dispatches a saved snapshot through the same worker path", async () => {
+    const storedOrder = { ...fixture, workspace_id: "workspace-1", status: "pending", status_source: "manual" };
     mockFrom.mockImplementation((table: string) => {
-      if (table === "orders") {
-        return {
-          select: () => ({
-            eq: () => ({ maybeSingle: async () => ({ data: storedOrder, error: null }) }),
-          }),
-          update: () => ({ eq: () => ({ eq: async () => ({ error: null }) }) }),
-        };
-      }
-      if (table === "workspaces") {
-        return {
-          select: () => ({
-            eq: () => ({
-              maybeSingle: async () => ({
-                data: {
-                  id: "workspace-1",
-                  name: "Store",
-                  owner_id: "user-1",
-                  dafter_merchant_name: null,
-                  dafter_merchant_phone: null,
-                },
-                error: null,
-              }),
-            }),
-          }),
-        };
-      }
-      if (table === "dafter_outbox_events") {
-        return {
-          insert: () => ({
-            select: () => ({ single: async () => ({ data: { id: "outbox-1" }, error: null }) }),
-          }),
-          update: () => ({ eq: async () => ({ error: null }) }),
-        };
-      }
-      throw new Error(`unexpected table: ${table}`);
+      const builder = { select: () => builder, eq: () => builder, update: () => builder,
+        maybeSingle: async () => ({ data: table === "orders" ? storedOrder : table === "dafter_workspace_installations" ? { id: "install-1", user_id: "admin-1" } : { status: "connected" }, error: null }),
+        then: (resolve: (result: unknown) => unknown) => Promise.resolve({ error: null }).then(resolve) };
+      return builder;
     });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-        expect(String(input)).toBe(DAFTER_OUTBOUND_URL);
-        const headers = new Headers(init?.headers);
-        expect(headers.get("Authorization")).toBe("Bearer mocked-dafter-access-token");
-        expect(
-          await verifyDafterSignature(
-            String(init?.body),
-            headers.get("x-modrator-signature"),
-            secret,
-          ),
-        ).toBe(true);
-        return new Response('{"ok":true}', { status: 200 });
-      }),
-    );
-    await expect(dispatchOrderToDafter(fixture.id, "order.created")).resolves.toMatchObject({
-      ok: true,
-      eventId: "outbox-1",
-      responseStatus: 200,
-    });
-    expect(mockToken).toHaveBeenCalledWith("user-1");
-    expect(mockFrom).toHaveBeenCalledWith("dafter_outbox_events");
+    mockRpc.mockImplementation(async (name: string) => ({ data: name === "claim_dafter_order_event" ? [{ id: "outbox-1", order_id: fixture.id, workspace_id: "workspace-1", event_type: "order.created", attempts: 1,
+      idempotency_key: "event-key", installation_id: "install-1", created_at: "2026-12-11T01:00:00Z", payload: { snapshot_version: 1, installation_id: "install-1", order: storedOrder, merchant: { workspace_id: "workspace-1", store_name: "Store", contact_phone: null } } }] : true, error: null }));
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ok: true })));
+    expect(await dispatchOrderToDafter(fixture.id, "order.created")).toMatchObject({ ok: true, eventId: "outbox-1", responseStatus: 200 });
+    expect(mockToken).toHaveBeenCalledWith("admin-1");
+    vi.unstubAllGlobals();
   });
 
   it("rejects an invalid webhook signature before database access", async () => {

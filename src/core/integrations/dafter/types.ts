@@ -33,6 +33,8 @@ export interface DafterOutboundOrderPayload {
     quantity: number;
     sale_price: number | null;
     cost_price: number | null;
+    dafter_product_id?: string | null;
+    dafter_variant_id?: string | null;
   }>;
   financials: {
     items_subtotal: number;
@@ -41,6 +43,24 @@ export interface DafterOutboundOrderPayload {
   };
 }
 
+/** Additive envelope retains the existing order contract at the top level. */
+export type DafterOrderEnvelope = DafterOutboundOrderPayload & {
+  schema_version: 1;
+  event_id: string;
+  event_type: DafterOutboundEvent;
+  installation_id: string;
+  idempotency_key: string;
+  occurred_at: string;
+  data: DafterOutboundOrderPayload;
+};
+
+export type DafterOrderSnapshot = {
+  snapshot_version: 1;
+  installation_id: string | null;
+  order: DafterOrderSource & { workspace_id: string; status: string; status_source: string | null };
+  merchant: DafterMerchantSource;
+};
+
 export interface DafterInboundWebhookPayload {
   event_type: "order.status_changed";
   modrator_order_id: string;
@@ -48,6 +68,9 @@ export interface DafterInboundWebhookPayload {
   dafter_status: DafterStatus;
   collected_amount: number;
   occurred_at: string;
+  installation_id?: string;
+  event_id?: string;
+  idempotency_key?: string;
 }
 
 export interface DafterOrderSource {
@@ -78,6 +101,8 @@ export interface DafterOrderSource {
     quantity: number;
     unit_price: number | string | null;
     unit_cost: number | string | null;
+    dafter_product_id?: string | null;
+    dafter_variant_id?: string | null;
   }>;
 }
 

@@ -1,4 +1,4 @@
-// On-demand maintenance endpoint (no scheduler): a caller POSTs here (header x-cron-secret) to run maintenance (webhook recovery, send retries, idle auto-close, pixel events).
+// Authenticated maintenance: Vercel GET uses Bearer CRON_SECRET; manual POST also supports x-cron-secret.
 import { createFileRoute } from "@tanstack/react-router";
 
 async function safeEqual(a: string, b: string) {
@@ -25,7 +25,7 @@ export async function handleMaintenance(request: Request): Promise<Response> {
           return new Response("forbidden", { status: 403 });
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         try {
-          // Manual/on-demand trigger only; nothing schedules this route anymore (event-driven maintenance).
+          // Scheduled sweeps complement event-driven maintenance and share its durable leases.
           const { runEventMaintenance } = await import("@/lib/maintenance.server");
           return Response.json(await runEventMaintenance(supabaseAdmin, { force: true }));
         } catch (e) {

@@ -1,4 +1,17 @@
 # Roadmap
+## Current request — implement Dafter plan improvements
+- [x] Configure authenticated Vercel maintenance every ten minutes; document deployment prerequisites
+- [x] Add workspace-scoped product/variant mapping management in integrations
+- [x] Add bounded, idempotent administrative historical-order backfill without rebuilding existing events
+- [x] SQL, maintenance, schedule and transport regressions: 50 tests passed; current build OK
+- [ ] Signed-in mapping save/read and backfill UI — blocked: user-managed Supabase cannot mint a preview session; signed-out mobile/desktop redirects passed
+- [ ] Activate and observe production schedule — blocked: Vercel production deployment with eligible plan and CRON_SECRET required; no historical orders queued automatically
+## Dafter integration — reference items 6–10
+- [ ] Capture immutable order snapshots and signed event envelopes
+- [ ] Map catalog identities and validate financial/status transformations
+- [ ] Reject stale inbound changes and enforce installation/workspace isolation
+- [ ] Verify mock and database lifecycle, repair affected regression tests
+- [ ] Update only the populated reference workspace with verified implementation evidence
 ## Dafter integration — first five reference items
 - [ ] Repair outbox status constraint and recover the specified expired event
 - [ ] Support authenticated GET/POST maintenance and add Vercel scheduling

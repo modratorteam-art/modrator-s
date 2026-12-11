@@ -7,6 +7,7 @@ import type {
   DafterOutboundOrderPayload,
   DafterStatus,
   ModratorOrderStatus,
+  DafterOrderEnvelope,
 } from "./types";
 
 const STATUS_MAP: Record<
@@ -26,7 +27,7 @@ const STATUS_MAP: Record<
 const amount = (value: number | string | null | undefined): number => {
   if (value == null || value === "") return 0;
   const parsed = Number(value);
-  if (!Number.isFinite(parsed)) throw new Error("قيمة مالية غير صالحة في بيانات الطلب");
+  if (!Number.isFinite(parsed) || parsed < 0) throw new Error("قيمة مالية غير صالحة في بيانات الطلب");
   return parsed;
 };
 
@@ -54,6 +55,8 @@ export function toDafterOutboundOrderPayload(
   const customer = order.customers;
   const items = order.order_items.map((item) => {
     if (!item.item_id) throw new Error("معرّف الصنف غير محفوظ لأحد بنود الطلب");
+    if (!Number.isSafeInteger(item.quantity) || item.quantity < 1)
+      throw new Error("كمية الصنف غير صالحة");
     const mapped: DafterOutboundOrderPayload["items"][number] = {
       item_id: item.item_id,
       quantity: item.quantity,
@@ -61,6 +64,8 @@ export function toDafterOutboundOrderPayload(
       cost_price: item.unit_cost == null ? null : amount(item.unit_cost),
     };
     if (item.variant_id) mapped.variant_id = item.variant_id;
+    if (item.dafter_product_id) mapped.dafter_product_id = item.dafter_product_id;
+    if (item.dafter_variant_id) mapped.dafter_variant_id = item.dafter_variant_id;
     return mapped;
   });
   const hasAllSalePrices = items.every((item) => item.sale_price != null);
@@ -94,6 +99,17 @@ export function toDafterOutboundOrderPayload(
   };
 }
 
+export function buildDafterOrderEnvelope(
+  data: ReturnType<typeof toDafterOutboundOrderPayload>,
+  event: { id: string; installation_id: string; idempotency_key: string; created_at: string },
+): DafterOrderEnvelope {
+  if (!event.id || !event.installation_id || !event.idempotency_key || !Number.isFinite(Date.parse(event.created_at)))
+    throw new Error("بيانات غلاف الحدث غير مكتملة");
+  return { ...data, schema_version: 1, event_id: event.id, event_type: data.event,
+    installation_id: event.installation_id, idempotency_key: event.idempotency_key,
+    occurred_at: event.created_at, data };
+}
+
 export function parseDafterInboundWebhookPayload(value: unknown): DafterInboundWebhookPayload {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("حمولة Dafter غير صالحة");
@@ -120,7 +136,22 @@ export function parseDafterInboundWebhookPayload(value: unknown): DafterInboundW
   if (typeof occurred !== "string" || !Number.isFinite(Date.parse(occurred))) {
     throw new Error("توقيت حدث Dafter غير صالح");
   }
+  const identity: { installation_id?: string; event_id?: string; idempotency_key?: string } = {};
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  for (const key of ["installation_id", "event_id"] as const) {
+    const value = payload[key];
+    if (value !== undefined) {
+      if (typeof value !== "string" || !uuid.test(value)) throw new Error("معرف الحدث أو التثبيت غير صالح");
+      identity[key] = value;
+    }
+  }
+  if (payload["idempotency_key"] !== undefined) {
+    const key = payload["idempotency_key"];
+    if (typeof key !== "string" || key.length < 1 || key.length > 200) throw new Error("مفتاح الحدث غير صالح");
+    identity.idempotency_key = key;
+  }
   return {
+    ...identity,
     event_type: "order.status_changed",
     modrator_order_id: id,
     status: status as DafterGeneralStatus,

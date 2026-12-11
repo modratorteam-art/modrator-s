@@ -14,6 +14,7 @@ vi.mock("@/integrations/supabase/client.server", () => ({
 vi.mock("@/lib/dafter-config.server", () => ({
   getConfiguredDafterWebhookSecret: mockSecret,
 }));
+vi.mock("@/lib/maintenance.server", () => ({ runEventMaintenance: vi.fn(async () => ({})) }));
 
 const secret = "webhook-test-secret-0123456789";
 const installationId = "44444444-4444-4444-8444-444444444444";
@@ -133,7 +134,9 @@ describe("Dafter delivery catalog webhook route", () => {
       applied: true,
     });
     expect(mockRpc).toHaveBeenCalledOnce();
-    const [rpcName, args] = mockRpc.mock.calls[0]!;
+    const call = mockRpc.mock.calls[0];
+    if (!call) throw new Error("Missing catalog RPC call");
+    const [rpcName, args] = call;
     expect(rpcName).toBe("apply_dafter_delivery_catalog_event");
     expect(args).toMatchObject({
       p_workspace_id: "66666666-6666-4666-8666-666666666666",
@@ -143,7 +146,7 @@ describe("Dafter delivery catalog webhook route", () => {
       p_event_type: "governorate.upsert",
       p_payload: event,
     });
-    expect(args.p_payload_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(args["p_payload_hash"]).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it("acknowledges duplicate retries safely and reports stale versions as accepted but unapplied", async () => {

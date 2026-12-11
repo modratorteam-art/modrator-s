@@ -13,12 +13,17 @@ import {
   startDafterConnection,
 } from "@/lib/dafter-client.functions";
 import { DafterWebhookSettings } from "@/components/app/dafter-webhook-settings";
+import { DafterProductMappings } from "@/components/app/dafter-product-mappings";
 
 export const Route = createFileRoute("/_authenticated/app/integrations")({
   head: () => ({
     meta: [
       { title: "التكاملات — Modrator" },
       { name: "description", content: "إدارة ربط حسابك الشخصي في Modrator مع التطبيقات الخارجية" },
+      { property: "og:title", content: "التكاملات — Modrator" },
+      { property: "og:description", content: "ربط حساب دفتر والمنتجات وتجهيز الطلبات القديمة في مساحة عملك." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: PersonalIntegrations,
@@ -172,6 +177,7 @@ function PersonalIntegrations() {
 
       <DafterWebhookSettings />
       <DafterDeliveryCatalog />
+      <DafterProductMappings />
 
       <section className="rounded-xl border bg-card p-4 sm:p-5">
         <div className="mb-3 flex items-center gap-2">
