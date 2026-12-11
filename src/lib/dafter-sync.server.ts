@@ -6,6 +6,8 @@ import { getOrGenerateDafterWebhookSecret } from "@/lib/dafter-config.server";
 import { createDafterSignature } from "@/core/integrations/dafter/signature";
 
 export const DAFTER_OUTBOUND_URL = "https://makhzan-shahn-asaasy.vercel.app/api/public/integrations/modrator/orders";
+export const DAFTER_OUTBOX_MAX_ATTEMPTS = 8;
+export const FATAL_HTTP_STATUSES = new Set([400, 401, 403, 404, 422]);
 
 export function getDafterOutboundUrl(): string {
   const configured = process.env["DAFTER_OUTBOUND_URL"];
@@ -109,8 +111,22 @@ async function sendEvent(db: any, event: OutboxEvent): Promise<DafterDispatchRes
     return { ok: true, eventId: event.id, responseStatus, responseBody: response.responseBody };
   } catch (error) {
     const message = error instanceof Error ? error.message : "فشل إرسال حدث Dafter";
-    const settled = await db.rpc("settle_dafter_outbox_event_v2", { p_event_id: event.id, p_status: "failed", p_error: message.slice(0, 500), p_response_status: responseStatus, p_backoff_seconds: retryDelaySeconds(event.attempts) });
-    if (settled.error || settled.data !== true) console.error("Dafter outbox settlement failed", settled.error?.code ?? "lease expired");
+    const quarantined = event.attempts >= DAFTER_OUTBOX_MAX_ATTEMPTS
+      || (responseStatus !== null && FATAL_HTTP_STATUSES.has(responseStatus));
+    const settled = await db.rpc("settle_dafter_outbox_event_v2", {
+      p_event_id: event.id,
+      p_status: "failed",
+      p_error: (quarantined ? `Quarantined (DLQ): ${message}` : message).slice(0, 500),
+      p_response_status: responseStatus,
+      p_backoff_seconds: quarantined ? 86400 : retryDelaySeconds(event.attempts),
+    });
+    if (settled.error || settled.data !== true) {
+      console.error("Dafter outbox settlement failed", settled.error?.code ?? "lease expired");
+    } else if (quarantined) {
+      const isolated = await db.from("dafter_outbox_events").update({ next_attempt_at: "infinity" })
+        .eq("id", event.id).eq("workspace_id", event.workspace_id).eq("status", "failed");
+      if (isolated.error) console.error("Dafter outbox quarantine failed", isolated.error.code ?? "unknown error");
+    }
     throw new Error(message);
   }
 }

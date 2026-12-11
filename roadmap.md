@@ -1,4 +1,10 @@
 # Roadmap
+## Current request — Dafter DLQ and reference items 16–20
+- [x] Inspect the current outbox settlement path and preserve items 16–19 without code changes
+- [x] Quarantine events after 8 attempts or fatal HTTP 400/401/403/404/422 responses
+- [x] Add and run focused DLQ tests plus the full Dafter integration suite: 117 tests passed in 12 files
+- [x] Update only ours-section reference items 16–20 with verified evidence, preserving original text
+- [x] Verify 40 persisted rows across 8 workspaces, idempotency, build status, and close each task explicitly
 ## Current request — reference items 11–15
 - [ ] Verify current Dafter tests, database structures and original four-field contents
 - [ ] Update only ours-section items 11–15 in all existing workspaces, preserving original information and recording evidence

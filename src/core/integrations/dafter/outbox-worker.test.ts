@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DAFTER_OUTBOUND_URL, getDafterOutboundUrl, processDafterOutboxBatch } from "@/lib/dafter-sync.server";
+import { DAFTER_OUTBOX_MAX_ATTEMPTS, DAFTER_OUTBOUND_URL, FATAL_HTTP_STATUSES, getDafterOutboundUrl, processDafterOutboxBatch } from "@/lib/dafter-sync.server";
 import { verifyDafterSignature } from "./signature";
 const { from, rpc, token, secret } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), token: vi.fn(), secret: vi.fn() }));
 vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: { from, rpc } }));
@@ -17,6 +17,8 @@ let role: boolean;
 let saveError: boolean;
 let saved: Record<string, unknown> | null;
 let filters: Record<string, unknown>;
+let quarantineUpdate: Record<string, unknown> | null;
+let quarantineFilters: Record<string, unknown>;
 const settle = () => rpc.mock.calls.find(([name]) => name === "settle_dafter_outbox_event_v2")?.[1];
 beforeEach(() => {
   event = { id: "event-1", workspace_id: "workspace-1", order_id: "order-1", event_type: "order.created", attempts: 3,
@@ -24,10 +26,21 @@ beforeEach(() => {
     payload: { snapshot_version: 1, installation_id: "install-1", order: structuredClone(order), merchant } };
   installation = { id: "install-1", user_id: "admin-not-owner", status: "active" };
   connection = { status: "connected", scopes: [] }; role = true; saveError = false; saved = null; filters = {};
+  quarantineUpdate = null; quarantineFilters = {};
   from.mockReset(); rpc.mockReset(); token.mockReset().mockResolvedValue("fixture-token"); secret.mockReset().mockResolvedValue(signatureMaterial);
   from.mockImplementation((table: string) => {
-    const builder = { select: () => builder, eq: (key: string, value: unknown) => { if (table === "dafter_workspace_installations") filters[key] = value; return builder; },
-      update: (patch: Record<string, unknown>) => { saved = patch; return builder; },
+    const builder = { select: () => builder, eq: (key: string, value: unknown) => {
+      if (table === "dafter_workspace_installations") filters[key] = value;
+      if (table === "dafter_outbox_events" && quarantineUpdate) quarantineFilters[key] = value;
+      return builder;
+    },
+      update: (patch: Record<string, unknown>) => {
+        saved = patch;
+        if (table === "dafter_outbox_events" && "next_attempt_at" in patch) {
+          quarantineUpdate = patch; quarantineFilters = {};
+        }
+        return builder;
+      },
       maybeSingle: async () => ({ data: table === "dafter_workspace_installations" ? installation : connection, error: null }),
       then: (resolve: (value: unknown) => unknown) => Promise.resolve({ error: saveError ? { code: "XX000" } : null }).then(resolve) };
     return builder;
@@ -68,6 +81,33 @@ describe("snapshot-based Dafter outbox", () => {
     const first = String(vi.mocked(fetch).mock.calls[0]?.[1]?.body); expect(saved).not.toBeNull();
     event["payload"] = saved?.["payload"]; event["attempts"] = 4; await run();
     expect(String(vi.mocked(fetch).mock.calls[1]?.[1]?.body)).toBe(first); expect(settle()).toMatchObject({ p_status: "failed", p_response_status: 503, p_backoff_seconds: 120 });
+  });
+  it("quarantines an event after the eighth failed attempt", async () => {
+    event["attempts"] = DAFTER_OUTBOX_MAX_ATTEMPTS;
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("still unavailable", { status: 503 }));
+    expect(await run()).toEqual({ claimed: 1, sent: 0, failed: 1 });
+    expect(settle()).toMatchObject({
+      p_status: "failed", p_response_status: 503, p_backoff_seconds: 86400,
+    });
+    expect(String(settle()?.["p_error"])).toContain("Quarantined (DLQ):");
+    expect(quarantineUpdate).toEqual({ next_attempt_at: "infinity" });
+    expect(quarantineFilters).toEqual({ id: "event-1", workspace_id: "workspace-1", status: "failed" });
+  });
+  it.each([...FATAL_HTTP_STATUSES])("quarantines fatal HTTP %i on the first attempt", async (status) => {
+    event["attempts"] = 1;
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("permanent rejection", { status }));
+    expect(await run()).toEqual({ claimed: 1, sent: 0, failed: 1 });
+    expect(settle()).toMatchObject({
+      p_status: "failed", p_response_status: status, p_backoff_seconds: 86400,
+    });
+    expect(String(settle()?.["p_error"])).toContain(`Quarantined (DLQ): رفض Dafter الطلب برمز HTTP ${status}`);
+    expect(quarantineUpdate).toEqual({ next_attempt_at: "infinity" });
+  });
+  it("keeps HTTP 429 eligible for retry instead of quarantining it", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("rate limited", { status: 429 }));
+    await run();
+    expect(settle()).toMatchObject({ p_status: "failed", p_response_status: 429, p_backoff_seconds: 120 });
+    expect(quarantineUpdate).toBeNull();
   });
   it("does not fabricate a snapshot for legacy null events", async () => {
     event["payload"] = null; expect((await run()).failed).toBe(1); expect(fetch).not.toHaveBeenCalled(); expect(from).not.toHaveBeenCalled();

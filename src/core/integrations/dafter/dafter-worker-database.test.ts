@@ -140,6 +140,25 @@ describe("Dafter queue and order-update database functions", () => {
     expect(retried.rows).toEqual([{ id, attempts: 2 }]);
   });
 
+  it("never claims an event quarantined at infinity", async () => {
+    await db.query(
+      `insert into public.dafter_outbox_events(
+        workspace_id,order_id,event_type,status,attempts,next_attempt_at,last_error
+       ) values ($1,$2,'order.created','failed',8,'infinity','Quarantined (DLQ): permanent rejection')`,
+      [WORKSPACE_A, ORDER_A],
+    );
+    const claimed = await db.query("select id from public.claim_dafter_outbox_batch_v2(10,300)");
+    expect(claimed.rows).toHaveLength(0);
+    const stored = await db.query<{ attempts: number; last_error: string }>(
+      "select attempts,last_error from public.dafter_outbox_events where workspace_id=$1",
+      [WORKSPACE_A],
+    );
+    expect(stored.rows[0]).toEqual({
+      attempts: 8,
+      last_error: "Quarantined (DLQ): permanent rejection",
+    });
+  });
+
   it("updates an order and records workspace and installation in one atomic RPC", async () => {
     await db.query(
       "insert into public.dafter_workspace_installations(id,workspace_id,user_id,status) values ($1,$2,$3,'active')",
