@@ -4,6 +4,13 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { scopeKey, type Scope } from "./scope";
 import { manualStatusPatch } from "./manual-edit";
+import { syncOrderWithDafter } from "./dafter-sync.functions";
+
+/** Trigger: every saved order change is pushed to Dafter at once (no scheduler). A workspace without an
+ *  active Dafter link simply fails quietly here; the outbox keeps any failed attempt for the next trigger. */
+function pushOrderChange(workspaceId: string, orderId: string) {
+  void syncOrderWithDafter({ data: { workspaceId, orderId } }).catch(() => null);
+}
 
 type T = Database["public"]["Tables"];
 
@@ -78,6 +85,7 @@ export function useUpdateOrder(s: Scope) {
       const rows = must(await supabase.from("orders").update({ ...manualStatusPatch(v.prevStatus, status), ...rest })
         .eq("id", v.id).eq("workspace_id", s.workspaceId).select("id"));
       if (!rows?.length) throw new Error("لا تملك صلاحية التعديل");
+      pushOrderChange(s.workspaceId, v.id);
     },
     onSuccess: () => invalidateOps(qc, s),
   });
@@ -92,7 +100,7 @@ export function useImportOrderStatuses(s: Scope) {
       for (const c of changes) {
         const r = await supabase.from("orders").update(manualStatusPatch(c.from, c.to))
           .eq("id", c.id).eq("workspace_id", s.workspaceId).eq("status", c.from).select("id");
-        if (r.error || !r.data?.length) failed++; else applied++;
+        if (r.error || !r.data?.length) failed++; else { applied++; pushOrderChange(s.workspaceId, c.id); }
       }
       return { applied, failed };
     },

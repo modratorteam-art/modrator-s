@@ -118,6 +118,9 @@ export async function handleDafterDeliveryCatalogWebhook(request: Request): Prom
   if (outcome.reason === "stale_version") {
     return json({ accepted: true, applied: false, reason: "stale_version" }, 409);
   }
+  const { afterResponse } = await import("@/lib/background.server");
+  const { runEventMaintenance } = await import("@/lib/maintenance.server");
+  await afterResponse(request, "dafter.maintenance", () => runEventMaintenance(supabaseAdmin));
   return json(
     {
       accepted: true,

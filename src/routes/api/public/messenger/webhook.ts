@@ -38,7 +38,7 @@ export const Route = createFileRoute("/api/public/messenger/webhook")({
         try {
           const row = await storeWebhook(supabaseAdmin, { channel: "messenger", deliveryId: deliveryKey ? deliveryKey.slice(0, 500) : `h:${hash}`, event: "messenger.page", payload });
           // Durably stored first; processing runs after the ACK. Failures stay pending and the scheduled recovery retries them.
-          if (row.status === "pending") await afterResponse(request, "messenger.process", () => processWebhookRow(supabaseAdmin, row.id));
+          if (row.status === "pending") await afterResponse(request, "messenger.process", async () => { await processWebhookRow(supabaseAdmin, row.id); const { runEventMaintenance } = await import("@/lib/maintenance.server"); await runEventMaintenance(supabaseAdmin); });
           metric("webhook.ack", { channel: "messenger", ms: Date.now() - t0 });
         } catch (e) {
           console.error("messenger webhook store failed", e instanceof Error ? e.message : e);

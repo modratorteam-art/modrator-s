@@ -1,4 +1,4 @@
-// Scheduled callback: an external scheduler POSTs here (header x-cron-secret) to run maintenance (webhook recovery, send retries, idle auto-close, pixel events).
+// On-demand maintenance endpoint (no scheduler): a caller POSTs here (header x-cron-secret) to run maintenance (webhook recovery, send retries, idle auto-close, pixel events).
 import { createFileRoute } from "@tanstack/react-router";
 
 async function safeEqual(a: string, b: string) {
@@ -25,28 +25,9 @@ export async function handleMaintenance(request: Request): Promise<Response> {
           return new Response("forbidden", { status: 403 });
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         try {
-          // Maintenance lives here, never on the webhook path: due webhook rows, send retries, idle auto-close.
-          const { recoverDue } = await import("@/lib/channels.server");
-          const rec = await recoverDue(supabaseAdmin, 25).catch((e) => {
-            console.error("recovery sweep failed", e instanceof Error ? e.message : e);
-            return null;
-          });
-          const { dispatchPixelEvents } = await import("@/lib/pixel.server");
-          const pixel = await dispatchPixelEvents(supabaseAdmin, { limit: 100 }).catch((e) => {
-            console.error("pixel sweep failed", e instanceof Error ? e.message : e);
-            return null;
-          });
-          const { processDafterOutboxBatch } = await import("@/lib/dafter-sync.server");
-          const dafter = await processDafterOutboxBatch(supabaseAdmin, 25).catch((e) => {
-            console.error("Dafter outbox sweep failed", e instanceof Error ? e.message : e);
-            return null;
-          });
-          return Response.json({
-            checkedAt: new Date().toISOString(),
-            recovered: rec,
-            pixel,
-            dafter,
-          });
+          // Manual/on-demand trigger only; nothing schedules this route anymore (event-driven maintenance).
+          const { runEventMaintenance } = await import("@/lib/maintenance.server");
+          return Response.json(await runEventMaintenance(supabaseAdmin, { force: true }));
         } catch (e) {
           console.error("maintenance sweep failed", e instanceof Error ? e.message : e);
           return new Response("error", { status: 500 });

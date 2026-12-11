@@ -66,7 +66,7 @@ export const Route = createFileRoute("/api/public/whatsapp/webhook")({
         }
         if (row.status === "pending" && (event === "whatsapp.message" || event === "whatsapp.status")) {
           // Stored durably; processing runs after the ACK and the scheduled recovery retries failures.
-          await afterResponse(request, "whatsapp.process", () => processWebhookRow(supabaseAdmin, row.id));
+          await afterResponse(request, "whatsapp.process", async () => { await processWebhookRow(supabaseAdmin, row.id); const { runEventMaintenance } = await import("@/lib/maintenance.server"); await runEventMaintenance(supabaseAdmin); });
         } else if (row.status === "pending") {
           try {
             if (event === "whatsapp.smb_message_echoes") await ingestEchoes(supabaseAdmin, payload);

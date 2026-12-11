@@ -93,6 +93,10 @@ export async function handleDafterWebhook(request: Request): Promise<Response> {
     console.error("Dafter order update RPC failed", applyError.code ?? "unknown");
     return json({ error: "failed to apply order update" }, 500);
   }
+  // Trigger: an inbound Dafter change drains our pending outbound events right away.
+  const { afterResponse } = await import("@/lib/background.server");
+  const { runEventMaintenance } = await import("@/lib/maintenance.server");
+  await afterResponse(request, "dafter.maintenance", () => runEventMaintenance(supabaseAdmin));
   return json({ ok: true, order_id: order.id, duplicate: applied?.duplicate === true }, 200);
 }
 
