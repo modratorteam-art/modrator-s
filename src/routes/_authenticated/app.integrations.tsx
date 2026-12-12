@@ -15,6 +15,8 @@ import {
 import { DafterWebhookSettings } from "@/components/app/dafter-webhook-settings";
 import { DafterCredentialsSettings } from "@/components/app/dafter-credentials-settings";
 import { DafterProductMappings } from "@/components/app/dafter-product-mappings";
+import { accountQuery } from "@/lib/account";
+import { hasDafterOrderWriteScope } from "@/core/integrations/dafter/scopes";
 
 export const Route = createFileRoute("/_authenticated/app/integrations")({
   head: () => ({
@@ -42,6 +44,8 @@ function dateLabel(value: string | null | undefined): string {
 
 function PersonalIntegrations() {
   const queryClient = useQueryClient();
+  const account = useQuery(accountQuery);
+  const workspace = account.data?.activeWorkspace ?? null;
   const connection = useQuery({
     queryKey: connectionQueryKey,
     queryFn: () => getDafterConnection(),
@@ -53,7 +57,10 @@ function PersonalIntegrations() {
     retry: false,
   });
   const start = useMutation({
-    mutationFn: () => startDafterConnection(),
+    mutationFn: () => {
+      if (!workspace) throw new Error("اختر مساحة عمل أولاً");
+      return startDafterConnection({ data: { workspaceId: workspace.id } });
+    },
     onSuccess: ({ authorizeUrl }) => window.location.assign(authorizeUrl),
     onError: (error) => toast.error(error.message),
   });
@@ -77,6 +84,7 @@ function PersonalIntegrations() {
   const isConnected =
     current?.status === "connected" &&
     (!current.expires_at || Date.parse(current.expires_at) > Date.now());
+  const needsOrderScope = isConnected && !hasDafterOrderWriteScope(current?.scopes);
 
   return (
     <div dir="rtl" className="space-y-4">
@@ -122,7 +130,7 @@ function PersonalIntegrations() {
             )}
           </div>
           <div className="flex shrink-0 flex-col gap-2 sm:w-auto">
-            {isConnected ? (
+            {isConnected && !needsOrderScope ? (
               <Button
                 variant="outline"
                 disabled={disconnect.isPending}

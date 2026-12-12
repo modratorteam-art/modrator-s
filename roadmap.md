@@ -1,4 +1,8 @@
 # Roadmap
+## Current request — Dafter order-write authorization
+- [ ] Request `orders:write` and bind OAuth approval to the active workspace installation
+- [ ] Show when an older connection needs reauthorization and block order sending without the scope
+- [ ] Run focused scope/outbox tests and verify the build; real Dafter reauthorization remains a user action
 ## Current request — remove scheduled maintenance
 - [x] Remove Vercel schedule and obsolete maintenance endpoint while preserving event-driven hooks
 - [x] Replace schedule expectations and update deployment instructions and architecture rules

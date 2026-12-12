@@ -4,6 +4,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { dafterAccessTokenForUser } from "@/lib/dafter-client.server";
 import { getOrGenerateDafterWebhookSecret } from "@/lib/dafter-config.server";
 import { createDafterSignature } from "@/core/integrations/dafter/signature";
+import { hasDafterOrderWriteScope } from "@/core/integrations/dafter/scopes";
 
 export const DAFTER_OUTBOUND_URL = "https://makhzan-shahn-asaasy.vercel.app/api/public/integrations/modrator/orders";
 export const DAFTER_OUTBOX_MAX_ATTEMPTS = 8;
@@ -83,6 +84,8 @@ async function sendEvent(db: any, event: OutboxEvent): Promise<DafterDispatchRes
     ]);
     if (role.error || role.data !== true) throw new Error("صاحب تثبيت دفتر لم يعد مديراً لهذه المساحة");
     if (connection.error || connection.data?.status !== "connected") throw new Error("اتصال Dafter لصاحب التثبيت غير نشط");
+    if (!hasDafterOrderWriteScope(connection.data.scopes))
+      throw new Error("اتصال Dafter يحتاج إعادة الربط بصلاحية orders:write");
 
     if (snapshot?.order.shipping_regions?.dafter_delivery_zone_id) {
       const { data: zone, error } = await db.from("dafter_delivery_zones").select("id,governorate_id")

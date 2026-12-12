@@ -1,5 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import {
+  DAFTER_OAUTH_SCOPE,
+  DAFTER_OAUTH_SCOPES,
+  hasDafterOrderWriteScope,
+} from "@/core/integrations/dafter/scopes";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { randomBase64Url, sha256Base64Url, sha256Hex } from "@/lib/oauth-core";
 import { oauthDb } from "@/lib/oauth-provider.server";
@@ -30,22 +35,59 @@ export const getDafterConnection = createServerFn({ method: "GET" })
 
 export const startDafterConnection = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
+  .inputValidator(z.object({ workspaceId: z.string().uuid() }))
+  .handler(async ({ context, data }) => {
     const config = await (await import("@/lib/dafter-config.server")).getDafterConfig();
     if (!config) throw new Error("تكامل Dafter غير مهيأ بعد؛ يجب إعداد بيانات OAuth الخادمية");
+    const { data: canManage, error: roleError } = await context.supabase.rpc("has_workspace_role", {
+      _ws: data.workspaceId,
+      _user: context.userId,
+      _roles: ["owner", "admin"],
+    });
+    if (roleError || !canManage) throw new Error("يتطلب ربط Dafter دور المالك أو المدير");
+
+    const db = await oauthDb();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const admin = db as any;
+    const { data: existing, error: installationReadError } = await admin
+      .from("dafter_workspace_installations")
+      .select("id,user_id,status")
+      .eq("workspace_id", data.workspaceId)
+      .maybeSingle();
+    if (installationReadError) throw new Error("تعذر فحص ربط مساحة العمل");
+    if (existing && existing.user_id !== context.userId) {
+      throw new Error("ربط Dafter لهذه المساحة مملوك لحساب آخر؛ يجب أن يجدده صاحبه");
+    }
+    let installationId = existing?.id as string | undefined;
+    if (!installationId) {
+      const { data: created, error: installationCreateError } = await admin
+        .from("dafter_workspace_installations")
+        .insert({ workspace_id: data.workspaceId, user_id: context.userId, status: "pending" })
+        .select("id")
+        .single();
+      if (installationCreateError || !created) throw new Error("تعذر إنشاء معرّف تثبيت Dafter");
+      installationId = created.id as string;
+    } else if (existing.status === "revoked") {
+      const { error: reopenError } = await admin
+        .from("dafter_workspace_installations")
+        .update({ status: "pending", updated_at: new Date().toISOString() })
+        .eq("id", installationId)
+        .eq("user_id", context.userId);
+      if (reopenError) throw new Error("تعذر إعادة فتح ربط Dafter للمساحة");
+    }
+
     const state = randomBase64Url(32);
     const verifier = randomBase64Url(32);
     const challenge = await sha256Base64Url(verifier);
     const { vaultSeal } = await import("@/lib/vault.server");
     const verifierBox = await vaultSeal(verifier);
-    const db = await oauthDb();
     const now = Date.now();
     const { error } = await db.from("oauth_client_states").insert({
       state_hash: await sha256Hex(state),
       user_id: context.userId,
       code_verifier_ciphertext: verifierBox.ciphertext,
       code_verifier_iv: verifierBox.iv,
-      requested_scopes: ["user:profile", "delivery_catalog:read"],
+      requested_scopes: [...DAFTER_OAUTH_SCOPES],
       expires_at: new Date(now + 15 * 60_000).toISOString(),
     });
     if (error) throw new Error("تعذر بدء جلسة الربط؛ أعد المحاولة");
@@ -55,7 +97,8 @@ export const startDafterConnection = createServerFn({ method: "POST" })
     authorize.searchParams.set("redirect_uri", config.redirectUri);
     authorize.searchParams.set("response_type", "code");
     authorize.searchParams.set("state", state);
-    authorize.searchParams.set("scope", "user:profile delivery_catalog:read");
+    authorize.searchParams.set("scope", DAFTER_OAUTH_SCOPE);
+    authorize.searchParams.set("installation_id", installationId);
     authorize.searchParams.set("code_challenge", challenge);
     authorize.searchParams.set("code_challenge_method", "S256");
     return { authorizeUrl: authorize.toString() };
@@ -178,6 +221,7 @@ export const getDafterDeliveryWorkspaceSetup = createServerFn({ method: "GET" })
     return {
       connected: connection.data?.status === "connected",
       hasDeliveryScope: scopes.includes("delivery_catalog:read"),
+      hasOrdersScope: hasDafterOrderWriteScope(scopes),
       accountLabel: connection.data?.remote_account_label ?? null,
       installation: installation.data,
       governorates: governorates.data ?? [],
@@ -207,8 +251,11 @@ export const createDafterDeliveryWorkspaceInstallation = createServerFn({ method
     if (connectionError || connection?.status !== "connected") {
       throw new Error("اربط حساب Dafter أولاً");
     }
-    if (!(connection.scopes as string[] | null)?.includes("delivery_catalog:read")) {
-      throw new Error("أعد تفويض Dafter مع صلاحية delivery_catalog:read أولاً");
+    if (
+      !(connection.scopes as string[] | null)?.includes("delivery_catalog:read") ||
+      !hasDafterOrderWriteScope(connection.scopes)
+    ) {
+      throw new Error("أعد تفويض Dafter بصلاحيتي delivery_catalog:read وorders:write أولاً");
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -243,6 +290,20 @@ export const activateDafterDeliveryWorkspaceInstallation = createServerFn({ meth
     // Activation only authorizes the one mapped installation. The endpoint remains globally
     // closed until operations explicitly configures DAFTER_DELIVERY_CATALOG_WEBHOOK_ENABLED.
     const db = await oauthDb();
+    const { data: connection, error: connectionError } = await db
+      .from("oauth_connections")
+      .select("status,scopes")
+      .eq("user_id", context.userId)
+      .eq("provider", "dafter")
+      .maybeSingle();
+    if (
+      connectionError ||
+      !connection ||
+      connection.status !== "connected" ||
+      !hasDafterOrderWriteScope(connection.scopes)
+    ) {
+      throw new Error("أعد تفويض Dafter بصلاحية orders:write قبل تفعيل إرسال الطلبات");
+    }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const admin = db as any;
     const { data: row, error } = await admin

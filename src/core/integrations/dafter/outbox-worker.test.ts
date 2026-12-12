@@ -25,7 +25,7 @@ beforeEach(() => {
     installation_id: "install-1", idempotency_key: "modrator:order-event:event-1", created_at: "2026-12-11T01:00:00Z",
     payload: { snapshot_version: 1, installation_id: "install-1", order: structuredClone(order), merchant } };
   installation = { id: "install-1", user_id: "admin-not-owner", status: "active" };
-  connection = { status: "connected", scopes: [] }; role = true; saveError = false; saved = null; filters = {};
+  connection = { status: "connected", scopes: ["orders:write"] }; role = true; saveError = false; saved = null; filters = {};
   quarantineUpdate = null; quarantineFilters = {};
   from.mockReset(); rpc.mockReset(); token.mockReset().mockResolvedValue("fixture-token"); secret.mockReset().mockResolvedValue(signatureMaterial);
   from.mockImplementation((table: string) => {
@@ -119,6 +119,13 @@ describe("snapshot-based Dafter outbox", () => {
   it("does not send when the installation is missing", async () => { installation = null; await run(); expect(token).not.toHaveBeenCalled(); });
   it("does not send after the installer loses workspace admin membership", async () => { role = false; await run(); expect(token).not.toHaveBeenCalled(); });
   it("does not send through a disconnected account", async () => { connection = { status: "revoked" }; await run(); expect(token).not.toHaveBeenCalled(); });
+  it("requires orders:write before sending an order", async () => {
+    connection = { status: "connected", scopes: ["user:profile", "delivery_catalog:read"] };
+    expect(await run()).toEqual({ claimed: 1, sent: 0, failed: 1 });
+    expect(token).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(String(settle()?.["p_error"])).toContain("orders:write");
+  });
   it("does not send until the envelope has persisted", async () => { saveError = true; await run(); expect(fetch).not.toHaveBeenCalled(); });
   it("settles network failures with exponential backoff", async () => {
     vi.mocked(fetch).mockRejectedValueOnce(new TypeError("network unavailable")); await run(); expect(settle()).toMatchObject({ p_status: "failed", p_backoff_seconds: 120 });

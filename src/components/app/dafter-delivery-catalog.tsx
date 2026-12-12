@@ -27,7 +27,8 @@ export function DafterDeliveryCatalog() {
     retry: false,
   });
   const authorize = useMutation({
-    mutationFn: () => startDafterConnection(),
+    mutationFn: () =>
+      startDafterConnection({ data: { workspaceId: workspace!.id } }),
     onSuccess: ({ authorizeUrl }) => window.location.assign(authorizeUrl),
     onError: (error) => toast.error(error.message),
   });
@@ -139,11 +140,11 @@ export function DafterDeliveryCatalog() {
         </p>
       ) : (
         <div className="mt-4 space-y-3">
-          {!state?.connected || !state.hasDeliveryScope ? (
+          {!state?.connected || !state.hasDeliveryScope || !state.hasOrdersScope ? (
             <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
               <p className="text-sm">
-                يلزم تفويض OAuth من Dafter مع النطاق `delivery_catalog:read`؛ يظل `user:profile`
-                نطاقًا منفصلًا.
+                يلزم تجديد موافقة Dafter لتشمل قراءة مناطق التوصيل وإنشاء الطلبات. سيربط التفويض
+                هذه المساحة بمعرّف التثبيت نفسه.
               </p>
               <Button
                 className="mt-3"
@@ -217,7 +218,8 @@ export function DafterDeliveryCatalog() {
               {canManage &&
                 installation.status !== "revoked" &&
                 state?.connected &&
-                state.hasDeliveryScope && (
+                state.hasDeliveryScope &&
+                state.hasOrdersScope && (
                   <div className="space-y-2">
                     <p className="text-sm">
                       {installation.initial_sync_complete
