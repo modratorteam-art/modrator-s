@@ -33,13 +33,11 @@ Server environment variables the new host needs:
 
 Nothing is stored in browser storage or local files.
 
-## Scheduled maintenance on Vercel
-- `vercel.json` requests `/api/public/cron/workflow-timeouts` every ten minutes (144 runs/day).
-- Deploy the complete application, not just its static UI, to Vercel; scheduled calls apply to production deployments only.
-- Configure a private `CRON_SECRET` in the production environment. Vercel supplies it as `Authorization: Bearer`; the handler rejects missing/wrong secrets and returns 503 when not configured.
-- The Vercel plan must support ten-minute schedules; do not assume Hobby supports this frequency. This file alone does not activate a schedule on Lovable or another host.
-- Other hosts need an external scheduler calling the same authenticated endpoint. Never put the secret in a URL or source code.
-- Existing event-driven maintenance remains enabled regardless of scheduled deployment.
+## Event-driven maintenance on every host
+- Deploy the complete application, not just its static UI.
+- Incoming Messenger, WhatsApp and Dafter webhooks and outgoing order changes invoke the existing maintenance worker. It drains due retries and the durable outbox without a recurring schedule.
+- Vercel has no scheduled maintenance configuration; no scheduling subscription or maintenance secret is required. Do not restore the removed scheduled endpoint.
+- During periods with no incoming or outgoing changes, due retries wait for the next event; no periodic wake-up is configured.
 - Historical-order backfill is explicit and bounded (100 by default, maximum 500). It queues current snapshots only for orders with no previous outbox event; it never reconstructs historical versions or overwrites captured events. Configure product mappings before backfill and confirm before queuing real orders.
 
 ## If the stable URL itself must change

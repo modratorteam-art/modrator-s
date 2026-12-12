@@ -1,4 +1,8 @@
 # Roadmap
+## Current request — remove scheduled maintenance
+- [x] Remove Vercel schedule and obsolete maintenance endpoint while preserving event-driven hooks
+- [x] Replace schedule expectations and update deployment instructions and architecture rules
+- [x] 134 maintenance/Dafter regression tests passed; removed endpoint returns 404; build OK
 ## Current request — non-matching reference items 1–5
 - [x] Verify the five target rows across all 8 workspaces and preserve their original content
 - [x] Update only non-matching items 1–5 with the approved four-field evidence and statuses
@@ -21,7 +25,7 @@
 - [x] Add bounded, idempotent administrative historical-order backfill without rebuilding existing events
 - [x] SQL, maintenance, schedule and transport regressions: 50 tests passed; current build OK
 - [ ] Signed-in mapping save/read and backfill UI — blocked: user-managed Supabase cannot mint a preview session; signed-out mobile/desktop redirects passed
-- [ ] Activate and observe production schedule — blocked: Vercel production deployment with eligible plan and CRON_SECRET required; no historical orders queued automatically
+- [x] Production schedule activation cancelled by owner: use inbound/outbound event-driven maintenance only
 ## Dafter integration — reference items 6–10
 - [ ] Capture immutable order snapshots and signed event envelopes
 - [ ] Map catalog identities and validate financial/status transformations
@@ -30,7 +34,7 @@
 - [ ] Update only the populated reference workspace with verified implementation evidence
 ## Dafter integration — first five reference items
 - [ ] Repair outbox status constraint and recover the specified expired event
-- [ ] Support authenticated GET/POST maintenance and add Vercel scheduling
+- [x] Scheduled maintenance superseded by owner: preserve inbound/outbound event-driven maintenance only
 - [ ] Implement safe vault rotation with historical-key recovery and tests
 - [ ] Verify optional installation identity and nullable delivery-zone payloads
 - [ ] Run mock lifecycle/database tests and update reference items with evidence
