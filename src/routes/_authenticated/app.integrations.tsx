@@ -12,8 +12,6 @@ import {
   revokeGrantedOAuthApp,
   startDafterConnection,
 } from "@/lib/dafter-client.functions";
-import { DafterWebhookSettings } from "@/components/app/dafter-webhook-settings";
-import { DafterCredentialsSettings } from "@/components/app/dafter-credentials-settings";
 import { DafterProductMappings } from "@/components/app/dafter-product-mappings";
 import { accountQuery } from "@/lib/account";
 import { hasDafterOrderWriteScope } from "@/core/integrations/dafter/scopes";
@@ -184,8 +182,6 @@ function PersonalIntegrations() {
         )}
       </section>
 
-      <DafterCredentialsSettings />
-      <DafterWebhookSettings />
       <DafterDeliveryCatalog />
       <DafterProductMappings />
 

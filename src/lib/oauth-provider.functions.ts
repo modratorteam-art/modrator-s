@@ -212,5 +212,25 @@ export const exchangeOAuthAuthorizationCode = createServerFn({ method: "POST" })
       { onConflict: "user_id,provider" },
     );
     if (saveError) throw new Error("تعذر حفظ اتصال Dafter المشفر");
+    // The user only presses "connect": activation and catalog sync happen here automatically.
+    const { hasDafterOrderWriteScope } = await import("@/core/integrations/dafter/scopes");
+    if (hasDafterOrderWriteScope(grantedScopes)) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: activated } = await (db as any)
+        .from("dafter_workspace_installations")
+        .update({ status: "active", updated_at: new Date().toISOString() })
+        .eq("user_id", context.userId)
+        .eq("status", "pending")
+        .select("workspace_id");
+      for (const row of (activated ?? []) as { workspace_id: string }[]) {
+        try {
+          const { syncDafterDeliveryCatalogForWorkspace } =
+            await import("@/lib/dafter-delivery-catalog-sync.server");
+          await syncDafterDeliveryCatalogForWorkspace(row.workspace_id, context.userId);
+        } catch (error) {
+          console.error("Dafter auto catalog sync failed", error instanceof Error ? error.message : "unknown");
+        }
+      }
+    }
     return { remoteAccountLabel, expiresAt };
   });

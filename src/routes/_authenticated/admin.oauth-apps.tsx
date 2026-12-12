@@ -1,3 +1,5 @@
+import { DafterWebhookSettings } from "@/components/app/dafter-webhook-settings";
+import { DafterCredentialsSettings } from "@/components/app/dafter-credentials-settings";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -94,6 +96,8 @@ function OAuthAppsAdmin() {
           user:profile فقط.
         </p>
       </div>
+      <DafterCredentialsSettings />
+      <DafterWebhookSettings />
       {secretOnce && (
         <section
           role="alert"

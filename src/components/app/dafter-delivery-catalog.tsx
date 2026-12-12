@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { accountQuery } from "@/lib/account";
@@ -123,6 +123,13 @@ export function DafterDeliveryCatalog() {
     }
   }
 
+  const autoPending =
+    state?.installation?.status === "pending" && canManage && state?.connected && state.hasOrdersScope;
+  useEffect(() => {
+    if (autoPending && !activate.isPending && !activate.isError) activate.mutate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPending]);
+
   return (
     <section className="rounded-xl border bg-card p-4 sm:p-5" dir="rtl">
       <h2 className="font-bold">محافظات ومناطق التوصيل من Dafter</h2>
@@ -198,23 +205,6 @@ export function DafterDeliveryCatalog() {
                 </code>
                 . لا يوجد عنوان اختبار مُعتمد بعد، والاستقبال مغلق افتراضيًا.
               </p>
-              {installation.status === "pending" && canManage && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={activate.isPending}
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        "فعّل الربط فقط بعد تأكيد Dafter تسجيل هذا المعرّف للمساحة. سيظل استقبال Webhook مغلقًا إلى أن يفعّله مسؤول النشر.",
-                      )
-                    )
-                      activate.mutate();
-                  }}
-                >
-                  {activate.isPending ? "جارٍ التفعيل…" : "تأكيد تسجيل المعرّف لدى Dafter"}
-                </Button>
-              )}
               {canManage &&
                 installation.status !== "revoked" &&
                 state?.connected &&
