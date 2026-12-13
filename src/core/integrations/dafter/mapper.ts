@@ -110,12 +110,23 @@ export function toReceiverContract<T extends DafterOutboundOrderPayload>(payload
   const prune = <O extends object>(o: O): O =>
     Object.fromEntries(Object.entries(o).filter(([, v]) => v != null)) as O;
   const items = payload.items.map((item) => {
-    const withPrice = item.sale_price != null ? { ...item, unit_price: item.sale_price } : { ...item };
+    const withPrice = item.sale_price != null
+      ? { ...item, unit_price: item.sale_price, total_price: roundMoney(item.sale_price * item.quantity) }
+      : { ...item };
     withPrice.modrator_product_id ??= item.item_id;
     if (item.variant_id) withPrice.modrator_variant_id ??= item.variant_id;
     return prune(withPrice);
   });
-  return prune({ ...payload, customer: prune(payload.customer), merchant: prune(payload.merchant), items });
+  const merchant = prune({
+    ...payload.merchant,
+    merchant_id: payload.merchant.merchant_id ?? payload.merchant.workspace_id,
+    name: payload.merchant.name ?? payload.merchant.store_name,
+    phone: payload.merchant.phone ?? payload.merchant.contact_phone,
+  });
+  const normalized = prune({ ...payload, customer: prune(payload.customer), merchant, items });
+  const nested = (normalized as T & { data?: DafterOutboundOrderPayload }).data;
+  if (nested) return { ...normalized, data: toReceiverContract(nested) } as T;
+  return normalized;
 }
 
 export function buildDafterOrderEnvelope(

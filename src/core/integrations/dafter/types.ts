@@ -26,6 +26,9 @@ export interface DafterOutboundOrderPayload {
     workspace_id: string;
     store_name: string;
     contact_phone: string | null;
+    merchant_id?: string;
+    name?: string;
+    phone?: string | null;
   };
   items: Array<{
     item_id: string;
@@ -33,6 +36,7 @@ export interface DafterOutboundOrderPayload {
     modrator_variant_id?: string;
     name?: string;
     unit_price?: number;
+    total_price?: number;
     variant_id?: string;
     quantity: number;
     sale_price: number | null;

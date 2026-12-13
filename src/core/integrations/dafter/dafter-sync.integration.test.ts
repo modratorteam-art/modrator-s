@@ -25,7 +25,8 @@ vi.mock("@/integrations/supabase/client.server", () => ({
 }));
 vi.mock("@/lib/dafter-client.server", () => ({ dafterAccessTokenForUser: mockToken }));
 vi.mock("@/lib/maintenance.server", () => ({ runEventMaintenance: async () => ({}) }));
-vi.mock("@/lib/dafter-config.server", () => ({ getConfiguredDafterWebhookSecret: mockSecret }));
+vi.mock("@/lib/dafter-config.server", () => ({ DAFTER_DEFAULT_ORIGIN: "https://makhzan-shahn-asaasy.vercel.app", getConfiguredDafterWebhookSecret: mockSecret }));
+vi.mock("@/lib/dafter-zone-resolver.server", () => ({ resolveDafterOrderZone: async () => "00000000-0000-4000-8000-000000000003" }));
 
 const secret = "0123456789abcdef".repeat(4);
 const fixture: DafterOrderSource = {

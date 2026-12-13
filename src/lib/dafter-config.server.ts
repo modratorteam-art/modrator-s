@@ -140,17 +140,18 @@ export async function getDafterConfig(): Promise<DafterConfig | null> {
   };
 }
 
+export const DAFTER_DEFAULT_ORIGIN = "https://makhzan-shahn-asaasy.vercel.app";
+
 export function getDafterDeliveryCatalogUrl(): URL {
-  const value = env("DAFTER_DELIVERY_CATALOG_URL");
-  if (!value)
-    throw new Error(
-      "يلزم ضبط DAFTER_DELIVERY_CATALOG_URL بعنوان Dafter الكامل قبل المزامنة الأولية",
-    );
+  const configured = env("DAFTER_DELIVERY_CATALOG_URL");
+  const outbound = env("DAFTER_OUTBOUND_URL");
   let url: URL;
   try {
-    url = new URL(value);
+    url = configured
+      ? new URL(configured)
+      : new URL("/api/public/integrations/modrator/delivery-catalog", outbound || DAFTER_DEFAULT_ORIGIN);
   } catch {
-    throw new Error("DAFTER_DELIVERY_CATALOG_URL ليس عنوان URL صالحاً");
+    throw new Error("عنوان كتالوج Dafter غير صالح");
   }
   if (
     url.protocol !== "https:" ||

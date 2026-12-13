@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DAFTER_OUTBOX_MAX_ATTEMPTS, DAFTER_OUTBOUND_URL, FATAL_HTTP_STATUSES, getDafterOutboundUrl, processDafterOutboxBatch } from "@/lib/dafter-sync.server";
 import { verifyDafterSignature } from "./signature";
-const { from, rpc, token, secret } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), token: vi.fn(), secret: vi.fn() }));
+const { from, rpc, token, secret, resolveZone } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), token: vi.fn(), secret: vi.fn(), resolveZone: vi.fn() }));
 vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: { from, rpc } }));
 vi.mock("@/lib/dafter-client.server", () => ({ dafterAccessTokenForUser: token }));
-vi.mock("@/lib/dafter-config.server", () => ({ getConfiguredDafterWebhookSecret: secret }));
+vi.mock("@/lib/dafter-config.server", () => ({ DAFTER_DEFAULT_ORIGIN: "https://dafter.example", getConfiguredDafterWebhookSecret: secret }));
+vi.mock("@/lib/dafter-zone-resolver.server", () => ({ resolveDafterOrderZone: resolveZone }));
 const signatureMaterial = "fixture-signature-material-0123456789012345";
 const order = { id: "order-1", workspace_id: "workspace-1", status: "pending", status_source: "manual", reference: null,
   total: 60, subtotal: 50, shipping_amount: 10, recipient_name: "عميل", phone: null, shipping_city: null, shipping_address: null,
@@ -28,6 +29,7 @@ beforeEach(() => {
   connection = { status: "connected", scopes: ["orders:write"] }; role = true; saveError = false; saved = null; filters = {};
   quarantineUpdate = null; quarantineFilters = {};
   from.mockReset(); rpc.mockReset(); token.mockReset().mockResolvedValue("fixture-token"); secret.mockReset().mockResolvedValue(signatureMaterial);
+  resolveZone.mockReset().mockResolvedValue("auto-zone");
   from.mockImplementation((table: string) => {
     const builder = { select: () => builder, eq: (key: string, value: unknown) => {
       if (table === "dafter_workspace_installations") filters[key] = value;
@@ -41,7 +43,13 @@ beforeEach(() => {
         }
         return builder;
       },
-      maybeSingle: async () => ({ data: table === "dafter_workspace_installations" ? installation : connection, error: null }),
+      maybeSingle: async () => ({
+        data: table === "dafter_workspace_installations" ? installation
+          : table === "dafter_delivery_zones" ? { id: "zone-row", governorate_id: "gov-row" }
+            : table === "dafter_governorates" ? { is_active: true }
+              : connection,
+        error: null,
+      }),
       then: (resolve: (value: unknown) => unknown) => Promise.resolve({ error: saveError ? { code: "XX000" } : null }).then(resolve) };
     return builder;
   });
@@ -143,7 +151,14 @@ describe("snapshot-based Dafter outbox", () => {
   it("settles network failures with exponential backoff", async () => {
     vi.mocked(fetch).mockRejectedValueOnce(new TypeError("network unavailable")); await run(); expect(settle()).toMatchObject({ p_status: "failed", p_backoff_seconds: 120 });
   });
-  it("omits the zone for an unmapped shipping region", async () => { await run(); expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body)).delivery_zone_id).toBeUndefined(); });
+  it("auto-resolves and freezes a Dafter zone for an unmapped shipping region", async () => {
+    await run();
+    const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body));
+    expect(resolveZone).toHaveBeenCalledWith(expect.anything(), "workspace-1", "admin-not-owner", body.customer);
+    expect(body.delivery_zone_id).toBe("auto-zone");
+    expect(body.data.delivery_zone_id).toBe("auto-zone");
+    expect(saved?.["payload"]).toMatchObject({ delivery_zone_id: "auto-zone" });
+  });
   it("settles an inbound-origin snapshot without sending it back", async () => {
     event["payload"] = { snapshot_version: 1, installation_id: "install-1", order: { ...order, status_source: "dafter" }, merchant };
     expect((await run()).sent).toBe(1); expect(fetch).not.toHaveBeenCalled();

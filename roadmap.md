@@ -1,4 +1,10 @@
 # Roadmap
+## Current request — automatic Dafter zone recovery
+- [x] Derive the catalog endpoint automatically and pull the catalog during order sending
+- [x] Resolve unmapped orders from the frozen address (exact, nearest, default) and freeze the selected zone
+- [ ] Complete CF93448C delivery — blocked: Dafter returns HTTP 503 `order_processing_failed` for a contract-valid payload; its workspace snapshot is read-only
+- [x] Retry the latest quarantined CF93448C event; Beni Suef was selected and frozen, and the real 503 response was recorded
+- [x] 150 Dafter regression tests, typecheck and build verification
 ## Current request — automatic Dafter connection and 401
 - [x] Inspect both projects: Dafter requires a matching shared signature secret before account authorization
 - [x] Replace Dafter secret/credential inputs and disclosure actions with presence-only status

@@ -60,7 +60,12 @@ describe("Dafter mapper", () => {
       governorate: "القاهرة",
       city: "مدينة نصر",
     });
-    expect(payload.merchant).toEqual(merchant);
+    expect(payload.merchant).toMatchObject({
+      ...merchant,
+      merchant_id: merchant.workspace_id,
+      name: merchant.store_name,
+      phone: merchant.contact_phone,
+    });
     expect(payload.financials).toEqual({
       items_subtotal: 125.5,
       shipping_fee: 20,

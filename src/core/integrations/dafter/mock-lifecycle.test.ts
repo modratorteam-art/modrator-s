@@ -6,7 +6,8 @@ const { from, rpc } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: { from, rpc } }));
 vi.mock("@/lib/dafter-client.server", () => ({ dafterAccessTokenForUser: async () => "fixture-token" }));
 vi.mock("@/lib/maintenance.server", () => ({ runEventMaintenance: async () => ({}) }));
-vi.mock("@/lib/dafter-config.server", () => ({ getConfiguredDafterWebhookSecret: async () => "fixture-signature-material-0123456789012345" }));
+vi.mock("@/lib/dafter-config.server", () => ({ DAFTER_DEFAULT_ORIGIN: "https://dafter.example", getConfiguredDafterWebhookSecret: async () => "fixture-signature-material-0123456789012345" }));
+vi.mock("@/lib/dafter-zone-resolver.server", () => ({ resolveDafterOrderZone: async () => "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" }));
 const secret = "fixture-signature-material-0123456789012345";
 const orderId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const installationId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -43,6 +44,8 @@ beforeEach(() => {
         if (table === "workspaces") data = { id: "workspace-1", name: "Store", owner_id: "owner" };
         if (table === "oauth_connections") data = { status: "connected", scopes: ["orders:write"] };
         if (table === "shipping_regions" && regionMapped) data = { dafter_delivery_zone_id: installationId };
+        if (table === "dafter_delivery_zones") data = { id: "zone-row", governorate_id: "gov-row" };
+        if (table === "dafter_governorates") data = { is_active: true };
         if (table === "dafter_workspace_installations" && active &&
           (!filters["id"] || filters["id"] === installationId) && filters["workspace_id"] === "workspace-1") data = { id: installationId, user_id: "admin-user" };
         return { data, error: null };
@@ -114,11 +117,11 @@ describe("Dafter complete mocked lifecycle", () => {
     expect((await processDafterOutboxBatch({ from, rpc })).failed).toBe(1);
     expect(queue.status).toBe("failed"); expect(backoff).toBe(30);
   });
-  it("sends null rather than a local UUID when the shipping region has no Dafter mapping", async () => {
+  it("auto-resolves a Dafter UUID rather than leaking the local region UUID", async () => {
     currentOrder["delivery_zone_id"] = "local-region";
     expect((await processDafterOutboxBatch({ from, rpc })).sent).toBe(1);
     const call = vi.mocked(fetch).mock.calls[0];
-    expect(JSON.parse(String(call?.[1]?.body))).not.toHaveProperty("delivery_zone_id");
+    expect(JSON.parse(String(call?.[1]?.body)).delivery_zone_id).toBe(installationId);
   });
   it("prevents resending an inbound-origin order", async () => {
     await handleDafterWebhook(await incoming());

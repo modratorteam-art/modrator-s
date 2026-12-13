@@ -2,12 +2,12 @@ import { buildDafterOrderEnvelope, toDafterOutboundOrderPayload, toReceiverContr
 import type { DafterOrderEnvelope, DafterOrderSnapshot, DafterOutboundEvent, DafterOutboundOrderPayload } from "@/core/integrations/dafter/types";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { dafterAccessTokenForUser } from "@/lib/dafter-client.server";
-import { getConfiguredDafterWebhookSecret } from "@/lib/dafter-config.server";
+import { DAFTER_DEFAULT_ORIGIN, getConfiguredDafterWebhookSecret } from "@/lib/dafter-config.server";
 import { dafterRejectionMessage } from "@/core/integrations/dafter/errors";
 import { createDafterSignature } from "@/core/integrations/dafter/signature";
 import { hasDafterOrderWriteScope } from "@/core/integrations/dafter/scopes";
 
-export const DAFTER_OUTBOUND_URL = "https://makhzan-shahn-asaasy.vercel.app/api/public/integrations/modrator/orders";
+export const DAFTER_OUTBOUND_URL = `${DAFTER_DEFAULT_ORIGIN}/api/public/integrations/modrator/orders`;
 export const DAFTER_OUTBOX_MAX_ATTEMPTS = 8;
 export const FATAL_HTTP_STATUSES = new Set([400, 401, 403, 404, 422]);
 
@@ -88,19 +88,25 @@ async function sendEvent(db: any, event: OutboxEvent): Promise<DafterDispatchRes
     if (!hasDafterOrderWriteScope(connection.data.scopes))
       throw new Error("اتصال Dafter يحتاج إعادة الربط بصلاحية orders:write");
 
-    if (snapshot?.order.shipping_regions?.dafter_delivery_zone_id) {
-      const { data: zone, error } = await db.from("dafter_delivery_zones").select("id,governorate_id")
-        .eq("workspace_id", event.workspace_id).eq("dafter_delivery_zone_id", snapshot.order.shipping_regions.dafter_delivery_zone_id).eq("is_active", true).maybeSingle();
-      if (error || !zone) throw new Error("منطقة Dafter غير موجودة أو معطلة في مساحة العمل");
-      const governorate = await db.from("dafter_governorates").select("is_active").eq("id", zone.governorate_id).eq("workspace_id", event.workspace_id).maybeSingle();
-      if (governorate.error || !governorate.data?.is_active) throw new Error("محافظة منطقة Dafter غير نشطة");
-    }
-    const envelope = frozen ?? (snapshot ? buildDafterOrderEnvelope(
+    let envelope = frozen ?? (snapshot ? buildDafterOrderEnvelope(
       toDafterOutboundOrderPayload(snapshot.order, event.event_type, snapshot.merchant),
       { id: event.id, installation_id: installation.id, idempotency_key: event.idempotency_key, created_at: event.created_at },
     ) : null);
     if (!envelope) throw new Error("لا توجد حمولة صالحة للإرسال");
-    if (!frozen) {
+    let resolvedZone = false;
+    if (!envelope.delivery_zone_id) {
+      const { resolveDafterOrderZone } = await import("@/lib/dafter-zone-resolver.server");
+      const deliveryZoneId = await resolveDafterOrderZone(db, event.workspace_id, installation.user_id, envelope.customer);
+      envelope = { ...envelope, delivery_zone_id: deliveryZoneId, data: { ...envelope.data, delivery_zone_id: deliveryZoneId } };
+      resolvedZone = true;
+    } else {
+      const { data: zone, error } = await db.from("dafter_delivery_zones").select("id,governorate_id")
+        .eq("workspace_id", event.workspace_id).eq("dafter_delivery_zone_id", envelope.delivery_zone_id).eq("is_active", true).maybeSingle();
+      if (error || !zone) throw new Error("منطقة Dafter غير موجودة أو معطلة في مساحة العمل");
+      const governorate = await db.from("dafter_governorates").select("is_active").eq("id", zone.governorate_id).eq("workspace_id", event.workspace_id).maybeSingle();
+      if (governorate.error || !governorate.data?.is_active) throw new Error("محافظة منطقة Dafter غير نشطة");
+    }
+    if (!frozen || resolvedZone) {
       const saved = await db.from("dafter_outbox_events").update({ payload: envelope, installation_id: installation.id })
         .eq("id", event.id).eq("workspace_id", event.workspace_id);
       if (saved.error) throw new Error("تعذر تثبيت غلاف الحدث قبل الإرسال");

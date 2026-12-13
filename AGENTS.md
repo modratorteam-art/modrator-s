@@ -46,7 +46,7 @@
 - Public Supabase browser settings live in `src/integrations/supabase/public-config.ts` and are shared by the client and Vite build defaults; only the URL and publishable key may be bundled, never service-role values.
 
 - Vault rotation is an internal service-only atomic compare-and-swap across encrypted boxes, with a new-key-encrypted retired-key ring and fresh key reads; concurrent requests must not lose access to existing credentials.
-- Dafter maintenance runs through existing inbound/outbound event hooks and preserves the durable outbox; unmapped delivery zones send null, never local UUIDs, while explicit mapped zones retain workspace/active checks.
+- Dafter sends frozen envelopes; explicit zone mappings win, otherwise an active catalog zone is resolved from the frozen address and frozen before sending; local UUIDs are never sent.
 - Dafter order events capture end-of-transaction snapshots via deferred triggers; transport sends a frozen additive signed envelope with stable event identity, using the active installation's authorized account rather than the workspace owner. Never rebuild a historical event from current rows.
 - Dafter inbound updates lock the order, validate signed installation identity when supplied, archive stale/equal timestamps without state changes, and deduplicate event identities within the installation; reference seeding is internal-only to prevent cross-workspace writes.
 - Dafter mapping and historical backfill writes use service-only RPCs after authenticated owner/admin checks, with SQL rechecking the actor; bounded backfill captures only orders without any prior event so immutable snapshots are never rebuilt.
