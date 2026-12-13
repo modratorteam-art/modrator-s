@@ -12,3 +12,4 @@
 
 - Dafter setup UI is presence-only; never reveal shared secrets or fingerprints. Order transport uses an already configured shared secret, never silently generates a local replacement, because both receivers must agree.
 - Dafter provider rejection text is selected by the pure `core/integrations/dafter/errors.ts` allowlist; never copy untrusted response bodies into errors or logs.
+- Outbound Dafter orders pass `toReceiverContract` (mapper.ts) at send time, also for frozen envelopes: nulls are omitted and items carry `unit_price` + `modrator_product_id`, because Dafter's receiver rejects explicit nulls with 422.

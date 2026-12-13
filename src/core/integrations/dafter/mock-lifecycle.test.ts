@@ -118,7 +118,7 @@ describe("Dafter complete mocked lifecycle", () => {
     currentOrder["delivery_zone_id"] = "local-region";
     expect((await processDafterOutboxBatch({ from, rpc })).sent).toBe(1);
     const call = vi.mocked(fetch).mock.calls[0];
-    expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ delivery_zone_id: null });
+    expect(JSON.parse(String(call?.[1]?.body))).not.toHaveProperty("delivery_zone_id");
   });
   it("prevents resending an inbound-origin order", async () => {
     await handleDafterWebhook(await incoming());

@@ -143,7 +143,7 @@ describe("snapshot-based Dafter outbox", () => {
   it("settles network failures with exponential backoff", async () => {
     vi.mocked(fetch).mockRejectedValueOnce(new TypeError("network unavailable")); await run(); expect(settle()).toMatchObject({ p_status: "failed", p_backoff_seconds: 120 });
   });
-  it("sends null for an unmapped shipping region", async () => { await run(); expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body)).delivery_zone_id).toBeNull(); });
+  it("omits the zone for an unmapped shipping region", async () => { await run(); expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body)).delivery_zone_id).toBeUndefined(); });
   it("settles an inbound-origin snapshot without sending it back", async () => {
     event["payload"] = { snapshot_version: 1, installation_id: "install-1", order: { ...order, status_source: "dafter" }, merchant };
     expect((await run()).sent).toBe(1); expect(fetch).not.toHaveBeenCalled();

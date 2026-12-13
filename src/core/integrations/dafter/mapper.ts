@@ -59,10 +59,13 @@ export function toDafterOutboundOrderPayload(
       throw new Error("كمية الصنف غير صالحة");
     const mapped: DafterOutboundOrderPayload["items"][number] = {
       item_id: item.item_id,
+      modrator_product_id: item.item_id,
       quantity: item.quantity,
       sale_price: item.unit_price == null ? null : amount(item.unit_price),
       cost_price: item.unit_cost == null ? null : amount(item.unit_cost),
     };
+    if (item.variant_id) mapped.modrator_variant_id = item.variant_id;
+    if (item.item_name) mapped.name = item.item_name;
     if (item.variant_id) mapped.variant_id = item.variant_id;
     if (item.dafter_product_id) mapped.dafter_product_id = item.dafter_product_id;
     if (item.dafter_variant_id) mapped.dafter_variant_id = item.dafter_variant_id;
@@ -76,7 +79,7 @@ export function toDafterOutboundOrderPayload(
     ? roundMoney(items.reduce((sum, item) => sum + (item.sale_price ?? 0) * item.quantity, 0))
     : amount(order.subtotal);
 
-  return {
+  return toReceiverContract({
     event,
     modrator_order_id: order.id,
     delivery_zone_id: dafterDeliveryZoneId,
@@ -96,7 +99,23 @@ export function toDafterOutboundOrderPayload(
       shipping_fee: amount(order.shipping_amount),
       total_cod_amount: amount(order.total),
     },
-  };
+  });
+}
+
+/**
+ * Dafter's receiver treats optional fields as "absent or valid": an explicit null is rejected (HTTP 422).
+ * Each item also needs unit_price and a product identity. Nulls are dropped, never invented.
+ */
+export function toReceiverContract<T extends DafterOutboundOrderPayload>(payload: T): T {
+  const prune = <O extends object>(o: O): O =>
+    Object.fromEntries(Object.entries(o).filter(([, v]) => v != null)) as O;
+  const items = payload.items.map((item) => {
+    const withPrice = item.sale_price != null ? { ...item, unit_price: item.sale_price } : { ...item };
+    withPrice.modrator_product_id ??= item.item_id;
+    if (item.variant_id) withPrice.modrator_variant_id ??= item.variant_id;
+    return prune(withPrice);
+  });
+  return prune({ ...payload, customer: prune(payload.customer), merchant: prune(payload.merchant), items });
 }
 
 export function buildDafterOrderEnvelope(

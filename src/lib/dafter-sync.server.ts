@@ -1,4 +1,4 @@
-import { buildDafterOrderEnvelope, toDafterOutboundOrderPayload } from "@/core/integrations/dafter/mapper";
+import { buildDafterOrderEnvelope, toDafterOutboundOrderPayload, toReceiverContract } from "@/core/integrations/dafter/mapper";
 import type { DafterOrderEnvelope, DafterOrderSnapshot, DafterOutboundEvent, DafterOutboundOrderPayload } from "@/core/integrations/dafter/types";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { dafterAccessTokenForUser } from "@/lib/dafter-client.server";
@@ -107,7 +107,8 @@ async function sendEvent(db: any, event: OutboxEvent): Promise<DafterDispatchRes
     }
     // A locally generated replacement cannot match Dafter's secret and must never be used implicitly.
     const [token, secret] = await Promise.all([dafterAccessTokenForUser(installation.user_id), getConfiguredDafterWebhookSecret()]);
-    const response = await postSignedDafterOrder(envelope, token, secret);
+    // Frozen envelopes from before the contract fix are normalized at send time; business values are unchanged.
+    const response = await postSignedDafterOrder(toReceiverContract(envelope), token, secret);
     responseStatus = response.responseStatus;
     if (!response.ok) throw new Error(dafterRejectionMessage(response.responseStatus, response.responseBody));
     const settled = await db.rpc("settle_dafter_outbox_event_v2", { p_event_id: event.id, p_status: "sent", p_error: null, p_response_status: responseStatus, p_backoff_seconds: 0 });

@@ -29,6 +29,10 @@ export interface DafterOutboundOrderPayload {
   };
   items: Array<{
     item_id: string;
+    modrator_product_id?: string;
+    modrator_variant_id?: string;
+    name?: string;
+    unit_price?: number;
     variant_id?: string;
     quantity: number;
     sale_price: number | null;
@@ -101,6 +105,7 @@ export interface DafterOrderSource {
     quantity: number;
     unit_price: number | string | null;
     unit_cost: number | string | null;
+    item_name?: string | null;
     dafter_product_id?: string | null;
     dafter_variant_id?: string | null;
   }>;

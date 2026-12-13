@@ -74,7 +74,7 @@ describe("Dafter mapper", () => {
       cost_price: 30,
     });
     expect(payload.items[1]).not.toHaveProperty("variant_id");
-    expect(payload.items[1]?.cost_price).toBeNull();
+    expect(payload.items[1]?.cost_price).toBeUndefined();
   });
 
   it("maps only the five approved Dafter status pairs", () => {
@@ -151,9 +151,20 @@ describe("Dafter mapper", () => {
       { ...order, delivery_zone_id: "local-region-uuid", shipping_regions: null },
       "order.created", merchant,
     );
-    expect(payload.delivery_zone_id).toBeNull();
+    expect(payload.delivery_zone_id).toBeUndefined();
   });
   it("sends null when no delivery zone is saved", () => {
-    expect(toDafterOutboundOrderPayload(order, "order.created", merchant).delivery_zone_id).toBeNull();
+    expect(toDafterOutboundOrderPayload(order, "order.created", merchant).delivery_zone_id).toBeUndefined();
+  });
+});
+
+describe("Dafter receiver contract", () => {
+  it("never sends explicit nulls and always sends unit_price with a product identity", () => {
+    const payload = toDafterOutboundOrderPayload(order, "order.created", merchant);
+    const json = JSON.stringify(payload);
+    expect(json).not.toContain("null");
+    expect(payload.items[0]).toMatchObject({ unit_price: 50.25, modrator_product_id: "item-1", modrator_variant_id: "variant-1" });
+    expect(payload).not.toHaveProperty("delivery_zone_id");
+    expect(payload.items[1]).not.toHaveProperty("cost_price");
   });
 });
