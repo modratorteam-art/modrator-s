@@ -287,23 +287,16 @@ export async function saveDafterWebhookSecret(secret: string): Promise<void> {
   if (error || !data) throw new Error("تعذر حفظ السر المشترك لـ Dafter");
 }
 
-/** Reports presence and last four characters only; opening the page never generates a secret. */
-export async function getDafterWebhookSecretStatus(): Promise<{
-  configured: boolean;
-  source: "vault" | "environment" | "missing";
-  last4: string | null;
-}> {
+/** Presence only: neither secrets nor fingerprints cross the server boundary. */
+export async function getDafterWebhookSecretStatus(): Promise<{ configured: boolean }> {
   const box = await readDafterSecretBox();
   if (box) {
-    const secret = await openDafterSecretBox(box);
-    return { configured: true, source: "vault", last4: secret.slice(-4) };
+    await openDafterSecretBox(box);
+    return { configured: true };
   }
   const configured = env("DAFTER_WEBHOOK_SECRET");
-  if (configured) {
-    const secret = assertDafterSecret(configured);
-    return { configured: true, source: "environment", last4: secret.slice(-4) };
-  }
-  return { configured: false, source: "missing", last4: null };
+  if (configured) assertDafterSecret(configured);
+  return { configured: !!configured };
 }
 
 export async function fetchProviderJson(

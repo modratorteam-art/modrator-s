@@ -2,7 +2,8 @@ import { buildDafterOrderEnvelope, toDafterOutboundOrderPayload } from "@/core/i
 import type { DafterOrderEnvelope, DafterOrderSnapshot, DafterOutboundEvent, DafterOutboundOrderPayload } from "@/core/integrations/dafter/types";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { dafterAccessTokenForUser } from "@/lib/dafter-client.server";
-import { getOrGenerateDafterWebhookSecret } from "@/lib/dafter-config.server";
+import { getConfiguredDafterWebhookSecret } from "@/lib/dafter-config.server";
+import { dafterRejectionMessage } from "@/core/integrations/dafter/errors";
 import { createDafterSignature } from "@/core/integrations/dafter/signature";
 import { hasDafterOrderWriteScope } from "@/core/integrations/dafter/scopes";
 
@@ -104,10 +105,11 @@ async function sendEvent(db: any, event: OutboxEvent): Promise<DafterDispatchRes
         .eq("id", event.id).eq("workspace_id", event.workspace_id);
       if (saved.error) throw new Error("تعذر تثبيت غلاف الحدث قبل الإرسال");
     }
-    const [token, secret] = await Promise.all([dafterAccessTokenForUser(installation.user_id), getOrGenerateDafterWebhookSecret()]);
+    // A locally generated replacement cannot match Dafter's secret and must never be used implicitly.
+    const [token, secret] = await Promise.all([dafterAccessTokenForUser(installation.user_id), getConfiguredDafterWebhookSecret()]);
     const response = await postSignedDafterOrder(envelope, token, secret);
     responseStatus = response.responseStatus;
-    if (!response.ok) throw new Error(`رفض Dafter الطلب برمز HTTP ${response.responseStatus}`);
+    if (!response.ok) throw new Error(dafterRejectionMessage(response.responseStatus, response.responseBody));
     const settled = await db.rpc("settle_dafter_outbox_event_v2", { p_event_id: event.id, p_status: "sent", p_error: null, p_response_status: responseStatus, p_backoff_seconds: 0 });
     if (settled.error || settled.data !== true) throw new Error("تعذر تثبيت نجاح حدث Dafter");
     // Transport acknowledgement must not alter business state or create a new outbound event.

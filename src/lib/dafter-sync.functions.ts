@@ -25,10 +25,12 @@ export const syncOrderWithDafter = createServerFn({ method: "POST" })
 
     const event = order.status === "cancelled" ? "order.cancelled" : "order.updated";
     const { dispatchOrderToDafter } = await import("./dafter-sync.server");
-    const result = await dispatchOrderToDafter(order.id, event);
-    // Trigger: our own change also drains earlier failed/pending events (retries without a scheduler).
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { runEventMaintenance } = await import("./maintenance.server");
-    await runEventMaintenance(supabaseAdmin).catch(() => null);
-    return result;
+    try {
+      return await dispatchOrderToDafter(order.id, event);
+    } finally {
+      // A failed order must not prevent other due events from being processed.
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { runEventMaintenance } = await import("./maintenance.server");
+      await runEventMaintenance(supabaseAdmin).catch(() => null);
+    }
   });

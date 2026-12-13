@@ -27,7 +27,7 @@ export const ordersQuery = (s: Scope) =>
       must(
         await supabase
           .from("orders")
-          .select("*, customers(id, name), order_items(id, item_name, quantity, unit_price)")
+          .select("*, customers(id, name, alternate_phone), order_items(id, item_name, quantity, unit_price, total_price, notes)")
           .eq("workspace_id", s.workspaceId)
           .eq("system", s.system)
           .order("created_at", { ascending: false }),
@@ -48,6 +48,22 @@ export const bookingsQuery = (s: Scope) =>
           .order("scheduled_at", { ascending: true, nullsFirst: false }),
       ),
   });
+
+/** Read saved custom values only when an order is copied; keep workspace/system isolation. */
+export async function orderCopyFields(s: Scope, orderId: string) {
+  const [fields, values] = await Promise.all([
+    supabase.from("data_fields").select("id, label").eq("workspace_id", s.workspaceId)
+      .eq("system", s.system).eq("scope", "order").order("sort_order").order("created_at"),
+    supabase.from("record_field_values").select("field_id, value").eq("workspace_id", s.workspaceId)
+      .eq("system", s.system).eq("scope", "order").eq("record_id", orderId),
+  ]);
+  const definitions = must(fields) ?? [];
+  const saved = new Map((must(values) ?? []).map((value) => [value.field_id, value.value]));
+  return definitions.flatMap((field) => {
+    const value = saved.get(field.id);
+    return value?.trim() ? [{ label: field.label, value }] : [];
+  });
+}
 
 type OrderStatus = Database["public"]["Enums"]["order_status"];
 type BookingStatus = Database["public"]["Enums"]["booking_status"];

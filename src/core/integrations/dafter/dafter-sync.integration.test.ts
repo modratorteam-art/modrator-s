@@ -25,7 +25,7 @@ vi.mock("@/integrations/supabase/client.server", () => ({
 }));
 vi.mock("@/lib/dafter-client.server", () => ({ dafterAccessTokenForUser: mockToken }));
 vi.mock("@/lib/maintenance.server", () => ({ runEventMaintenance: async () => ({}) }));
-vi.mock("@/lib/dafter-config.server", () => ({ getOrGenerateDafterWebhookSecret: mockSecret }));
+vi.mock("@/lib/dafter-config.server", () => ({ getConfiguredDafterWebhookSecret: mockSecret }));
 
 const secret = "0123456789abcdef".repeat(4);
 const fixture: DafterOrderSource = {
@@ -150,7 +150,7 @@ describe("Dafter integration mock", () => {
     const storedOrder = { ...fixture, workspace_id: "workspace-1", status: "pending", status_source: "manual" };
     mockFrom.mockImplementation((table: string) => {
       const builder = { select: () => builder, eq: () => builder, update: () => builder,
-        maybeSingle: async () => ({ data: table === "orders" ? storedOrder : table === "dafter_workspace_installations" ? { id: "install-1", user_id: "admin-1" } : { status: "connected" }, error: null }),
+        maybeSingle: async () => ({ data: table === "orders" ? storedOrder : table === "dafter_workspace_installations" ? { id: "install-1", user_id: "admin-1" } : { status: "connected", scopes: ["orders:write"] }, error: null }),
         then: (resolve: (result: unknown) => unknown) => Promise.resolve({ error: null }).then(resolve) };
       return builder;
     });

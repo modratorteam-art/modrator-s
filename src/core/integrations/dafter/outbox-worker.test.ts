@@ -4,7 +4,7 @@ import { verifyDafterSignature } from "./signature";
 const { from, rpc, token, secret } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), token: vi.fn(), secret: vi.fn() }));
 vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: { from, rpc } }));
 vi.mock("@/lib/dafter-client.server", () => ({ dafterAccessTokenForUser: token }));
-vi.mock("@/lib/dafter-config.server", () => ({ getOrGenerateDafterWebhookSecret: secret }));
+vi.mock("@/lib/dafter-config.server", () => ({ getConfiguredDafterWebhookSecret: secret }));
 const signatureMaterial = "fixture-signature-material-0123456789012345";
 const order = { id: "order-1", workspace_id: "workspace-1", status: "pending", status_source: "manual", reference: null,
   total: 60, subtotal: 50, shipping_amount: 10, recipient_name: "عميل", phone: null, shipping_city: null, shipping_address: null,
@@ -127,6 +127,19 @@ describe("snapshot-based Dafter outbox", () => {
     expect(String(settle()?.["p_error"])).toContain("orders:write");
   });
   it("does not send until the envelope has persisted", async () => { saveError = true; await run(); expect(fetch).not.toHaveBeenCalled(); });
+  it("does not invent a shared secret when setup is missing", async () => {
+    secret.mockRejectedValueOnce(new Error("حماية الربط غير مجهزة"));
+    expect(await run()).toEqual({ claimed: 1, sent: 0, failed: 1 });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(settle()).toMatchObject({ p_status: "failed", p_response_status: null });
+  });
+  it("records a signature mismatch safely and does not repeatedly send the rejected event", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: "invalid_signature", details: "private-test-content" }, { status: 401 }));
+    await run();
+    expect(String(settle()?.["p_error"])).toContain("حماية الربط");
+    expect(String(settle()?.["p_error"])).not.toContain("private-test-content");
+    expect(quarantineUpdate).toEqual({ next_attempt_at: "infinity" });
+  });
   it("settles network failures with exponential backoff", async () => {
     vi.mocked(fetch).mockRejectedValueOnce(new TypeError("network unavailable")); await run(); expect(settle()).toMatchObject({ p_status: "failed", p_backoff_seconds: 120 });
   });

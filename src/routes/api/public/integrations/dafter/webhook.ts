@@ -4,7 +4,7 @@ import {
   parseDafterInboundWebhookPayload,
 } from "@/core/integrations/dafter/mapper";
 import { verifyDafterSignature } from "@/core/integrations/dafter/signature";
-import { getOrGenerateDafterWebhookSecret } from "@/lib/dafter-config.server";
+import { getConfiguredDafterWebhookSecret } from "@/lib/dafter-config.server";
 
 const json = (value: unknown, status: number) =>
   new Response(JSON.stringify(value), {
@@ -22,12 +22,9 @@ export async function handleDafterWebhook(request: Request): Promise<Response> {
 
   let secret: string;
   try {
-    secret = await getOrGenerateDafterWebhookSecret();
-  } catch (error) {
-    console.error(
-      "Dafter webhook secret unavailable",
-      error instanceof Error ? error.message : String(error),
-    );
+    secret = await getConfiguredDafterWebhookSecret();
+  } catch {
+    console.error("Dafter webhook secret unavailable");
     return json({ error: "signature verification unavailable" }, 503);
   }
   if (!(await verifyDafterSignature(rawBody, signature, secret))) {

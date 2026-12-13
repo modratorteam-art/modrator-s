@@ -11,6 +11,8 @@
 
 # Project rules
 
+- Order copying uses the pure `orders-copy.ts` formatter and workspace/system-scoped custom-field reads in `operations.ts`; it copies saved business data without modifying orders or exporting internal integration identifiers.
+
 - Workspace data is isolated by RLS via `is_workspace_member`/`has_workspace_role` security-definer helpers; never rely on UI hiding.
 - Per-system records carry a `system` column (`public.business_system`); system metadata lives only in `src/lib/systems.ts`.
 - Data access lives in `src/lib/*` hooks/queries; components never query tables directly.

@@ -9,3 +9,6 @@
 - Reply pictures are pure in `src/core/runtime/images.ts`: a picture request (`wantsImages`) sends the chosen variant's picture, else the product's pictures, as real `attachments` on the auto-reply draft (signed links per send, legacy http paths as-is); links are stripped from the text, because customers must see images, not URLs.
 
 - Store policies and response tone use authenticated server functions with workspace-scoped RLS; separate partial upserts preserve the other settings. The shared runtime reads them fresh and appends tone as a presentation-only override before the fixed facts guard, because tone must never change business facts.
+
+- Dafter setup UI is presence-only; never reveal shared secrets or fingerprints. Order transport uses an already configured shared secret, never silently generates a local replacement, because both receivers must agree.
+- Dafter provider rejection text is selected by the pure `core/integrations/dafter/errors.ts` allowlist; never copy untrusted response bodies into errors or logs.

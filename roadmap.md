@@ -1,4 +1,12 @@
 # Roadmap
+## Current request — automatic Dafter connection and 401
+- [x] Inspect both projects: Dafter requires a matching shared signature secret before account authorization
+- [x] Replace Dafter secret/credential inputs and disclosure actions with presence-only status
+- [x] Keep automatic order-save sending, remove redundant per-order send button, and drain other due events even after one send fails
+- [x] Explain known provider rejections safely without exposing response content
+- [x] 145 Dafter regression tests passed; build OK; signed-out guards and unsigned webhook rejection verified in the running app
+- [ ] Signed-in settings and orders UI verification — blocked: user-managed Supabase cannot mint a preview session
+- [ ] Complete secure automatic provisioning in Dafter and verify real synchronization — blocked: other project is a read-only snapshot; its receiver has no provisioning endpoint
 ## Current request — Dafter order-write authorization
 - [ ] Request `orders:write` and bind OAuth approval to the active workspace installation
 - [ ] Show when an older connection needs reauthorization and block order sending without the scope

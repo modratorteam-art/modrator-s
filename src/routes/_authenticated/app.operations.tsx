@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ActiveSwitch } from "@/components/app/active-switch";
 import { useScope } from "@/lib/scope";
@@ -10,7 +10,7 @@ import type { Database } from '@/integrations/supabase/types';
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ChevronDown, Pencil, Trash2, X, RefreshCw } from "lucide-react";
+import { ChevronDown, Pencil, Trash2, X } from "lucide-react";
 import { SYSTEMS } from "@/lib/systems";
 import { BOOKING_STATUS, ORDER_STATUS, fmtDate, fmtMoney } from "@/lib/format";
 import { Card } from "@/components/ui/card";
@@ -19,8 +19,8 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { FieldsTemplateButton, useCustomFields } from "@/components/app/dynamic-fields";
 import { OrdersCsvBar } from "@/components/app/orders-csv";
+import { OrderCopyButton } from "@/components/app/order-copy-button";
 import { useFlushPixel } from "@/lib/pixel";
-import { syncOrderWithDafter } from "@/lib/dafter-sync.functions";
 import { DafterIntegrationAudit } from "@/components/app/dafter-integration-audit";
 import { LoadingState, ErrorState, EmptyState, PageHeader, Confirm, Field } from "@/components/app/states";
 
@@ -102,6 +102,7 @@ function Orders() {
                   <ChevronDown className={`size-4 text-muted-foreground transition-transform ${open.has(o.id) ? "rotate-180" : ""}`} />
                 </span>
               </button>
+              <div className="flex justify-end"><OrderCopyButton order={o} /></div>
               {open.has(o.id) && (<>
               <p className="text-sm font-medium">رقم الطلب: <span dir="ltr">{o.reference ?? "بدون رقم"}</span></p>
               {o.customers && <Link to="/app/customers/$id" params={{ id: o.customers.id }} className="text-sm text-link">{o.customers.name}</Link>}
@@ -215,33 +216,9 @@ function dafterStatusLabel(status: string): string {
 function OpActions({ id, label, onEdit }: { id: string; label: string; onEdit: () => void }) {
   const s = useScope();
   const del = useDeleteOperation(s);
-  const qc = useQueryClient();
-  const sync = useMutation({
-    mutationFn: () => syncOrderWithDafter({ data: { workspaceId: s.workspaceId, orderId: id } }),
-    onSuccess: (result) => {
-      if (result.skipped) toast.info("تم تجاوز المزامنة لمنع حلقة التحديث");
-      else if (result.ok) {
-        toast.success(`تمت المزامنة مع Dafter (HTTP ${result.responseStatus ?? "OK"})`);
-        qc.invalidateQueries({ queryKey: ["orders"] });
-      }
-    },
-    onError: (error) => toast.error(`تعذرت المزامنة مع Dafter: ${error.message}`),
-  });
   const canEdit = s.role === "owner" || s.role === "admin";
   return (
     <div className="flex justify-end gap-1 border-t pt-2">
-      {s.system === "ecommerce" && (
-        <Button
-          size="sm"
-          variant="outline"
-          className="gap-1.5"
-          disabled={sync.isPending}
-          onClick={() => sync.mutate()}
-        >
-          <RefreshCw className={`size-4 ${sync.isPending ? "animate-spin" : ""}`} />
-          مزامنة مع دافر 🔄
-        </Button>
-      )}
       {canEdit && (
         <>
           <Button size="sm" variant="ghost" className="gap-1.5" onClick={onEdit}>

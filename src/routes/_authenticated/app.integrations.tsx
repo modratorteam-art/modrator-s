@@ -101,14 +101,17 @@ function PersonalIntegrations() {
                   متصل
                 </span>
               )}
-              {current?.status === "expired" && (
+              {needsOrderScope && (
+          <p className="mt-3 text-sm text-destructive">أعد ربط الحساب للموافقة على إرسال الطلبات؛ الاتصال الحالي لا يسمح بذلك.</p>
+        )}
+        {current?.status === "expired" && (
                 <span className="rounded-full bg-amber-500/10 px-2 py-1 text-xs text-amber-700">
                   انتهت الصلاحية
                 </span>
               )}
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
-              اربط حسابك الشخصي في Dafter. لا تُعرض الرموز السرية في المتصفح.
+              بعد موافقتك على ربط الحساب، تُرسل تغييرات الطلبات تلقائيًا عند حفظها.
             </p>
             {current && current.status !== "revoked" && (
               <div className="mt-2 space-y-1 text-xs text-muted-foreground">
@@ -120,9 +123,6 @@ function PersonalIntegrations() {
                 </p>
                 <p>
                   تاريخ الربط: {dateLabel(current.created_at)}
-                  {current.expires_at
-                    ? ` · تنتهي صلاحية الرمز: ${dateLabel(current.expires_at)}`
-                    : ""}
                 </p>
               </div>
             )}
@@ -135,7 +135,7 @@ function PersonalIntegrations() {
                 onClick={() => {
                   if (
                     window.confirm(
-                      "هل تريد فصل حساب Dafter؟ ستُحذف الرموز المحلية ويُطلب إلغاء الرمز لدى Dafter إن كان ذلك مهيأ.",
+                      "هل تريد فصل حساب دافر وإيقاف المزامنة لهذا الربط؟",
                     )
                   )
                     disconnect.mutate();
@@ -171,13 +171,15 @@ function PersonalIntegrations() {
         )}
         {connection.data && !connection.data.configured && (
           <p className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-800">
-            الربط غير مهيأ على الخادم بعد. على مسؤول النشر ضبط عنوان Dafter وبيانات OAuth الخادمية
-            وMODRATOR_PUBLIC_BASE_URL قبل تفعيل الزر.
+            الاتصال بين التطبيقين غير مجهز بعد. لا تحتاج لإدخال مفاتيح أو عناوين هنا؛ يلزم تجهيز الربط أولًا.
           </p>
+        )}
+        {needsOrderScope && (
+          <p className="mt-3 text-sm text-destructive">أعد ربط الحساب للموافقة على إرسال الطلبات؛ الاتصال الحالي لا يسمح بذلك.</p>
         )}
         {current?.status === "expired" && (
           <p className="mt-3 text-sm text-amber-800">
-            تعذر تجديد الرمز أو انتهت صلاحيته؛ أعد ربط حساب Dafter لاستعادة التكامل.
+            انتهت صلاحية اتصال الحساب؛ أعد ربط دافر لاستعادة المزامنة.
           </p>
         )}
       </section>
@@ -248,7 +250,7 @@ function PersonalIntegrations() {
         )}
       </section>
       <p className="text-xs text-muted-foreground">
-        نطاق الربط الحالي محدود ببيانات الملف الشخصي الأساسية فقط. لم نفعّل صلاحية قراءة المحادثات.
+        الربط يشمل بيانات الحساب ومناطق التوصيل وإرسال الطلبات ضمن الصلاحيات التي وافقت عليها، ولا يسمح بقراءة المحادثات.
       </p>
     </div>
   );
