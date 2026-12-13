@@ -172,4 +172,10 @@ describe("Dafter receiver contract", () => {
     expect(payload).not.toHaveProperty("delivery_zone_id");
     expect(payload.items[1]).not.toHaveProperty("cost_price");
   });
+
+  it("sends the saved line name so Dafter can create an unknown product", () => {
+    const named = { ...order, order_items: order.order_items.map((line) => ({ ...line, item_name: "شنطة" })) };
+    const payload = toDafterOutboundOrderPayload(named, "order.created", merchant);
+    expect(payload.items.map((item) => item.name)).toEqual(["شنطة", "شنطة"]);
+  });
 });

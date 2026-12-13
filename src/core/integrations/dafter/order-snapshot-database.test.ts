@@ -23,13 +23,13 @@ beforeAll(async () => {
     CREATE TABLE public.workspace_members(workspace_id uuid,user_id uuid,role public.workspace_role);
     CREATE FUNCTION public.has_workspace_role(_ws uuid,_user uuid,_roles public.workspace_role[]) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public AS $$ SELECT EXISTS(SELECT 1 FROM public.workspace_members WHERE workspace_id=_ws AND user_id=_user AND role=ANY(_roles)) $$;
     CREATE FUNCTION public.is_workspace_member(_ws uuid,_user uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public AS $$ SELECT EXISTS(SELECT 1 FROM public.workspace_members WHERE workspace_id=_ws AND user_id=_user) $$;
-    CREATE TABLE public.catalog_items(id uuid PRIMARY KEY,workspace_id uuid);
+    CREATE TABLE public.catalog_items(id uuid PRIMARY KEY,workspace_id uuid,name text);
     CREATE TABLE public.item_variants(id uuid PRIMARY KEY,item_id uuid,workspace_id uuid);
     CREATE TABLE public.customers(id uuid PRIMARY KEY,workspace_id uuid,name text,phone text,alternate_phone text,governorate text,city text,address text,landmark text);
     CREATE TABLE public.shipping_regions(id uuid PRIMARY KEY,workspace_id uuid,dafter_delivery_zone_id text);
     CREATE TABLE public.orders(id uuid PRIMARY KEY,workspace_id uuid,status public.order_status,status_source text,status_updated_at timestamptz,dafter_status text,collected_amount numeric,dafter_occurred_at timestamptz,
       reference text,total numeric,subtotal numeric,shipping_amount numeric,discount_amount numeric,recipient_name text,phone text,shipping_address text,shipping_city text,delivery_zone_id uuid,customer_id uuid);
-    CREATE TABLE public.order_items(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),order_id uuid,workspace_id uuid,item_id uuid,variant_id uuid,quantity integer,unit_price numeric,unit_cost numeric,created_at timestamptz DEFAULT now());
+    CREATE TABLE public.order_items(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),order_id uuid,workspace_id uuid,item_id uuid,variant_id uuid,quantity integer,unit_price numeric,unit_cost numeric,item_name text,created_at timestamptz DEFAULT now());
     CREATE TABLE public.oauth_connections(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid,provider text,status text);
     CREATE TABLE public.dafter_workspace_installations(id uuid PRIMARY KEY,workspace_id uuid UNIQUE,user_id uuid,status text);
     CREATE TABLE public.dafter_inbound_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),order_id uuid,workspace_id uuid,installation_id uuid,event_type text,status text,dafter_status text,collected_amount numeric,occurred_at timestamptz,payload_hash text UNIQUE,payload jsonb,received_at timestamptz DEFAULT now(),event_id uuid,idempotency_key text);
@@ -46,6 +46,7 @@ beforeAll(async () => {
     "20261211013002_1b91cc33-8e37-4bd6-a2fa-202730181af8.sql",
     "20261211022418_1d696512-bf8b-41a4-9d76-cbf109fd9389.sql",
     "20261211022756_fd076997-5d05-4d58-8265-6f56e10f2be1.sql",
+    "20261213222118_f6b26546-fb82-4e43-abcc-06d27dde490b.sql",
   ]) await db.exec(await readFile(resolve(process.cwd(), "supabase/migrations", file), "utf8"));
   await db.query("INSERT INTO public.workspaces(id,owner_id,name) VALUES($1,$2,'Store'),($3,$2,'Other')", [WS,OWNER,OTHER]);
   await db.query("INSERT INTO public.workspace_members VALUES($1,$2,'admin'),($1,$3,'owner')", [WS,ADMIN,OWNER]);
@@ -60,7 +61,7 @@ beforeEach(async () => {
 async function createOrder() {
   await db.exec("BEGIN");
   await db.query("INSERT INTO public.orders(id,workspace_id,status,status_source,total,subtotal,shipping_amount,discount_amount) VALUES($1,$2,'pending','manual',60,50,10,0)",[ORDER,WS]);
-  await db.query("INSERT INTO public.order_items(order_id,workspace_id,item_id,quantity,unit_price,unit_cost) VALUES($1,$2,$3,2,25,10)",[ORDER,WS,ITEM]);
+  await db.query("INSERT INTO public.order_items(order_id,workspace_id,item_id,quantity,unit_price,unit_cost,item_name) VALUES($1,$2,$3,2,25,10,'حقيبة')",[ORDER,WS,ITEM]);
   await db.exec("COMMIT");
 }
 async function apply(time: string, hash = "a".repeat(64), install = INSTALL) {
@@ -116,6 +117,16 @@ describe("items 6–10 real SQL acceptance", () => {
     await expect(db.query("SELECT public.backfill_dafter_order_events($1,100,$2)", [WS, ADMIN])).rejects.toThrow("permission denied");
     await expect(db.query("SELECT public.save_dafter_item_mapping($1,$2,NULL,'remote',NULL,$3)", [WS, ITEM, ADMIN])).rejects.toThrow("permission denied");
     await db.exec("RESET ROLE");
+  });
+  it("freezes each line's name, falling back to the catalog name, so Dafter can create the product", async () => {
+    await createOrder();
+    const name = () => db.query<{ name: string | null }>("SELECT payload->'order'->'order_items'->0->>'item_name' AS name FROM public.dafter_outbox_events ORDER BY created_at DESC,id LIMIT 1");
+    expect((await name()).rows[0]?.name).toBe("حقيبة");
+    await db.query("UPDATE public.catalog_items SET name='اسم الكتالوج' WHERE id=$1", [ITEM]);
+    await db.query("DELETE FROM public.dafter_outbox_events WHERE order_id=$1", [ORDER]);
+    await db.query("UPDATE public.order_items SET item_name='' WHERE order_id=$1", [ORDER]);
+    expect((await name()).rows[0]?.name).toBe("اسم الكتالوج");
+    await db.query("UPDATE public.catalog_items SET name=NULL WHERE id=$1", [ITEM]);
   });
   it("captures complete lines at transaction commit, not the initial empty order", async () => {
     await createOrder(); const result = await db.query<{ payload: { order: { order_items: { quantity: number }[] }; installation_id: string }; idempotency_key: string }>("SELECT payload,idempotency_key FROM public.dafter_outbox_events ORDER BY created_at");

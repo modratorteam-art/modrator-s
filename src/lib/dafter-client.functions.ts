@@ -287,8 +287,8 @@ export const activateDafterDeliveryWorkspaceInstallation = createServerFn({ meth
     });
     if (roleError || !canManage) throw new Error("يتطلب تفعيل الربط دور المالك أو المدير");
 
-    // Activation only authorizes the one mapped installation. The endpoint remains globally
-    // closed until operations explicitly configures DAFTER_DELIVERY_CATALOG_WEBHOOK_ENABLED.
+    // Activation authorizes the one mapped installation; the catalog endpoint is open by default
+    // and accepts only signed events of an active installation.
     const db = await oauthDb();
     const { data: connection, error: connectionError } = await db
       .from("oauth_connections")

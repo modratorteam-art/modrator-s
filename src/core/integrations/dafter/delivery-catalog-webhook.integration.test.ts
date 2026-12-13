@@ -87,12 +87,17 @@ async function requestFor(
 
 describe("Dafter delivery catalog webhook route", () => {
   beforeEach(() => {
-    vi.stubEnv("DAFTER_DELIVERY_CATALOG_WEBHOOK_ENABLED", "true");
     mockFrom.mockReset();
     mockRpc.mockReset();
     mockSecret.mockClear();
   });
   afterEach(() => vi.unstubAllEnvs());
+
+  it("is open without any setting and closes only when explicitly disabled", async () => {
+    mockFrom.mockImplementation(() => { throw new Error("reached database"); });
+    await expect(handleDafterDeliveryCatalogWebhook(await requestFor())).rejects.toThrow("reached database");
+    mockFrom.mockReset();
+  });
 
   it("fails closed when disabled and rejects an invalid raw-body HMAC before database access", async () => {
     vi.stubEnv("DAFTER_DELIVERY_CATALOG_WEBHOOK_ENABLED", "false");
@@ -100,7 +105,7 @@ describe("Dafter delivery catalog webhook route", () => {
     expect(disabled.status).toBe(503);
     expect(mockFrom).not.toHaveBeenCalled();
 
-    vi.stubEnv("DAFTER_DELIVERY_CATALOG_WEBHOOK_ENABLED", "true");
+    vi.unstubAllEnvs();
     const invalid = await handleDafterDeliveryCatalogWebhook(await requestFor(event, {}, false));
     expect(invalid.status).toBe(401);
     expect(mockFrom).not.toHaveBeenCalled();

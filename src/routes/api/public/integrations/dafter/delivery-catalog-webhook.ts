@@ -22,7 +22,9 @@ function sha256Hex(value: string): Promise<string> {
 }
 
 export async function handleDafterDeliveryCatalogWebhook(request: Request): Promise<Response> {
-  if (process.env["DAFTER_DELIVERY_CATALOG_WEBHOOK_ENABLED"] !== "true") {
+  // Open by default: the signature, the active installation and the granted scope below are the
+  // real gate, so no manual setting is needed. Only an explicit "false" closes the endpoint.
+  if (process.env["DAFTER_DELIVERY_CATALOG_WEBHOOK_ENABLED"] === "false") {
     return json({ error: "delivery catalog webhook is not enabled" }, 503);
   }
 

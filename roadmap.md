@@ -1,8 +1,13 @@
 # Roadmap
+## Current request — two-way Dafter sync failures
+- [x] Snapshot carries each line's name; fresh events for the two stuck orders sent and accepted by Dafter
+- [x] Catalog webhook open by default (closed only by explicit "false")
+- [x] Unknown cost stays omitted so Dafter keeps its own saved cost (not sent as 0)
+- [x] 152 Dafter/maintenance tests, build OK
 ## Current request — automatic Dafter zone recovery
 - [x] Derive the catalog endpoint automatically and pull the catalog during order sending
 - [x] Resolve unmapped orders from the frozen address (exact, nearest, default) and freeze the selected zone
-- [ ] Complete CF93448C delivery — blocked: Dafter returns HTTP 503 `order_processing_failed` for a contract-valid payload; its workspace snapshot is read-only
+- [x] Complete CF93448C delivery — root cause: snapshot lacked the line name Dafter needs to create a product; fixed and delivered
 - [x] Retry the latest quarantined CF93448C event; Beni Suef was selected and frozen, and the real 503 response was recorded
 - [x] 150 Dafter regression tests, typecheck and build verification
 ## Current request — automatic Dafter connection and 401
