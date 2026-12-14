@@ -49,6 +49,26 @@ describe("guidance runtime behavior", () => {
     ).toBeNull();
   });
 
+  it("accepts an active default product card at the 50% matching threshold", () => {
+    const partial = makeCard({
+      activation: {
+        intents: ["shipping"],
+        keywords: ["كلمة غير موجودة"],
+        product_id: null,
+        scopes: ["product"],
+      },
+    });
+    expect(defaultProductId([partial], { intent: "purchase", message: "عايز أطلب" })).toBe(
+      "product-1",
+    );
+    expect(
+      defaultProductId([{ ...partial, active: false }], {
+        intent: "purchase",
+        message: "عايز أطلب",
+      }),
+    ).toBeNull();
+  });
+
   it("executes only a safe handover card and only trusts conditional facts", () => {
     const route = makeCard({
       card_type: "routing_override",
@@ -84,5 +104,29 @@ describe("guidance runtime behavior", () => {
       title: "قاعدة الشحن",
       target_capability: "G15.store_context",
     });
+  });
+
+  it("removes unapproved and non-string intents before returning extracted cards", () => {
+    const result = parseExtractedCards(
+      JSON.stringify({
+        cards: [
+          {
+            title: "قاعدة الشراء",
+            card_type: "behavior_rule",
+            scope: "purchase",
+            activation: {
+              intents: ["purchase", "chat_start", "request_order", 42],
+              keywords: [],
+              product_id: null,
+              scopes: ["purchase"],
+            },
+            content: "استخدم أسلوبًا واضحًا",
+            target_capability: "K17.response_behavior",
+          },
+        ],
+      }),
+      "تعليمات الرد",
+    );
+    expect(result[0]?.activation.intents).toEqual(["purchase"]);
   });
 });

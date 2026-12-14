@@ -7,6 +7,7 @@ import {
   guidanceScopeSchema,
 } from "@/core/guidance/types";
 import { capabilityFor, isCapabilitySupported } from "@/core/guidance/capabilities";
+import { INTENTS } from "@/core/runtime/intent";
 import {
   GUIDANCE_EXTRACTION_CONTEXT,
   GUIDANCE_EXTRACTION_INSTRUCTIONS,
@@ -20,6 +21,13 @@ function validateCard(raw: unknown) {
     rawRecord?.["activation"] && typeof rawRecord["activation"] === "object"
       ? (rawRecord["activation"] as Record<string, unknown>)
       : {};
+  const rawIntents = Array.isArray(rawActivation["intents"]) ? rawActivation["intents"] : [];
+  const sanitizedIntents = rawIntents.filter(
+    (item: unknown) => typeof item === "string" && (INTENTS as readonly string[]).includes(item),
+  );
+  const sanitizedRaw = rawRecord
+    ? { ...rawRecord, activation: { ...rawActivation, intents: sanitizedIntents } }
+    : raw;
   const card = guidanceCardInputSchema.parse(
     invalidScope && rawRecord
       ? {
@@ -27,9 +35,9 @@ function validateCard(raw: unknown) {
           card_type: "behavior_rule",
           scope: "global",
           target_capability: "K17.response_behavior",
-          activation: { ...rawActivation, scopes: ["global"] },
+          activation: { ...rawActivation, intents: sanitizedIntents, scopes: ["global"] },
         }
-      : raw,
+      : sanitizedRaw,
   );
   if (invalidScope) return card;
   if (!isCapabilitySupported(card)) {

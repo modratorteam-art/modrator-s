@@ -1,13 +1,5 @@
 import type { GuidanceCard } from "./types";
-
-const normalize = (value: string) =>
-  value
-    .toLocaleLowerCase()
-    .replace(/[أإآ]/g, "ا")
-    .replace(/ة/g, "ه")
-    .replace(/ى/g, "ي")
-    .replace(/[\u064B-\u0652ـ]/g, "")
-    .trim();
+import { matchesGuidanceCard } from "./matcher";
 
 /** Return a configured default only for an ambiguous product/purchase request. */
 export function defaultProductId(
@@ -15,7 +7,6 @@ export function defaultProductId(
   context: { intent: string; message: string },
 ): string | null {
   if (context.intent !== "purchase" && context.intent !== "product_inquiry") return null;
-  const message = normalize(context.message);
   const eligible = cards
     .filter(
       (card) =>
@@ -23,9 +14,11 @@ export function defaultProductId(
         card.target_capability === "C15.default_product" &&
         card.scope === "product" &&
         !!card.product_id &&
-        (!card.activation.intents.length || card.activation.intents.includes(context.intent)) &&
-        (!card.activation.keywords.length ||
-          card.activation.keywords.some((keyword) => message.includes(normalize(keyword)))),
+        matchesGuidanceCard(card, {
+          intent: context.intent,
+          message: context.message,
+          productId: card.product_id,
+        }),
     )
     .sort((a, b) => b.priority - a.priority || a.created_at.localeCompare(b.created_at));
   // Multiple equally prioritized defaults are ambiguous; never guess between products.

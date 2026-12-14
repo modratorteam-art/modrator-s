@@ -46,7 +46,7 @@ beforeEach(() => {
   stream.mockImplementation(({ instructions, prompt }: { instructions: string; prompt: string }) => {
     const message = prompt.split("رسالة العميل الحالية: ")[1]?.split("\n")[0] ?? "";
     let value: unknown;
-    if (instructions.includes("أعد JSON فقط بهذه الصيغة")) value = { intent: message.includes("اطلب") ? "purchase" : "other", confidence: 1, product: null };
+    if (instructions.includes("أعد JSON فقط بهذه الصيغة")) value = { intent: message.includes("بتبدأ") ? "product_inquiry" : message.includes("اطلب") ? "purchase" : "other", confidence: 1, product: null };
     else if (instructions.includes("استخرج بيانات طلب الشراء")) {
       const fields: Record<string, unknown> = {
         "محتاج اطلب قطعة": { quantity: 1 }, "أحمد محمد": { name: "أحمد محمد" }, "01012345678": { phone: "01012345678" }, "123": { phone: "123" },
@@ -75,6 +75,17 @@ describe("purchase runtime integration", () => {
     await runArchitecture(db, "w", "محتاج اطلب قطعة", "live", { conversationId: "c" });
     expect(tables["orders"]).toHaveLength(1);
     expect(rpc.mock.calls.filter(c => c[1]?.["_complete"])).toHaveLength(1);
+  });
+  it("respects product_inquiry while an order draft is active without cancelling the draft", async () => {
+    const { db, tables } = database();
+    await runArchitecture(db, "w", "محتاج اطلب قطعة", "live", { conversationId: "c" });
+    expect(tables["runtime_order_drafts"]?.[0]?.["draft"].active).toBe(true);
+
+    const inquiryResult = await runArchitecture(db, "w", "بتبدأ من كام لحد كام", "live", { conversationId: "c" });
+
+    expect(inquiryResult.intent).toBe("product_inquiry");
+    expect(inquiryResult.orderState?.active).toBe(true);
+    expect(inquiryResult.facts?.some((f) => f.price === 120 || f.price === 220 || f.variants.length > 0)).toBe(true);
   });
   it("does not create orders or persist drafts in sandbox", async () => {
     const { db, rpc, tables } = database();

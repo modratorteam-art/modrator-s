@@ -17,26 +17,30 @@ function textMatches(card: GuidanceCard, message: string) {
 
 export function matchesGuidanceCard(card: GuidanceCard, ctx: GuidanceContext) {
   if (!card.active) return false;
-  if (card.scope !== "global" && card.scope !== "product" && ctx.scope && card.scope !== ctx.scope)
-    return false;
-  if (card.scope === "product" && card.product_id !== ctx.productId) return false;
   const intents = card.activation.intents ?? [];
-  if (intents.length && (!ctx.intent || !intents.includes(ctx.intent))) return false;
-  if (card.activation.product_id && card.activation.product_id !== ctx.productId) return false;
-  // Keywords are an additional narrowing signal, never the only semantic signal for scoped cards.
-  if (keysRequired(card) && !textMatches(card, ctx.message)) return false;
-  if (
-    !intents.length &&
-    !card.activation.product_id &&
-    card.scope !== "global" &&
-    !textMatches(card, ctx.message)
-  )
-    return false;
-  return true;
-}
+  const keywords = card.activation.keywords ?? [];
+  const hasScope = card.scope !== "global";
+  const hasIntents = intents.length > 0;
+  const hasKeywords = keywords.length > 0;
+  const hasProduct = Boolean(
+    card.activation.product_id || (card.scope === "product" && card.product_id),
+  );
+  const totalSignals =
+    Number(hasScope) + Number(hasIntents) + Number(hasKeywords) + Number(hasProduct);
 
-function keysRequired(card: GuidanceCard) {
-  return (card.activation.keywords ?? []).length > 0;
+  if (card.scope === "global" && totalSignals === 0) return true;
+  if (totalSignals === 0) return false;
+
+  const matchedSignals =
+    Number(hasScope && (!ctx.scope || card.scope === ctx.scope)) +
+    Number(hasIntents && !!ctx.intent && intents.includes(ctx.intent)) +
+    Number(hasKeywords && textMatches(card, ctx.message)) +
+    Number(
+      hasProduct &&
+        !!ctx.productId &&
+        (card.activation.product_id === ctx.productId || card.product_id === ctx.productId),
+    );
+  return matchedSignals / totalSignals >= 0.5;
 }
 
 export function selectGuidanceCards(cards: GuidanceCard[], ctx: GuidanceContext) {

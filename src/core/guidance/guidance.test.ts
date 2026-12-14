@@ -4,6 +4,7 @@ import { GUIDANCE_CAPABILITIES, isCapabilitySupported } from "./capabilities";
 import { matchesGuidanceCard, selectGuidanceCards } from "./matcher";
 import { guidanceExtractionSchema } from "./types";
 import { fallbackGuidanceCard, parseExtractedCards } from "@/lib/guidance.server";
+import { INTENTS } from "@/core/runtime/intent";
 import {
   GUIDANCE_AI_CONTEXT,
   GUIDANCE_AI_INSTRUCTIONS,
@@ -74,10 +75,51 @@ describe("guidance matcher", () => {
       priority: 10,
     });
     expect(matchesGuidanceCard(high, { intent: "complaint", message: "شكوى" })).toBe(true);
-    expect(matchesGuidanceCard(high, { intent: "purchase", message: "شراء" })).toBe(false);
+    expect(
+      matchesGuidanceCard(high, { intent: "purchase", message: "شراء", scope: "purchase" }),
+    ).toBe(false);
     expect(selectGuidanceCards([low, high], { intent: "complaint", message: "شكوى" })[0]).toEqual(
       high,
     );
+  });
+
+  it("accepts cards when at least half of their configured signals match", () => {
+    const halfMatch = card({
+      scope: "purchase",
+      activation: { intents: ["complaint"], keywords: [], product_id: null, scopes: ["purchase"] },
+    });
+    expect(matchesGuidanceCard(halfMatch, { intent: "purchase", message: "أريد شراء" })).toBe(true);
+
+    const keywordCard = card({
+      scope: "purchase",
+      activation: {
+        intents: ["purchase"],
+        keywords: ["شنطة"],
+        product_id: null,
+        scopes: ["purchase"],
+      },
+    });
+    expect(
+      matchesGuidanceCard(keywordCard, {
+        intent: "purchase",
+        message: "أريد شراء شنطة",
+        scope: "purchase",
+      }),
+    ).toBe(true);
+    expect(
+      matchesGuidanceCard(keywordCard, { intent: "complaint", message: "شكوى", scope: "shipping" }),
+    ).toBe(false);
+  });
+
+  it("always matches an unconditional global card but never matches an inactive card", () => {
+    const global = card({
+      scope: "global",
+      activation: { intents: [], keywords: [], product_id: null, scopes: ["global"] },
+    });
+    expect(matchesGuidanceCard(global, { intent: null, message: "أي نص" })).toBe(true);
+    expect(
+      matchesGuidanceCard({ ...global, active: false }, { intent: null, message: "أي نص" }),
+    ).toBe(false);
   });
 });
 
@@ -90,6 +132,7 @@ describe("guidance extraction schema", () => {
     expect(GUIDANCE_ARCHITECTURE_STEPS.at(1)?.aiInstructions).toBe(
       `${GUIDANCE_AI_INSTRUCTIONS}\n\n${GUIDANCE_AI_CONTEXT}`,
     );
+    expect(GUIDANCE_AI_INSTRUCTIONS).toContain(`[${INTENTS.join(", ")}]`);
   });
 
   it("preserves legacy scopes and accepts the expanded route scopes", () => {
