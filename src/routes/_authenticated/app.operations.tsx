@@ -5,12 +5,11 @@ import { ActiveSwitch } from "@/components/app/active-switch";
 import { useScope } from "@/lib/scope";
 import { bookingsQuery, ordersQuery, useDeleteOperation, useUpdateBooking, useUpdateOrder } from "@/lib/operations";
 import { orderTotals, parseAmount, parseQuantity } from "@/lib/manual-edit";
-import { orderLifecycle } from "@/core/orders/lifecycle";
 import type { Database } from '@/integrations/supabase/types';
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ChevronDown, Pencil, Trash2, X } from "lucide-react";
+import { ChevronDown, ClipboardList, Pencil, Trash2, X } from "lucide-react";
 import { SYSTEMS } from "@/lib/systems";
 import { BOOKING_STATUS, ORDER_STATUS, fmtDate, fmtMoney } from "@/lib/format";
 import { Card } from "@/components/ui/card";
@@ -21,8 +20,8 @@ import { FieldsTemplateButton, useCustomFields } from "@/components/app/dynamic-
 import { OrdersCsvBar } from "@/components/app/orders-csv";
 import { OrderCopyButton } from "@/components/app/order-copy-button";
 import { useFlushPixel } from "@/lib/pixel";
-import { DafterIntegrationAudit } from "@/components/app/dafter-integration-audit";
 import { LoadingState, ErrorState, EmptyState, PageHeader, Confirm, Field } from "@/components/app/states";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/app/operations")({
   head: () => ({
@@ -59,9 +58,6 @@ function Operations() {
       <PageHeader title={t.orders} action={<FieldsTemplateButton scope="order" />} />
       <p className="mb-4 text-sm text-muted-foreground">تصل {t.orders} من التكاملات، ويمكن للمالك والمدير تعديل حالتها وبياناتها يدويًا أو حذفها.</p>
       {s.system === "ecommerce" ? <Orders /> : <Bookings />}
-      {s.system === "ecommerce" && (s.role === "owner" || s.role === "admin") && (
-        <div className="mt-6"><DafterIntegrationAudit workspaceId={s.workspaceId} /></div>
-      )}
     </>
   );
 }
@@ -86,52 +82,87 @@ function Orders() {
       {isLoading ? <LoadingState /> : error ? <ErrorState error={error} onRetry={() => refetch()} /> : list.length === 0 ? <EmptyState title="لا توجد طلبات" /> : (
         <div className="space-y-2">
           {list.map((o) => editing === o.id ? <OrderEditor key={o.id} o={o} onClose={() => setEditing(null)} /> : (
-            <Card key={o.id} className="space-y-2 p-4 shadow-sm">
-              <button type="button" className="flex w-full items-start justify-between gap-2 text-start" aria-expanded={open.has(o.id)} onClick={() => toggle(o.id)}>
-                <div className="min-w-0">
-                  <p className="truncate font-semibold">{o.recipient_name ?? o.customers?.name ?? "عميل بدون اسم"}</p>
-                  <p className="text-sm text-muted-foreground"><span dir="ltr">{o.phone ?? "—"}</span> · {fmtMoney(o.total, o.currency)}</p>
+            <article key={o.id} className={cn("overflow-hidden rounded-3xl border border-border bg-card transition-shadow", open.has(o.id) && "shadow-sm")}>
+              <div className="space-y-3 p-4">
+                <button type="button" className="flex w-full items-center gap-3 text-start" aria-expanded={open.has(o.id)} onClick={() => toggle(o.id)}>
+                  <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-muted/60 text-muted-foreground"><ClipboardList className="size-4" /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold">#{o.reference ?? o.id.slice(0, 6)} · {o.recipient_name ?? o.customers?.name ?? "عميل بدون اسم"}</span>
+                    <span className="block truncate text-sm text-muted-foreground">{fmtDate(o.created_at)} · {o.shipping_city ?? o.shipping_address ?? "—"}</span>
+                  </span>
+                  <span className={cn("grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground transition-transform duration-300", open.has(o.id) && "rotate-180")}><ChevronDown className="size-3.5" /></span>
+                </button>
+                <p className="text-lg font-bold">{fmtMoney(o.total, o.currency)}</p>
+                <div className="flex items-center justify-between gap-3 rounded-full border border-border/80 bg-muted/30 px-3 py-1.5 text-xs font-bold">
+                  <span>الحالة: {ORDER_STATUS[o.status] ?? o.status}</span>
+                  {o.dafter_status && <span className="text-[10px] text-muted-foreground">(Dafter: {dafterStatusLabel(o.dafter_status)})</span>}
                 </div>
-                <span className="flex flex-wrap justify-end items-center gap-1">
-                  <Badge variant="secondary">{ORDER_STATUS[o.status]}</Badge>
-                  {o.dafter_status && (
-                    <Badge variant="outline">Dafter: {dafterStatusLabel(o.dafter_status)}</Badge>
-                  )}
-                  <Badge variant="outline">{orderLifecycle(o.status) === 'closed' ? 'مغلق' : 'نشط'}</Badge>
-                  <ActiveSwitch scope={s} source="orders" id={o.id} active={o.is_active} />
-                  <ChevronDown className={`size-4 text-muted-foreground transition-transform ${open.has(o.id) ? "rotate-180" : ""}`} />
-                </span>
-              </button>
-              <div className="flex justify-end"><OrderCopyButton order={o} /></div>
-              {open.has(o.id) && (<>
-              <p className="text-sm font-medium">رقم الطلب: <span dir="ltr">{o.reference ?? "بدون رقم"}</span></p>
-              {o.customers && <Link to="/app/customers/$id" params={{ id: o.customers.id }} className="text-sm text-link">{o.customers.name}</Link>}
-              {o.order_items.length > 0 && (
-                <ul className="text-sm text-muted-foreground">
-                  {o.order_items.map((i) => <li key={i.id}>{i.item_name} × {i.quantity}{i.unit_price != null ? ` · ${fmtMoney(i.unit_price, o.currency)}` : ""}</li>)}
-                </ul>
-              )}
-              {o.collected_amount != null && o.dafter_status && (
-                <p className="text-sm font-medium">
-                  المبلغ المحصل من Dafter: {fmtMoney(o.collected_amount, o.currency)}
-                </p>
-              )}
-              {(o.recipient_name || o.phone || o.shipping_address) && (
-                <div className="space-y-0.5 rounded-lg bg-muted/50 p-2 text-sm">
-                  {o.recipient_name && <p>المستلم: {o.recipient_name}</p>}
-                  {o.phone && <p>الهاتف: <span dir="ltr">{o.phone}</span></p>}
-                  {o.shipping_address && <p>العنوان: {o.shipping_address}{o.shipping_city ? ` - ${o.shipping_city}` : ""}</p>}
-                  {o.subtotal != null && <p className="text-muted-foreground">المنتجات {fmtMoney(o.subtotal, o.currency)} + الشحن {fmtMoney(o.shipping_amount, o.currency)}</p>}
-                  {o.notes && <p className="text-muted-foreground">ملاحظات: {o.notes}</p>}
+              </div>
+              {open.has(o.id) && (
+                <div className="space-y-4 border-t border-border/60 p-4">
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+                    <div className="min-w-0">
+                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">المستفيد</span>
+                      <span className="block truncate text-sm font-semibold text-foreground">{o.recipient_name ?? o.customers?.name ?? "—"}</span>
+                      {o.customers && <Link to="/app/customers/$id" params={{ id: o.customers.id }} className="block truncate text-xs text-link">ملف العميل</Link>}
+                    </div>
+                    <div className="min-w-0">
+                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">المحافظة / المدينة</span>
+                      <span className="block truncate text-sm font-semibold text-foreground">{o.shipping_city ?? "—"}</span>
+                    </div>
+                    <div className="min-w-0">
+                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">المنطقة / العنوان</span>
+                      <span className="block truncate text-sm font-semibold text-foreground">{o.shipping_address ?? "—"}</span>
+                    </div>
+                    <div className="min-w-0">
+                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">رقم الهاتف</span>
+                      <span className="block truncate text-sm font-semibold text-foreground" dir="ltr">{o.phone ?? "—"}</span>
+                    </div>
+                    <div className="min-w-0">
+                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">إجمالي المنتجات</span>
+                      <span className="block truncate text-sm font-semibold text-foreground">{o.subtotal != null ? fmtMoney(o.subtotal, o.currency) : "—"}</span>
+                    </div>
+                    <div className="min-w-0">
+                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">تكلفة الشحن</span>
+                      <span className="block truncate text-sm font-semibold text-foreground">{o.shipping_amount != null ? fmtMoney(o.shipping_amount, o.currency) : "—"}</span>
+                    </div>
+                    <div className="min-w-0">
+                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">الإجمالي الكلي</span>
+                      <span className="block truncate text-sm font-semibold text-foreground">{fmtMoney(o.total, o.currency)}</span>
+                    </div>
+                    <div className="min-w-0">
+                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">الحالة التشغيلية</span>
+                      <span className="block truncate text-sm font-semibold text-foreground">{ORDER_STATUS[o.status] ?? o.status}</span>
+                    </div>
+                    {o.collected_amount != null && o.dafter_status && (
+                      <div className="min-w-0">
+                        <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">المبلغ المحصل من Dafter</span>
+                        <span className="block truncate text-sm font-semibold text-foreground">{fmtMoney(o.collected_amount, o.currency)}</span>
+                      </div>
+                    )}
+                    {o.notes && <div className="col-span-2 min-w-0">
+                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">الملاحظات</span>
+                      <span className="block truncate text-sm font-semibold text-foreground">{o.notes}</span>
+                    </div>}
+                    {o.order_items.length > 0 && <div className="col-span-2 min-w-0">
+                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">بنود المنتجات</span>
+                      <ul className="space-y-1 text-sm font-semibold text-foreground">
+                        {o.order_items.map((i) => <li key={i.id} className="truncate">{i.item_name} × {i.quantity}{i.unit_price != null ? ` · ${fmtMoney(i.unit_price, o.currency)}` : ""}</li>)}
+                      </ul>
+                    </div>}
+                  </div>
+                  {o.status_source && <p className="text-xs text-muted-foreground">مصدر تحديث الحالة: {sourceLabel(o.status_source)}{o.status_updated_at ? ` · ${fmtDate(o.status_updated_at)}` : ""}</p>}
+                  <RecordFields id={o.id} />
+                  <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-3">
+                    <OrderCopyButton order={o} />
+                    <div className="flex items-center gap-2">
+                      <ActiveSwitch scope={s} source="orders" id={o.id} active={o.is_active} />
+                      <OpActions inline id={o.id} label={`الطلب ${o.reference ?? ""}`.trim()} onEdit={() => setEditing(o.id)} />
+                    </div>
+                  </div>
                 </div>
               )}
-              <p className="text-xs text-muted-foreground">
-                {fmtDate(o.created_at)}{o.status_source ? ` · مصدر التحديث: ${sourceLabel(o.status_source)}` : ""}{o.status_updated_at ? ` · ${fmtDate(o.status_updated_at)}` : ""}
-              </p>
-              <RecordFields id={o.id} />
-              <OpActions id={o.id} label={`الطلب ${o.reference ?? ""}`.trim()} onEdit={() => setEditing(o.id)} />
-              </>)}
-            </Card>
+            </article>
           ))}
         </div>
       )}
@@ -213,12 +244,12 @@ function dafterStatusLabel(status: string): string {
 }
 
 /** Edit + permanent delete, owner/admin only (RLS enforces it too). */
-function OpActions({ id, label, onEdit }: { id: string; label: string; onEdit: () => void }) {
+function OpActions({ id, label, onEdit, inline = false }: { id: string; label: string; onEdit: () => void; inline?: boolean }) {
   const s = useScope();
   const del = useDeleteOperation(s);
   const canEdit = s.role === "owner" || s.role === "admin";
   return (
-    <div className="flex justify-end gap-1 border-t pt-2">
+    <div className={cn("flex justify-end gap-1", !inline && "border-t pt-2")}>
       {canEdit && (
         <>
           <Button size="sm" variant="ghost" className="gap-1.5" onClick={onEdit}>

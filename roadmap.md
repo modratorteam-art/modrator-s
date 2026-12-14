@@ -1,4 +1,8 @@
 # Roadmap
+## Current request — Dafter status updates rejected with 401
+- [x] Keep the signature mandatory; rejected "trust the installation id" because that id is visible in the consent URL
+- [x] Re-sync the signing secret from Dafter over OAuth on mismatch and re-check the same request (both webhooks); 168 tests passed
+- [ ] Dafter serves `GET /api/public/integrations/modrator/webhook-secret` — blocked: other project is read-only from here; message handed to the owner
 ## Current request — two-way Dafter sync failures
 - [x] Snapshot carries each line's name; fresh events for the two stuck orders sent and accepted by Dafter
 - [x] Catalog webhook open by default (closed only by explicit "false")

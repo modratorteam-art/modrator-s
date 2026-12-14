@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { parseDafterDeliveryCatalogEvent } from "@/core/integrations/dafter/delivery-catalog";
-import { verifyDafterSignature } from "@/core/integrations/dafter/signature";
-import { getConfiguredDafterWebhookSecret } from "@/lib/dafter-config.server";
+import { verifyDafterWebhook } from "@/lib/dafter-webhook-auth.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 
 const json = (body: Record<string, unknown>, status: number) =>
@@ -33,15 +32,13 @@ export async function handleDafterDeliveryCatalogWebhook(request: Request): Prom
   const signature = request.headers.get("x-modrator-signature");
   if (!signature) return json({ error: "invalid signature" }, 401);
 
-  let secret: string;
-  try {
-    secret = await getConfiguredDafterWebhookSecret();
-  } catch {
-    return json({ error: "signature verification unavailable" }, 503);
-  }
-  if (!(await verifyDafterSignature(rawBody, signature, secret))) {
-    return json({ error: "invalid signature" }, 401);
-  }
+  const verdict = await verifyDafterWebhook(
+    rawBody,
+    signature,
+    request.headers.get("x-dafter-installation-id"),
+  );
+  if (verdict === "unavailable") return json({ error: "signature verification unavailable" }, 503);
+  if (verdict !== "verified") return json({ error: "invalid signature" }, 401);
 
   let parsed: unknown;
   try {

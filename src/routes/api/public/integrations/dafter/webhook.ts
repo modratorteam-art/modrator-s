@@ -3,8 +3,7 @@ import {
   mapDafterStatus,
   parseDafterInboundWebhookPayload,
 } from "@/core/integrations/dafter/mapper";
-import { verifyDafterSignature } from "@/core/integrations/dafter/signature";
-import { getConfiguredDafterWebhookSecret } from "@/lib/dafter-config.server";
+import { verifyDafterWebhook } from "@/lib/dafter-webhook-auth.server";
 
 const json = (value: unknown, status: number) =>
   new Response(JSON.stringify(value), {
@@ -20,16 +19,16 @@ export async function handleDafterWebhook(request: Request): Promise<Response> {
   const rawBody = await request.text();
   if (rawBody.length > 1_000_000) return json({ error: "payload too large" }, 413);
 
-  let secret: string;
-  try {
-    secret = await getConfiguredDafterWebhookSecret();
-  } catch {
+  const verdict = await verifyDafterWebhook(
+    rawBody,
+    signature,
+    request.headers.get("x-dafter-installation-id"),
+  );
+  if (verdict === "unavailable") {
     console.error("Dafter webhook secret unavailable");
     return json({ error: "signature verification unavailable" }, 503);
   }
-  if (!(await verifyDafterSignature(rawBody, signature, secret))) {
-    return json({ error: "invalid signature" }, 401);
-  }
+  if (verdict !== "verified") return json({ error: "invalid signature" }, 401);
 
   let parsed: unknown;
   try {

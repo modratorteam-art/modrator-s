@@ -48,3 +48,12 @@ Dafter's published OAuth metadata and the endpoints recorded for this integratio
 ## Storage and transaction safety
 
 OAuth client tables have RLS enabled and direct browser roles have no table grants. User-specific reads/writes pass through authenticated server functions and are scoped by the verified `user_id`. Authorization codes and issued token values are stored as SHA-256 hashes only. SQL functions consume codes and issue token hashes atomically, rotate refresh tokens atomically, and revoke the token family when a previously rotated refresh token is reused. `oauth_refresh_token_history` stores only hashes and is service-role-only.
+
+## Automatic webhook secret re-sync
+
+Inbound Dafter webhooks (order status and delivery catalog) always require a valid
+`x-modrator-signature`. When the stored secret does not verify the request, Modrator calls
+`GET {Dafter origin}/api/public/integrations/modrator/webhook-secret` with the installation's
+OAuth bearer token and `x-dafter-installation-id`, expects `{ "secret": "<32–512 printable chars>" }`,
+re-checks the same request with it and stores it sealed. The installation id alone never
+authenticates a request. Until Dafter serves that endpoint, mismatched requests keep getting 401.

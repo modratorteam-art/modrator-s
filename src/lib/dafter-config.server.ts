@@ -197,8 +197,10 @@ type DafterVaultAdmin = {
 };
 
 function assertDafterSecret(secret: string): string {
-  if (!/^[0-9a-fA-F]{64}$/.test(secret)) {
-    throw new Error("سر Dafter يجب أن يتكون من 64 خانة Hexadecimal");
+  // Locally generated secrets are 64 hex characters; a secret re-synced from Dafter may use
+  // another printable format, so only length and character set are enforced.
+  if (!/^[\x21-\x7e]{32,512}$/.test(secret)) {
+    throw new Error("سر Dafter غير صالح");
   }
   return secret;
 }
