@@ -106,6 +106,28 @@ describe("runtime conversation memory", () => {
     }
     expect(result.trace.some((step) => step.code === "C03")).toBe(true);
   });
+
+  it("loads product description in G07 and includes it in facts", async () => {
+    const db = fakeDb();
+    const origFrom = db.from;
+    db.from = (name: string) => {
+      const q = origFrom(name);
+      if (name !== "catalog_items") return q;
+      const then = q.then;
+      q.then = (resolve: (value: unknown) => unknown) => then((result: any) => resolve({
+        ...result,
+        data: result.data.map((item: any) => ({
+          ...item,
+          description: "فرشاة تجفيف 1200 وات حرارية",
+        })),
+      }));
+      return q;
+    };
+
+    const result = await runArchitecture(db, "w1", "كام وات في الهيربراش؟", "sandbox");
+
+    expect(result.facts[0]?.description).toBe("فرشاة تجفيف 1200 وات حرارية");
+  });
 });
 
 describe("runtime pictures", () => {

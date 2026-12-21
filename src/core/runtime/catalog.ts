@@ -2,7 +2,7 @@
 // (C03 direct price → C09 chosen variant → C08 ask which variant → K11 hand to a human) is decided in code.
 
 export interface CatalogVariant { id?: string; name: string; price: number | null; stock: number | null; image?: string | null }
-export interface CatalogProduct { id: string; name: string; price: number | null; variants: CatalogVariant[]; images?: string[] }
+export interface CatalogProduct { id: string; name: string; price: number | null; variants: CatalogVariant[]; images?: string[]; description?: string | null }
 
 /** Fixed C15 instruction: match only the base product, never select or infer a variant. */
 export const C15_INSTRUCTIONS = `أنت تطابق كلام العميل مع منتج أساسي من القائمة المعطاة فقط.
@@ -75,9 +75,9 @@ export function decidePricing(p: CatalogProduct, chosen: CatalogVariant | null):
 
 /** Facts the reply may cite: only the approved price for this decision (none when asking or handing over). */
 export function pricedFacts(p: CatalogProduct, d: PricingDecision) {
-  if (d.path === "C03") return { name: p.name, price: d.price, variants: [] };
-  if (d.path === "C09") return { name: `${p.name} (${d.variant.name})`, price: d.price, variants: [{ name: d.variant.name, price: d.price, stock: d.variant.stock }] };
-  return { name: p.name, price: null, variants: [] };
+  if (d.path === "C03") return { name: p.name, price: d.price, variants: [], description: p.description ?? null };
+  if (d.path === "C09") return { name: `${p.name} (${d.variant.name})`, price: d.price, variants: [{ name: d.variant.name, price: d.price, stock: d.variant.stock }], description: p.description ?? null };
+  return { name: p.name, price: null, variants: [], description: p.description ?? null };
 }
 
 export const askVariant = (name: string, options: string[]) =>

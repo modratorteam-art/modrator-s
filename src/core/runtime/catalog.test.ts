@@ -105,4 +105,23 @@ describe("catalog matching and pricing tree", () => {
   it("hands over if no price exists", () => {
     expect(decidePricing(none, null)).toEqual({ path: "K11" });
   });
+
+  it("preserves product description in pricedFacts for C03, C09, and fallback", () => {
+    const product: CatalogProduct = {
+      id: "p1",
+      name: "هيربراش",
+      price: 399,
+      description: "قدرة 1200 وات",
+      variants: [{ id: "v1", name: "عدد 2", price: 749, stock: 5 }],
+    };
+
+    const c03 = pricedFacts(product, { path: "C03", price: 399, variant: null });
+    expect(c03.description).toBe("قدرة 1200 وات");
+
+    const c09 = pricedFacts(product, { path: "C09", price: 749, variant: product.variants[0]! });
+    expect(c09.description).toBe("قدرة 1200 وات");
+
+    const fallback = pricedFacts(product, { path: "K11" });
+    expect(fallback.description).toBe("قدرة 1200 وات");
+  });
 });
