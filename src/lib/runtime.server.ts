@@ -5,7 +5,7 @@ import { extractJson } from "@/core/ai/json";
 import { verifyClaims, type FactPack } from "@/core/runtime/claims";
 import { canSendAutomatic, isBlocker, LIVE_STATUS, planDataSteps } from "@/core/runtime/guards";
 import { resolveInstructions, RUNTIME_NODES } from "@/core/runtime/instructions";
-import { askVariant, C15_INSTRUCTIONS, catalogForMatching, decidePricing, HANDOVER_PRICE, parseMatch, pricedFacts, type CatalogProduct } from "@/core/runtime/catalog";
+import { askVariant, C15_INSTRUCTIONS, catalogForMatching, decidePricing, HANDOVER_PRICE, isSingleUnitInquiry, parseMatch, pricedFacts, type CatalogProduct } from "@/core/runtime/catalog";
 import { guardConversationalIntent, HUMAN_INTENTS, INTENT_LABEL, MIN_CONFIDENCE, parseIntent, type Intent } from "@/core/runtime/intent";
 import { conversationPrompt, type ConversationMessage } from "@/core/runtime/context";
 import { imageAttachments, pickImages, stripLinks, wantsImages } from "@/core/runtime/images";
@@ -399,6 +399,8 @@ export async function runArchitecture(db: any, workspaceId: string, message: str
       }
       if (takingOrder && !m?.product && retainedProduct) m = { product: retainedProduct, variant: retainedProduct.variants.find(v => v.id === orderState.variantId || v.name === orderState.variantName) ?? null };
       if (takingOrder && m?.product?.id === orderState.productId && !m.variant && retainedProduct) m.variant = retainedProduct.variants.find(v => v.id === orderState.variantId || v.name === orderState.variantName) ?? null;
+      // Never let a retained/AI-selected variant override an explicit single-unit question.
+      if (m?.variant && isSingleUnitInquiry(message)) m.variant = null;
       if (m?.product) {
         matchedGuidance = selectGuidanceCards(guidanceCards, { intent, productId: m.product.id, message, ...(runtimeScope ? { scope: runtimeScope } : {}) });
         guidanceBlock = guidancePromptBlock(matchedGuidance);
