@@ -42,13 +42,16 @@ function aiReply(text: string) {
 beforeEach(() => {
   stream.mockReset();
   stream.mockImplementation(({ instructions, prompt }: { instructions: string; prompt: string }) => {
-    if (instructions.includes("أعد JSON فقط بهذه الصيغة")) {
+    if (instructions.includes('"intent":"product_inquiry|purchase')) {
       const complaint = prompt.includes("رسالة العميل الحالية: ازاي");
       return aiReply(JSON.stringify({ intent: complaint ? "complaint" : "product_inquiry", confidence: 0.9, product: "شنطة باسوورد" }));
     }
-    if (instructions.includes("أنت تطابق كلام العميل")) {
-      const variant = prompt.includes("رسالة العميل الحالية: جملة") ? "جملة" : null;
-      return aiReply(JSON.stringify({ productId: "b1", variant }));
+    if (instructions.includes("أنت تطابق كلام العميل مع منتج")) {
+      return aiReply(JSON.stringify({ productId: "b1" }));
+    }
+    if (instructions.includes("أنت تحدد المتغير المطلوب")) {
+      const variantId = prompt.includes("رسالة العميل الحالية: جملة") ? "جملة" : null;
+      return aiReply(JSON.stringify({ variantId, confidence: variantId ? "high" : "none" }));
     }
     return aiReply("سعر الجملة 120 ج.م");
   });
@@ -60,6 +63,9 @@ describe("runtime conversation memory", () => {
     expect(first.outcome).toBe("clarify");
     expect(first.reply).toContain("قطاعي");
     expect(first.reply).toContain("جملة");
+    for (const code of ["C15", "C35", "C36", "C37", "C38", "C39"]) {
+      expect(first.trace.some((s) => s.code === code)).toBe(true);
+    }
 
     const second = await runArchitecture(fakeDb(), "w1", "جملة", "live", { recentMessages: [
       { direction: "inbound", body: "بكام شنطة باسوورد؟" }, { direction: "outbound", body: first.reply },
@@ -77,6 +83,29 @@ describe("runtime conversation memory", () => {
     expect(result.outcome).not.toBe("human");
     expect(result.trace.some((s) => s.code === "K11")).toBe(false);
   });
+
+  it("stops at C35 when the matched product has no active variants", async () => {
+    const db = fakeDb();
+    const from = db.from;
+    db.from = (name: string) => {
+      const q = from(name);
+      if (name !== "catalog_items") return q;
+      const then = q.then;
+      q.then = (resolve: (value: unknown) => unknown) => then((result: any) => resolve({
+        ...result,
+        data: result.data.map((item: any) => ({ ...item, price: 90, item_variants: [] })),
+      }));
+      return q;
+    };
+
+    const result = await runArchitecture(db, "w1", "بكام شنطة باسوورد؟", "live");
+
+    expect(result.trace.some((step) => step.code === "C35" && step.detail === "لا توجد متغيرات نشطة")).toBe(true);
+    for (const code of ["C36", "C37", "C38", "C39"]) {
+      expect(result.trace.some((step) => step.code === code)).toBe(false);
+    }
+    expect(result.trace.some((step) => step.code === "C03")).toBe(true);
+  });
 });
 
 describe("runtime pictures", () => {
@@ -92,7 +121,8 @@ describe("runtime pictures", () => {
     };
     stream.mockImplementation(({ instructions }: { instructions: string }) => {
       if (instructions.includes('"intent"')) return aiReply('{"intent":"product_inquiry","confidence":0.9,"product":"شنطة باسوورد"}');
-      if (instructions.includes("productId")) return aiReply('{"productId":"b1","variant":null}');
+      if (instructions.includes("productId")) return aiReply('{"productId":"b1"}');
+      if (instructions.includes("variantId")) return aiReply('{"variantId":null,"confidence":"none"}');
       return aiReply("اتفضل الصور ![x](https://x.com/a.jpg)");
     });
     const r = await runArchitecture(db, "w1", "ممكن تورينى صور الشنطة", "live");

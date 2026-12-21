@@ -4,35 +4,39 @@
 export interface CatalogVariant { id?: string; name: string; price: number | null; stock: number | null; image?: string | null }
 export interface CatalogProduct { id: string; name: string; price: number | null; variants: CatalogVariant[]; images?: string[] }
 
-/** Fixed C15 instruction: the AI only maps the customer's words onto real catalog ids, never invents one. */
-export const C15_INSTRUCTIONS = `أنت تطابق كلام العميل (قد يكون بالعامية أو به أخطاء إملائية) مع منتج من القائمة المعطاة فقط.
-أعد JSON فقط: {"productId":"<id من القائمة>"|null,"variant":"<اسم المتغير كما في القائمة>"|null}.
-اقرأ رسالة العميل الحالية مع سياق آخر 10 رسائل من العميل وردود النظام.
-قواعد إلزامية حاسمة لا تتجاوزها أبدًا:
-1. إذا كان سؤال العميل عامًا عن السعر أو المنتج (مثل «بكام»، «السعر كام»، «سعرها»، «بكم»)، أعد variant: null دائمًا، ولا تختر أي متغير نيابة عنه حتى لو كان للمنتج متغير واحد فقط في القائمة.
-2. إذا ذكر العميل أي لفظ يدل على الإفراد أو التجزئة (مثل «الواحدة»، «الواحده»، «قطعة»، «قطعه»، «حبة»، «حبه»، «مفرد»، «سعر الحبة»، «سعر القطعة»، «واحدة بس»)، أعد variant: null فورًا ولا تحتفظ بأي متغير سابق.
-3. لا تختر variant باسمه إلا إذا طلبه العميل صراحة بلسانه في رسالته (مثل «عرض القطعتين»، «عدد 2»، «جملة»، «قطاعي»)، أو كان يجيب مباشرة على سؤال سابق من النظام يخيّره بين خيارات محددة لهذا المنتج.
-4. إذا كان العميل يجيب على سؤال سابق من النظام عن خيارات منتج محدد، اعتمد productId لهذا المنتج حتى لو لم يكرر العميل اسمه، وطابق خياره باسم المتغير في القائمة.
-5. إن لم يطابق كلام العميل أي منتج أعد productId: null ولا تخترع منتجًا أو متغيرًا من عندك.`;
+/** Fixed C15 instruction: match only the base product, never select or infer a variant. */
+export const C15_INSTRUCTIONS = `أنت تطابق كلام العميل مع منتج أساسي من القائمة المعطاة فقط.
+أعد JSON فقط بهذه الصيغة دون أي نص آخر: {"productId":"<id من القائمة>"|null}.
+اقرأ رسالة العميل الحالية وسياق المحادثة.
+قواعد إلزامية:
+1. طابق اسم المنتج الأساسي فقط، ولا تختر أي متغير أو مواصفة فرعية في هذه الخطوة.
+2. إذا كان العميل يشير إلى منتج محدد أو يسأل عنه أعد productId الخاص به.
+3. إن لم يطابق كلام العميل أي منتج من القائمة أعد productId: null ولا تخترع منتجًا من عندك.`;
+
+/** Fixed C37 instruction: select only a clearly requested active catalog variant. */
+export const C37_INSTRUCTIONS = `أنت تحدد المتغير المطلوب لمنتج معين بناءً على كلام العميل وقائمة المتغيرات النشطة المتاحة فقط.
+أعد JSON فقط بهذه الصيغة: {"variantId":"<id المتغير أو اسمه>"|null,"confidence":"high"|"low"|"none"}.
+قواعد إلزامية:
+1. لا تختر أي متغير لمجرد أنه موجود في القائمة؛ إذا كان سؤال العميل عامًا عن السعر أو المنتج (مثل «بكام»، «السعر كام»، «سعرها») ولم يطلب متغيرًا محددًا، أعد variantId: null مع confidence: "none".
+2. إذا ذكر العميل المتغير صراحة بلسانه (مثل «عرض القطعتين»، «جملة»، «قطاعي»، أو اسم خيار معروض عليه)، طابق هذا المتغير وأعد معرفه أو اسمه مع confidence: "high".
+3. كلمة «قطعة» أو «الواحدة»:
+   - إذا كان اسم المتغير المسجل في الكتالوج صراحة هو «بالقطعة» أو «قطعة» وكان العميل يطلب شراء قطعة، اختر هذا المتغير.
+   - إذا كان للمنتج سعر أساسي والمتغير يمثل عرضًا متعددًا (مثل «عدد 2») وسأل العميل «الواحدة بكام» أو «سعر القطعة»، أعد variantId: null ليعتمد السعر الأساسي.
+4. إذا كان اختيار المتغير مفهومًا بوضوح ومؤكدًا من سياق المحادثة المباشر، يمكنك اعتماده؛ أما إن لم يتضح الخيار بثقة تامة فأعد variantId: null.
+5. لا تخترع أبدًا أي متغير أو معرف غير موجود في القائمة المعطاة.`;
 
 const norm = (s: string) => s.trim().toLowerCase()
   .replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[\u064B-\u0652ـ]/g, "").replace(/\s+/g, " ");
 
-/** Returns true if the customer's text explicitly asks for a single item/piece. */
-export function isSingleUnitInquiry(text: string): boolean {
-  if (!text || !text.trim()) return false;
-  const normalized = norm(text);
-  const patterns = [
-    /(^|\s)(الواحده|الواحدة|حبه|حبة|قطعه|قطعة|مفرد)(\s|[؟?!.,؛]|$)/,
-    /(^|\s)(سعر\s+(الواحده|الواحدة|الحبه|الحبة|القطعه|القطعة))(\s|[؟?!.,؛]|$)/,
-    /(^|\s)(واحده\s+بس|واحدة\s+بس|قطعه\s+واحده|قطعة\s+واحدة|حبه\s+واحده|حبة\s+واحدة)(\s|[؟?!.,؛]|$)/,
-  ];
-  return patterns.some((p) => p.test(normalized));
+/** Names only (no prices or variants) go to the base-product matcher. */
+export function catalogForMatching(items: CatalogProduct[]) {
+  return items.map((i) => ({ id: i.id, name: i.name }));
 }
 
-/** Names only (no prices) go to the matcher. */
-export function catalogForMatching(items: CatalogProduct[]) {
-  return items.map((i) => ({ id: i.id, name: i.name, variants: i.variants.map((v) => v.name) }));
+/** Validate the AI's product match against the supplied catalog. */
+export function parseProductMatch(raw: Record<string, unknown>, items: CatalogProduct[]): CatalogProduct | null {
+  const id = typeof raw["productId"] === "string" ? raw["productId"] : null;
+  return items.find((i) => i.id === id) ?? null;
 }
 
 export function findVariant(p: CatalogProduct, name: string | null | undefined): CatalogVariant | null {
@@ -41,12 +45,17 @@ export function findVariant(p: CatalogProduct, name: string | null | undefined):
   return p.variants.find((v) => norm(v.name) === n) ?? p.variants.find((v) => norm(v.name).includes(n) || n.includes(norm(v.name))) ?? null;
 }
 
-/** Validate the AI's match: an id outside the catalog is ignored; a variant must belong to the product. */
-export function parseMatch(raw: Record<string, unknown>, items: CatalogProduct[]): { product: CatalogProduct | null; variant: CatalogVariant | null } {
-  const id = typeof raw["productId"] === "string" ? raw["productId"] : null;
-  const product = items.find((i) => i.id === id) ?? null;
-  if (!product) return { product: null, variant: null };
-  return { product, variant: findVariant(product, typeof raw["variant"] === "string" ? raw["variant"] : null) };
+/** C38: accept a selected variant only when its id or name belongs to the active variants passed in. */
+export function parseVariantMatch(raw: Record<string, unknown>, variants: CatalogVariant[]): CatalogVariant | null {
+  if (!raw || typeof raw !== "object") return null;
+  const choice = typeof raw["variantId"] === "string" ? raw["variantId"].trim() : (typeof raw["variant"] === "string" ? raw["variant"].trim() : null);
+  if (!choice) return null;
+  const normalizedChoice = norm(choice);
+  const byId = variants.find((v) => v.id && norm(v.id) === normalizedChoice);
+  if (byId) return byId;
+  return variants.find((v) => norm(v.name) === normalizedChoice)
+    ?? variants.find((v) => norm(v.name).includes(normalizedChoice) || normalizedChoice.includes(norm(v.name)))
+    ?? null;
 }
 
 export type PricingDecision =

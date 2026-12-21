@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GuidanceCard } from "./types";
 import { defaultProductId } from "./runtime";
-import { decidePricing, parseMatch, type CatalogProduct } from "@/core/runtime/catalog";
+import { decidePricing, parseProductMatch, type CatalogProduct } from "@/core/runtime/catalog";
 import { verifyClaims } from "@/core/runtime/claims";
 
 const defaultCard: GuidanceCard = {
@@ -30,10 +30,10 @@ const catalog: CatalogProduct[] = [
 describe("guidance → C15 integration", () => {
   it("resolves a generic purchase to the configured catalog item and guards its real price", () => {
     const productId = defaultProductId([defaultCard], { intent: "purchase", message: "عايز أطلب" });
-    const matched = parseMatch({ productId }, catalog);
-    expect(matched.product?.name).toBe("شنطة باسوورد");
+    const matched = parseProductMatch({ productId }, catalog);
+    expect(matched?.name).toBe("شنطة باسوورد");
 
-    const pricing = decidePricing(matched.product!, matched.variant);
+    const pricing = decidePricing(matched!, null);
     expect(pricing).toMatchObject({ path: "C03", price: 275 });
     if (pricing.path !== "C03") throw new Error("expected direct catalog pricing");
     expect(
@@ -56,6 +56,6 @@ describe("guidance → C15 integration", () => {
 
   it("does not fabricate a default item when the configured id is absent from the live catalog", () => {
     const productId = defaultProductId([defaultCard], { intent: "purchase", message: "عايز أطلب" });
-    expect(parseMatch({ productId }, []).product).toBeNull();
+    expect(parseProductMatch({ productId }, [])).toBeNull();
   });
 });

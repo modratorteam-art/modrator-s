@@ -46,15 +46,18 @@ beforeEach(() => {
   stream.mockImplementation(({ instructions, prompt }: { instructions: string; prompt: string }) => {
     const message = prompt.split("رسالة العميل الحالية: ")[1]?.split("\n")[0] ?? "";
     let value: unknown;
-    if (instructions.includes("أعد JSON فقط بهذه الصيغة")) value = { intent: message.includes("بتبدأ") ? "product_inquiry" : message.includes("اطلب") ? "purchase" : "other", confidence: 1, product: null };
+    if (instructions.includes('"intent":"product_inquiry|purchase')) value = { intent: message.includes("بتبدأ") ? "product_inquiry" : message.includes("اطلب") ? "purchase" : "other", confidence: 1, product: null };
     else if (instructions.includes("استخرج بيانات طلب الشراء")) {
       const fields: Record<string, unknown> = {
         "محتاج اطلب قطعة": { quantity: 1 }, "أحمد محمد": { name: "أحمد محمد" }, "01012345678": { phone: "01012345678" }, "123": { phone: "123" },
         "القاهرة": { region: "القاهرة" }, "شارع النصر عمارة 12": { address: "شارع النصر عمارة 12" }, "بلاش الطلب": { cancel: true },
       };
       value = fields[message] ?? {};
-    } else if (instructions.includes("أنت تطابق كلام العميل")) value = { productId: message.includes("اطلب") ? "bag" : null, variant: message.includes("اطلب") ? "بالقطعة" : null };
-    else value = "تمام";
+    } else if (instructions.includes("أنت تطابق كلام العميل مع منتج")) {
+      value = { productId: message.includes("اطلب") || message.includes("بتبدأ") ? "bag" : null };
+    } else if (instructions.includes("أنت تحدد المتغير المطلوب")) {
+      value = { variantId: message.includes("قطعة") || message.includes("اطلب") ? "retail" : null, confidence: "high" };
+    } else value = "تمام";
     return { text: Promise.resolve(typeof value === "string" ? value : JSON.stringify(value)), usage: Promise.resolve({ inputTokens: 1, outputTokens: 1 }) };
   });
 });
@@ -85,7 +88,9 @@ describe("purchase runtime integration", () => {
 
     expect(inquiryResult.intent).toBe("product_inquiry");
     expect(inquiryResult.orderState?.active).toBe(true);
-    expect(inquiryResult.facts?.some((f) => f.price === 120 || f.price === 220 || f.variants.length > 0)).toBe(true);
+    expect(inquiryResult.outcome).toBe("clarify");
+    expect(inquiryResult.trace.some((step) => step.code === "C39")).toBe(true);
+    expect(inquiryResult.facts?.every((f) => f.price == null && f.variants.length === 0)).toBe(true);
   });
   it("does not create orders or persist drafts in sandbox", async () => {
     const { db, rpc, tables } = database();

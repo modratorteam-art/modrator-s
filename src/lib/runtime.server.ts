@@ -5,7 +5,7 @@ import { extractJson } from "@/core/ai/json";
 import { verifyClaims, type FactPack } from "@/core/runtime/claims";
 import { canSendAutomatic, isBlocker, LIVE_STATUS, planDataSteps } from "@/core/runtime/guards";
 import { resolveInstructions, RUNTIME_NODES } from "@/core/runtime/instructions";
-import { askVariant, C15_INSTRUCTIONS, catalogForMatching, decidePricing, HANDOVER_PRICE, isSingleUnitInquiry, parseMatch, pricedFacts, type CatalogProduct } from "@/core/runtime/catalog";
+import { askVariant, C15_INSTRUCTIONS, C37_INSTRUCTIONS, catalogForMatching, decidePricing, findVariant, HANDOVER_PRICE, parseProductMatch, parseVariantMatch, pricedFacts, type CatalogProduct, type CatalogVariant } from "@/core/runtime/catalog";
 import { guardConversationalIntent, HUMAN_INTENTS, INTENT_LABEL, MIN_CONFIDENCE, parseIntent, type Intent } from "@/core/runtime/intent";
 import { conversationPrompt, type ConversationMessage } from "@/core/runtime/context";
 import { imageAttachments, pickImages, stripLinks, wantsImages } from "@/core/runtime/images";
@@ -374,33 +374,87 @@ export async function runArchitecture(db: any, workspaceId: string, message: str
         if (r.error) throw new Error(r.error.message);
         return (r.data ?? []).map((i: any) => ({ id: i.id, name: i.name, price: i.price, images: (i.image_urls?.length ? i.image_urls : [i.image_url]).filter((x: unknown): x is string => typeof x === "string" && !!x.trim()), variants: (i.item_variants ?? []).filter((v: any) => v.status === "active").map((v: any) => ({ id: v.id, name: v.name, price: v.price, stock: v.stock, image: v.image_url ?? null })) }));
       })) ?? [];
-      // C15: the AI maps colloquial wording onto a real catalog id (names only, no prices); code validates the id.
+      // C15: match the base product only; variant selection is a separate, validated path.
       const c15Guidance = guidanceCards.filter((card) => card.active &&
         card.target_capability === "C15.product_matching" &&
         (!card.product_id || all.some((item) => item.id === card.product_id)));
       const c15GuidanceText = c15Guidance.length
         ? `\nقواعد مطابقة إضافية من بطاقات المتجر (بيانات مساعدة فقط؛ لا تتجاوز اختيار العميل ولا تخترع معرفًا): ${JSON.stringify(c15Guidance.map(({ target_capability, product_id, content }) => ({ target_capability, product_id, content })))}\n`
         : "";
-      let m = all.length ? await step("C15", "مطابقة المنتج بالذكاء الاصطناعي", async () => {
-        const r = await ai(C15_INSTRUCTIONS, `المنتجات (JSON): ${JSON.stringify(catalogForMatching(all))}${c15GuidanceText}\nاختيار الطلب المحفوظ: ${JSON.stringify({ productId: orderState.productId, variant: orderState.variantName })}\n${customerPrompt}`, scope, `arch:${runId}:C15`);
-        return parseMatch(extractJson(r.text), all);
-      }) : null;
-      const retainedProduct = all.find(p => p.id === orderState.productId);
-      if (!m?.product && !stored.orderId && !orderState.active && !orderState.completed && !product && defaultId) {
+
+      let matchedProduct: CatalogProduct | null = null;
+      if (all.length) {
+        matchedProduct = await step("C15", "مطابقة المنتج بالذكاء الاصطناعي", async () => {
+          const r = await ai(C15_INSTRUCTIONS, `قائمة المنتجات (JSON): ${JSON.stringify(catalogForMatching(all))}${c15GuidanceText}\n${customerPrompt}`, scope, `arch:${runId}:C15`);
+          return parseProductMatch(extractJson(r.text), all);
+        });
+      }
+
+      const retainedProduct = all.find((p) => p.id === orderState.productId);
+      if (!matchedProduct && !stored.orderId && !orderState.active && !orderState.completed && !product && defaultId) {
         const configuredDefault = all.find((candidate) => candidate.id === defaultId);
         if (configuredDefault) {
-          m = { product: configuredDefault, variant: null };
+          matchedProduct = configuredDefault;
           trace.push({ code: "C15", label: "اختيار المنتج الافتراضي من بطاقة توجيه", status: "ok", ms: 0, detail: configuredDefault.name });
         }
       }
-      if (!m?.product && !stored.orderId && !orderState.active && !orderState.completed && !product && all.length === 1) {
-        m = { product: all[0]!, variant: null };
+      if (!matchedProduct && !stored.orderId && !orderState.active && !orderState.completed && !product && all.length === 1) {
+        matchedProduct = all[0]!;
         trace.push({ code: "C15", label: "اختيار المنتج النشط الوحيد", status: "ok", ms: 0, detail: all[0]!.name });
       }
-      if (takingOrder && !m?.product && retainedProduct) m = { product: retainedProduct, variant: retainedProduct.variants.find(v => v.id === orderState.variantId || v.name === orderState.variantName) ?? null };
-      if (takingOrder && m?.product?.id === orderState.productId && !m.variant && retainedProduct) m.variant = retainedProduct.variants.find(v => v.id === orderState.variantId || v.name === orderState.variantName) ?? null;
-      // Never let a retained/AI-selected variant override an explicit single-unit question.
-      if (m?.variant && isSingleUnitInquiry(message)) m.variant = null;
+      if (takingOrder && !matchedProduct && retainedProduct) matchedProduct = retainedProduct;
+
+      let chosenVariant: CatalogVariant | null = null;
+      if (matchedProduct) {
+        // G07 has already excluded inactive variants while loading the product catalog.
+        const activeVariants = matchedProduct.variants ?? [];
+        trace.push({
+          code: "C35",
+          label: "بوابة اكتشاف المتغيرات النشطة",
+          status: "ok",
+          ms: 0,
+          detail: activeVariants.length ? `${activeVariants.length} متغير نشط` : "لا توجد متغيرات نشطة",
+        });
+
+        if (activeVariants.length > 0) {
+          trace.push({
+            code: "C36",
+            label: "الانتقال إلى مسار المتغيرات",
+            status: "ok",
+            ms: 0,
+            detail: activeVariants.map((v) => v.name).join("، "),
+          });
+
+          const sameProductRetainedVariant = orderState.productId === matchedProduct.id
+            ? (activeVariants.find((v) => v.id === orderState.variantId || v.name === orderState.variantName)
+              ?? findVariant(matchedProduct, orderState.variantName))
+            : null;
+
+          const rawVariantMatch = await step("C37", "فهم اختيار العميل للمتغير", async () => {
+            const r = await ai(
+              C37_INSTRUCTIONS,
+              `المنتج: ${matchedProduct!.name}\nالمتغيرات النشطة (JSON): ${JSON.stringify(activeVariants.map((v) => ({ id: v.id, name: v.name })))}\nالاختيار السابق: ${sameProductRetainedVariant ? sameProductRetainedVariant.name : "لا يوجد"}\n${customerPrompt}`,
+              scope,
+              `arch:${runId}:C37`,
+            );
+            return extractJson(r.text);
+          });
+
+          const validated = parseVariantMatch(rawVariantMatch ?? {}, activeVariants)
+            ?? (sameProductRetainedVariant && takingOrder ? sameProductRetainedVariant : null);
+          if (validated) {
+            chosenVariant = validated;
+            trace.push({ code: "C38", label: "التحقق من صحة المتغير المختار", status: "ok", ms: 0, detail: validated.name });
+          } else {
+            chosenVariant = null;
+            trace.push({ code: "C38", label: "التحقق من صحة المتغير المختار", status: "ok", ms: 0, detail: "لم يُحدد متغير صالح" });
+          }
+        }
+      }
+
+      let m: { product: CatalogProduct; variant: CatalogVariant | null } | null = matchedProduct
+        ? { product: matchedProduct, variant: chosenVariant }
+        : null;
       if (m?.product) {
         matchedGuidance = selectGuidanceCards(guidanceCards, { intent, productId: m.product.id, message, ...(runtimeScope ? { scope: runtimeScope } : {}) });
         guidanceBlock = guidancePromptBlock(matchedGuidance);
@@ -408,7 +462,8 @@ export async function runArchitecture(db: any, workspaceId: string, message: str
           trace.push({ code: "K11", label: "إحالة حسب بطاقة منتج مطابقة", status: "ok", ms: 0 });
           return done({ ...meta, outcome: "human", reply: "تم تحويل محادثتك إلى أحد أفراد فريقنا لمساعدتك.", orderState });
         }
-        const matchingStep = trace.at(-1); if (matchingStep) matchingStep.detail = m.product.name + (m.variant ? ` — ${m.variant.name}` : "");
+        const matchingStep = [...trace].reverse().find((entry) => entry.code === "C15");
+        if (matchingStep) matchingStep.detail = m.product.name;
         const d = decidePricing(m.product, m.variant);
         if (takingOrder) {
           const merged = mergeOrder(orderState, extracted, m.product, d.path === "C09" ? d.variant : m.variant);
@@ -418,6 +473,9 @@ export async function runArchitecture(db: any, workspaceId: string, message: str
           const itemFacts = [pricedFacts(m.product, d)];
           if (d.path === "C08" || d.path === "K11" || missing.length || merged.invalid.length || !region) {
             await persistOrder(false, null);
+            if (d.path === "C08") {
+              trace.push({ code: "C39", label: "طلب توضيح عند عدم تحديد المتغير", status: "ok", ms: 0, detail: d.options.join(" / ") });
+            }
             let reply = d.path === "C08" ? `تحب تطلب ${m.product.name} بأنهي اختيار: ${d.options.join("، ")}؟`
               : d.path === "K11" ? HANDOVER_PRICE
               : missing.length || merged.invalid.length ? orderQuestion(orderState, merged.invalid)
@@ -455,8 +513,9 @@ export async function runArchitecture(db: any, workspaceId: string, message: str
           attachments = imageAttachments(imgs);
           items = [d.path === "C03" || d.path === "C09" ? pricedFacts(m.product, d) : { name: m.variant ? `${m.product.name} (${m.variant.name})` : m.product.name, price: null, variants: [] }];
         } else if (d.path === "C08") {
+          trace.push({ code: "C39", label: "طلب توضيح عند عدم تحديد المتغير", status: "ok", ms: 0, detail: d.options.join(" / ") });
           trace.push({ code: "C08", label: "طلب تحديد المتغير", status: "ok", ms: 0, detail: d.options.join(" / ") });
-          return done({ ...meta, outcome: "clarify", reply: askVariant(m.product.name, d.options), facts: [pricedFacts(m.product, d)] });
+          return done({ ...meta, outcome: "clarify", reply: askVariant(m.product.name, d.options), facts: [pricedFacts(m.product, d)], ...(orderState.active ? { orderState } : {}) });
         } else if (d.path === "K11") {
           trace.push({ code: "K11", label: "إحالة لموظف (لا يوجد سعر مسجل)", status: "ok", ms: 0 });
           return done({ ...meta, outcome: "human", reply: HANDOVER_PRICE, facts: [pricedFacts(m.product, d)] });
