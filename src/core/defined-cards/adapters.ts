@@ -90,9 +90,18 @@ export function createMockAdapters(): MockAdapters {
       decidePricing: () => ({ unitPrice: null, total: null, currency: "EGP", trusted: false }),
     },
     orders: {
-      saveDraft: async () => ({ draftId: "mock-draft-1" }),
-      createOrder: async () => ({ orderId: "mock-order-1", reference: "MOCK-1001", total: 449 }),
-      trackOrder: async () => ({ status: "in_transit", reference: "MOCK-1001" }),
+      saveDraft: async () => ({ draftId: "draft_mock_1" }),
+      createOrder: async ({ payload }) => ({
+        orderId: "ord_mock_1",
+        reference: "REF-100001",
+        total: typeof payload["total"] === "number" ? payload["total"] : 449,
+      }),
+      trackOrder: async ({ reference }) => ({
+        status: "قيد التوصيل مع مندوب الشحن",
+        reference,
+        courier: "أكسبريس للشحن",
+        estimatedDelivery: "خلال 48 ساعة",
+      }),
     },
     dispatchGuards: { autoReplyGate: () => true, canStillSend: () => true },
     outbox: {

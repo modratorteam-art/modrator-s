@@ -285,3 +285,43 @@ export interface VerificationOutput {
   issuesFound: VerificationIssue[];
   isClean: boolean;
 }
+
+// ==========================================
+// عقود المرحلة 5 (التنفيذ وبناء حزم الحقائق - Execution & FactPack)
+// ==========================================
+
+import type { FactPack, OrderResult, ExecutionOutput } from "./stages";
+import type { IPricingEngine, IOrderExecutionService } from "./interfaces";
+
+export interface StorePolicyFacts {
+  storePhones: string[];
+  defaultDeliveryPromise: string | null;
+  shippingFeeByGovernorate: Record<string, number>;
+  defaultShippingFee: number;
+  returnWindowDays: number;
+  trustedStatements: string[];
+}
+
+export interface CatalogProductSnapshot {
+  productId: string;
+  productName: string;
+  basePrice: number | null;
+  variants: Array<{ id: string; name: string; price: number | null }>;
+}
+
+export type FactPackEntities = FactPack;
+
+export interface ExecutionServices {
+  pricing?: IPricingEngine;
+  orders?: IOrderExecutionService;
+  storePolicies?: Partial<StorePolicyFacts>;
+  catalogProducts?: CatalogProductSnapshot[];
+}
+
+export interface ExecutionEngineInput {
+  decision: ActionDecision;
+  workspaceId: string;
+  conversationId: string;
+  customerId?: string;
+  intendedProductHint?: string | null;
+}
