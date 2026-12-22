@@ -152,3 +152,97 @@ export interface IIntentClassifierModel {
     clarificationReason?: "ambiguous_intent" | "ambiguous_product" | "conflicting_signals" | "insufficient_context";
   }>;
 }
+
+// ==========================================
+// عقود المرحلة الخامسة (Execution Planning, Extraction & Decision)
+// ==========================================
+
+export const MAX_HELPER_CARDS = 3;
+
+export interface HelperCardAttachment {
+  cardId: CardId;
+  inclusionReason: string;
+  role: "helper";
+  priority: number;
+}
+
+export interface ExecutionPlan {
+  primaryCardId: CardId;
+  primaryIntent: IntentId;
+  helperCards: HelperCardAttachment[];
+  activeCardIds: CardId[];
+  planningNotes: string;
+}
+
+export interface CustomerContactEntities {
+  recipientName?: string;
+  phoneNumber?: string;
+  alternativePhone?: string;
+  normalizedPhone?: string;
+}
+
+export interface ShippingLocationEntities {
+  governorate?: string;
+  city?: string;
+  streetAddress?: string;
+  landmark?: string;
+  rawAddressText?: string;
+}
+
+export interface OrderInterestEntities {
+  productNameHint?: string;
+  variantHint?: string;
+  quantity?: number;
+  extractedPriceHint?: number;
+}
+
+export interface ContextualSignalEntities {
+  orderTrackingNumber?: string;
+  complaintDetails?: string;
+  discountInquiry?: boolean;
+  shippingCostInquiry?: boolean;
+  warrantyInquiry?: boolean;
+}
+
+export interface SupersededEntityRecord {
+  field: string;
+  previousValue: string;
+  newValue: string;
+  supersededAt: string;
+  reason: "customer_correction";
+}
+
+export interface UniversalExtractedEntities {
+  contact: CustomerContactEntities;
+  shipping: ShippingLocationEntities;
+  order: OrderInterestEntities;
+  signals: ContextualSignalEntities;
+  supersededHistory: SupersededEntityRecord[];
+  rawUnstructuredFields?: Record<string, unknown>;
+  confidenceScore: number;
+}
+
+/** فصل القيم المستنتجة من نص المحادثة عن القيم التي أكدها العميل صراحة. */
+export interface EntityConfirmationRecord {
+  extractedEntities: Pick<UniversalExtractedEntities, "contact" | "shipping" | "order" | "signals">;
+  confirmedEntities: Partial<Pick<UniversalExtractedEntities, "contact" | "shipping" | "order" | "signals">>;
+}
+
+export type DecisionActionType =
+  | "answer_inquiry"
+  | "clarify_details"
+  | "collect_order_data"
+  | "summarize_order_for_confirmation"
+  | "commit_order_request"
+  | "track_order_status"
+  | "escalate_to_human";
+
+export interface ActionDecision {
+  actionType: DecisionActionType;
+  requiredNextStep: string;
+  missingDataFields: string[];
+  isOrderDataComplete: boolean;
+  isExplicitConfirmationReceived: boolean;
+  entitiesSnapshot: UniversalExtractedEntities;
+  decisionReason: string;
+}

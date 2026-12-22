@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DEFINED_CARD_IDS, INTENT_IDS, type CardId, type IntentId, type ReceptionOutput as ReceptionContract, type ResolvedIntentOutput } from "./types";
+import { DEFINED_CARD_IDS, INTENT_IDS, MAX_HELPER_CARDS, type CardId, type IntentId, type ReceptionOutput as ReceptionContract, type ResolvedIntentOutput } from "./types";
 
 const cardIdSchema = z.enum(DEFINED_CARD_IDS);
 const intentSchema = z.enum(INTENT_IDS);
@@ -51,7 +51,7 @@ export type ReceptionOutput = ReceptionContract;
 export interface PlanningInput { reception: z.infer<typeof ResolvedIntentOutputSchema>; availableCards: CardId[] }
 export const PlanningInputSchema = z.object({ reception: ResolvedIntentOutputSchema, availableCards: z.array(cardIdSchema) });
 export interface PlanningOutput { primaryCard: CardId; helperCards: CardId[]; requiredEntities: string[]; extractionDirectives: string[] }
-export const PlanningOutputSchema = z.object({ primaryCard: cardIdSchema, helperCards: z.array(cardIdSchema).max(3), requiredEntities: z.array(z.string()), extractionDirectives: z.array(z.string()) });
+export const PlanningOutputSchema = z.object({ primaryCard: cardIdSchema, helperCards: z.array(cardIdSchema).max(MAX_HELPER_CARDS), requiredEntities: z.array(z.string()), extractionDirectives: z.array(z.string()) });
 
 /** المرحلة 3: مسموح باستخراج القيم وحالة الحقول؛ النص الأصلي وسياق الاستقبال للقراءة فقط. نجاح: فصل المؤكد عن المفقود والملتبس. فشل: تعارض أو تحقق غير كافٍ. توقف: لا تمرر بيانات ملتبسة للتنفيذ. ممنوع: استنتاج بيانات شخصية أو حقائق غير مذكورة. */
 export interface ExtractionInput { reception: ResolvedIntentOutput; planning: PlanningOutput; text: string }
@@ -59,7 +59,17 @@ export const ExtractionInputSchema = z.object({ reception: ResolvedIntentOutputS
 export interface CustomerInfo { name?: string; phone?: string; address?: string; region?: string }
 export type FieldStatus = "confirmed" | "missing" | "conflicting" | "ambiguous";
 export interface ExtractionOutput { productQuery?: string; resolvedProductId?: string; resolvedVariantId?: string; quantity?: number; customerInfo: CustomerInfo; trackingReference?: string; fieldStatus: Record<string, FieldStatus>; validationErrors: string[] }
-export const ExtractionOutputSchema = z.object({ productQuery: z.string().optional(), resolvedProductId: z.string().optional(), resolvedVariantId: z.string().optional(), quantity: z.number().positive().optional(), customerInfo: z.object({ name: z.string().optional(), phone: z.string().optional(), address: z.string().optional(), region: z.string().optional() }), trackingReference: z.string().optional(), fieldStatus: z.record(z.string(), z.enum(["confirmed", "missing", "conflicting", "ambiguous"])), validationErrors: z.array(z.string()) });
+const LegacyExtractionOutputSchema = z.object({ productQuery: z.string().optional(), resolvedProductId: z.string().optional(), resolvedVariantId: z.string().optional(), quantity: z.number().positive().optional(), customerInfo: z.object({ name: z.string().optional(), phone: z.string().optional(), address: z.string().optional(), region: z.string().optional() }), trackingReference: z.string().optional(), fieldStatus: z.record(z.string(), z.enum(["confirmed", "missing", "conflicting", "ambiguous"])), validationErrors: z.array(z.string()) });
+const contactEntitiesSchema = z.object({ recipientName: z.string().optional(), phoneNumber: z.string().optional(), alternativePhone: z.string().optional(), normalizedPhone: z.string().optional() });
+const shippingEntitiesSchema = z.object({ governorate: z.string().optional(), city: z.string().optional(), streetAddress: z.string().optional(), landmark: z.string().optional(), rawAddressText: z.string().optional() });
+const orderEntitiesSchema = z.object({ productNameHint: z.string().optional(), variantHint: z.string().optional(), quantity: z.number().optional(), extractedPriceHint: z.number().optional() });
+const contextualSignalEntitiesSchema = z.object({ orderTrackingNumber: z.string().optional(), complaintDetails: z.string().optional(), discountInquiry: z.boolean().optional(), shippingCostInquiry: z.boolean().optional(), warrantyInquiry: z.boolean().optional() });
+export const UniversalExtractedEntitiesSchema = z.object({ contact: contactEntitiesSchema, shipping: shippingEntitiesSchema, order: orderEntitiesSchema, signals: contextualSignalEntitiesSchema, supersededHistory: z.array(z.object({ field: z.string(), previousValue: z.string(), newValue: z.string(), supersededAt: z.string(), reason: z.literal("customer_correction") })), rawUnstructuredFields: z.record(z.string(), z.unknown()).optional(), confidenceScore: z.number().min(0).max(1) });
+export const EntityConfirmationRecordSchema = z.object({
+  extractedEntities: z.object({ contact: contactEntitiesSchema, shipping: shippingEntitiesSchema, order: orderEntitiesSchema, signals: contextualSignalEntitiesSchema }),
+  confirmedEntities: z.object({ contact: contactEntitiesSchema.optional(), shipping: shippingEntitiesSchema.optional(), order: orderEntitiesSchema.optional(), signals: contextualSignalEntitiesSchema.optional() }),
+});
+export const ExtractionOutputSchema = z.union([LegacyExtractionOutputSchema, UniversalExtractedEntitiesSchema]);
 
 /** المرحلة 4: مسموح بتحديد نوع الرد أو الإجراء؛ البيانات المستخرجة والبطاقات للقراءة فقط. نجاح: قرار معلل ومتوافق مع الحقول. فشل: تناقض يستدعي clarify. توقف: handover_human عند طلب بشري/خطر. ممنوع: purchase_intent لا ينشئ طلباً؛ لا تنفيذ مع حقول ناقصة. */
 export type DecisionType = "answer" | "clarify" | "execute_action" | "handover_human";
@@ -67,7 +77,17 @@ export type ActionType = "none" | "create_order" | "track_order" | "update_draft
 export interface DecisionInput { planning: PlanningOutput; extraction: ExtractionOutput; cardContents: unknown[] }
 export const DecisionInputSchema = z.object({ planning: PlanningOutputSchema, extraction: ExtractionOutputSchema, cardContents: z.array(z.unknown()) });
 export interface DecisionOutput { decisionType: DecisionType; actionType: ActionType; missingFields: string[]; actionPayload: Record<string, unknown> | null; reasoning: string }
-export const DecisionOutputSchema = z.object({ decisionType: z.enum(["answer", "clarify", "execute_action", "handover_human"]), actionType: z.enum(["none", "create_order", "track_order", "update_draft"]), missingFields: z.array(z.string()), actionPayload: z.record(z.string(), z.unknown()).nullable(), reasoning: z.string() });
+const LegacyDecisionOutputSchema = z.object({ decisionType: z.enum(["answer", "clarify", "execute_action", "handover_human"]), actionType: z.enum(["none", "create_order", "track_order", "update_draft"]), missingFields: z.array(z.string()), actionPayload: z.record(z.string(), z.unknown()).nullable(), reasoning: z.string() });
+export const ActionDecisionSchema = z.object({
+  actionType: z.enum(["answer_inquiry", "clarify_details", "collect_order_data", "summarize_order_for_confirmation", "commit_order_request", "track_order_status", "escalate_to_human"]),
+  requiredNextStep: z.string(),
+  missingDataFields: z.array(z.string()),
+  isOrderDataComplete: z.boolean(),
+  isExplicitConfirmationReceived: z.boolean(),
+  entitiesSnapshot: UniversalExtractedEntitiesSchema,
+  decisionReason: z.string(),
+});
+export const DecisionOutputSchema = z.union([LegacyDecisionOutputSchema, ActionDecisionSchema]);
 
 export interface FactPack { prices: number[]; numbers: number[]; phones: string[]; trustedStatements: string[]; deliveryPromise: string | null }
 /** المرحلة 5: مسموح بتنفيذ العملية المصرح بها وجمع الحقائق; ההחלטה המתקבלת للقراءة فقط. نجاح: نتيجة موثقة أو skipped. فشل: خدمة التنفيذ غير متاحة. توقف: منع التنفيذ إذا لم يؤذن به. ممنوع: تنفيذ طلب غير مكتمل أو تغيير القرار. */
