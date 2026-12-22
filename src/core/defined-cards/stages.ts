@@ -1,0 +1,64 @@
+import { z } from "zod";
+import { DEFINED_CARD_IDS, INTENT_IDS, type CardId, type IntentId } from "./types";
+
+const cardIdSchema = z.enum(DEFINED_CARD_IDS);
+const intentSchema = z.enum(INTENT_IDS);
+const recentMessageSchema = z.object({ role: z.string(), text: z.string(), sentAt: z.string().optional() });
+
+/** المرحلة 1: مسموح بتطبيع الرسالة وتلخيص السياق؛ المدخلات الأصلية للقراءة فقط. نجاح: نية وشعور قابلان للتحديد. فشل/توقف: غموض جوهري أو إساءة عاجلة يستلزم الاستيضاح/التسليم البشري. ممنوع: تنفيذ إجراء أو اختلاق بيانات. */
+export const ReceptionInputSchema = z.object({ workspaceId: z.string().min(1), conversationId: z.string().min(1), messageId: z.string().min(1), text: z.string(), channel: z.string(), customerId: z.string(), recentMessages: z.array(recentMessageSchema) });
+export type ReceptionInput = z.infer<typeof ReceptionInputSchema>;
+export const ReceptionOutputSchema = z.object({ primaryIntent: intentSchema, confidence: z.number().min(0).max(1), sentiment: z.enum(["positive", "neutral", "frustrated", "urgent"]), customerSummary: z.string() });
+export type ReceptionOutput = z.infer<typeof ReceptionOutputSchema>;
+
+/** المرحلة 2: مسموح اختيار البطاقات والكيانات المطلوبة؛ مدخلات الاستقبال للقراءة فقط. نجاح: بطاقة رئيسية مطابقة للنية ومساعدون صالحون. فشل: نية غير محسومة. توقف: إحالة النية الغامضة للاستقبال. ممنوع: تغيير هوية الرسالة أو السماح للبطاقة المساعدة بالهيمنة. */
+export interface PlanningInput { reception: ReceptionOutput; availableCards: CardId[] }
+export const PlanningInputSchema = z.object({ reception: ReceptionOutputSchema, availableCards: z.array(cardIdSchema) });
+export interface PlanningOutput { primaryCard: CardId; helperCards: CardId[]; requiredEntities: string[]; extractionDirectives: string[] }
+export const PlanningOutputSchema = z.object({ primaryCard: cardIdSchema, helperCards: z.array(cardIdSchema).max(3), requiredEntities: z.array(z.string()), extractionDirectives: z.array(z.string()) });
+
+/** المرحلة 3: مسموح باستخراج القيم وحالة الحقول؛ النص الأصلي وسياق الاستقبال للقراءة فقط. نجاح: فصل المؤكد عن المفقود والملتبس. فشل: تعارض أو تحقق غير كافٍ. توقف: لا تمرر بيانات ملتبسة للتنفيذ. ممنوع: استنتاج بيانات شخصية أو حقائق غير مذكورة. */
+export interface ExtractionInput { reception: ReceptionOutput; planning: PlanningOutput; text: string }
+export const ExtractionInputSchema = z.object({ reception: ReceptionOutputSchema, planning: PlanningOutputSchema, text: z.string() });
+export interface CustomerInfo { name?: string; phone?: string; address?: string; region?: string }
+export type FieldStatus = "confirmed" | "missing" | "conflicting" | "ambiguous";
+export interface ExtractionOutput { productQuery?: string; resolvedProductId?: string; resolvedVariantId?: string; quantity?: number; customerInfo: CustomerInfo; trackingReference?: string; fieldStatus: Record<string, FieldStatus>; validationErrors: string[] }
+export const ExtractionOutputSchema = z.object({ productQuery: z.string().optional(), resolvedProductId: z.string().optional(), resolvedVariantId: z.string().optional(), quantity: z.number().positive().optional(), customerInfo: z.object({ name: z.string().optional(), phone: z.string().optional(), address: z.string().optional(), region: z.string().optional() }), trackingReference: z.string().optional(), fieldStatus: z.record(z.string(), z.enum(["confirmed", "missing", "conflicting", "ambiguous"])), validationErrors: z.array(z.string()) });
+
+/** المرحلة 4: مسموح بتحديد نوع الرد أو الإجراء؛ البيانات المستخرجة والبطاقات للقراءة فقط. نجاح: قرار معلل ومتوافق مع الحقول. فشل: تناقض يستدعي clarify. توقف: handover_human عند طلب بشري/خطر. ممنوع: purchase_intent لا ينشئ طلباً؛ لا تنفيذ مع حقول ناقصة. */
+export type DecisionType = "answer" | "clarify" | "execute_action" | "handover_human";
+export type ActionType = "none" | "create_order" | "track_order" | "update_draft";
+export interface DecisionInput { planning: PlanningOutput; extraction: ExtractionOutput; cardContents: unknown[] }
+export const DecisionInputSchema = z.object({ planning: PlanningOutputSchema, extraction: ExtractionOutputSchema, cardContents: z.array(z.unknown()) });
+export interface DecisionOutput { decisionType: DecisionType; actionType: ActionType; missingFields: string[]; actionPayload: Record<string, unknown> | null; reasoning: string }
+export const DecisionOutputSchema = z.object({ decisionType: z.enum(["answer", "clarify", "execute_action", "handover_human"]), actionType: z.enum(["none", "create_order", "track_order", "update_draft"]), missingFields: z.array(z.string()), actionPayload: z.record(z.string(), z.unknown()).nullable(), reasoning: z.string() });
+
+export interface FactPack { prices: number[]; numbers: number[]; phones: string[]; trustedStatements: string[]; deliveryPromise: string | null }
+/** المرحلة 5: مسموح بتنفيذ العملية المصرح بها وجمع الحقائق; ההחלטה המתקבלת للقراءة فقط. نجاح: نتيجة موثقة أو skipped. فشل: خدمة التنفيذ غير متاحة. توقف: منع التنفيذ إذا لم يؤذن به. ممنوع: تنفيذ طلب غير مكتمل أو تغيير القرار. */
+export interface ExecutionInput { decision: DecisionOutput; extraction: ExtractionOutput; workspaceId: string; conversationId: string }
+export const ExecutionInputSchema = z.object({ decision: DecisionOutputSchema, extraction: ExtractionOutputSchema, workspaceId: z.string().min(1), conversationId: z.string().min(1) });
+export interface OrderResult { orderId: string; reference: string; total: number }
+export interface ExecutionOutput { executionStatus: "success" | "failed" | "skipped"; orderResult: OrderResult | null; trackingResult: Record<string, unknown> | null; factPack: FactPack }
+export const ExecutionOutputSchema = z.object({ executionStatus: z.enum(["success", "failed", "skipped"]), orderResult: z.object({ orderId: z.string(), reference: z.string(), total: z.number() }).nullable(), trackingResult: z.record(z.string(), z.unknown()).nullable(), factPack: z.object({ prices: z.array(z.number()), numbers: z.array(z.number()), phones: z.array(z.string()), trustedStatements: z.array(z.string()), deliveryPromise: z.string().nullable() }) });
+
+/** المرحلة 6: مسموح بصياغة النص فقط؛ القرار والحقائق للقراءة فقط. نجاح: مسودة تجيب النية وبالنبرة المطلوبة. فشل: لا يمكن صياغة رد موثوق. توقف: التسليم البشري يمنع الصياغة الآلية المرسلة. ممنوع: اختلاق أسعار أو وعود. */
+export interface DraftingInput { reception: ReceptionOutput; decision: DecisionOutput; execution: ExecutionOutput; responseVoice: unknown; primaryCard: unknown; helperCards: unknown[] }
+export const DraftingInputSchema = z.object({ reception: ReceptionOutputSchema, decision: DecisionOutputSchema, execution: ExecutionOutputSchema, responseVoice: z.unknown(), primaryCard: z.unknown(), helperCards: z.array(z.unknown()) });
+export interface DraftingOutput { rawDraftText: string; intentAddressed: boolean }
+export const DraftingOutputSchema = z.object({ rawDraftText: z.string(), intentAddressed: z.boolean() });
+
+/** المرحلة 7: مسموح بتصحيح/حذف الادعاءات غير الموثقة؛ المسودة الأصلية والحقائق للقراءة فقط. نجاح: كل الادعاءات مدققة. فشل: تعذر إزالة ادعاء خطير. توقف: issue غير قابل للمعالجة يحول للبشر. ممنوع: إضافة حقيقة أو تجاوز verifyClaims. */
+export interface VerificationInput { draftText: string; factPack: FactPack }
+export const FactPackSchema = z.object({ prices: z.array(z.number()), numbers: z.array(z.number()), phones: z.array(z.string()), trustedStatements: z.array(z.string()), deliveryPromise: z.string().nullable() });
+export const VerificationInputSchema = z.object({ draftText: z.string(), factPack: FactPackSchema });
+export interface VerificationIssue { kind: string; value: string; action: "replaced" | "removed" }
+export interface VerificationOutput { verifiedText: string; issuesFound: VerificationIssue[]; isClean: boolean }
+export const VerificationOutputSchema = z.object({ verifiedText: z.string(), issuesFound: z.array(z.object({ kind: z.string(), value: z.string(), action: z.enum(["replaced", "removed"]) })), isClean: z.boolean() });
+
+/** المرحلة 8: مسموح بإيداع/إرسال النص المؤكد فقط؛ معرفات المحادثة والنص المعتمد للقراءة فقط. نجاح: إرسال أو حفظ outbox مؤكد. فشل: blocked_by_guard أو failed. توقف: أي رفض من الحارس يمنع الإرسال. ممنوع: تعديل النص بعد التحقق أو تجاوز حواجز الإرسال. */
+export interface DispatchInput { workspaceId: string; conversationId: string; customerId: string; verifiedText: string; attachments: string[] }
+export const DispatchInputSchema = z.object({ workspaceId: z.string().min(1), conversationId: z.string().min(1), customerId: z.string(), verifiedText: z.string(), attachments: z.array(z.string()) });
+export interface DispatchOutput { dispatched: boolean; outboxDraftId: string | null; deliveryStatus: "sent" | "blocked_by_guard" | "failed"; reason: string }
+export const DispatchOutputSchema = z.object({ dispatched: z.boolean(), outboxDraftId: z.string().nullable(), deliveryStatus: z.enum(["sent", "blocked_by_guard", "failed"]), reason: z.string() });
+
+export type { CardId, IntentId };
