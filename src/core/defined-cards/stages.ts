@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DEFINED_CARD_IDS, INTENT_IDS, type CardId, type IntentId } from "./types";
+import { DEFINED_CARD_IDS, INTENT_IDS, type CardId, type IntentId, type ReceptionOutput as ReceptionContract, type ResolvedIntentOutput } from "./types";
 
 const cardIdSchema = z.enum(DEFINED_CARD_IDS);
 const intentSchema = z.enum(INTENT_IDS);
@@ -8,18 +8,54 @@ const recentMessageSchema = z.object({ role: z.string(), text: z.string(), sentA
 /** المرحلة 1: مسموح بتطبيع الرسالة وتلخيص السياق؛ المدخلات الأصلية للقراءة فقط. نجاح: نية وشعور قابلان للتحديد. فشل/توقف: غموض جوهري أو إساءة عاجلة يستلزم الاستيضاح/التسليم البشري. ممنوع: تنفيذ إجراء أو اختلاق بيانات. */
 export const ReceptionInputSchema = z.object({ workspaceId: z.string().min(1), conversationId: z.string().min(1), messageId: z.string().min(1), text: z.string(), channel: z.string(), customerId: z.string(), recentMessages: z.array(recentMessageSchema) });
 export type ReceptionInput = z.infer<typeof ReceptionInputSchema>;
-export const ReceptionOutputSchema = z.object({ primaryIntent: intentSchema, confidence: z.number().min(0).max(1), sentiment: z.enum(["positive", "neutral", "frustrated", "urgent"]), customerSummary: z.string() });
-export type ReceptionOutput = z.infer<typeof ReceptionOutputSchema>;
+export const IntendedProductReferenceSchema = z.object({
+  resolution: z.enum(["resolved", "ambiguous", "unspecified"]),
+  rawMention: z.string().nullable(),
+  normalizedHint: z.string().nullable(),
+  ambiguousCandidates: z.array(z.string()).optional(),
+});
+
+export const ClassificationEvidenceSchema = z.object({
+  matchedSignals: z.array(z.string()),
+  conversationalAnchor: z.string().optional(),
+  sentiment: z.enum(["positive", "neutral", "frustrated", "urgent"]),
+});
+
+export const ResolvedIntentOutputSchema = z.object({
+  status: z.literal("resolved"),
+  primaryIntent: intentSchema,
+  routeId: z.string().regex(/^route_[a-z_]+$/) as unknown as z.ZodType<`route_${IntentId}`>,
+  intendedProduct: IntendedProductReferenceSchema,
+  customerGoal: z.string(),
+  confidence: z.number().min(0).max(1),
+  evidence: ClassificationEvidenceSchema,
+});
+
+export const ClarificationNeededOutputSchema = z.object({
+  status: z.literal("clarification_needed"),
+  clarificationReason: z.enum(["ambiguous_intent", "ambiguous_product", "conflicting_signals", "insufficient_context"]),
+  candidateIntents: z.array(intentSchema).optional(),
+  intendedProduct: IntendedProductReferenceSchema,
+  clarificationPromptGoal: z.string(),
+  confidence: z.number().min(0).max(1),
+  evidence: ClassificationEvidenceSchema,
+});
+
+export const ReceptionOutputSchema = z.discriminatedUnion("status", [
+  ResolvedIntentOutputSchema,
+  ClarificationNeededOutputSchema,
+]);
+export type ReceptionOutput = ReceptionContract;
 
 /** المرحلة 2: مسموح اختيار البطاقات والكيانات المطلوبة؛ مدخلات الاستقبال للقراءة فقط. نجاح: بطاقة رئيسية مطابقة للنية ومساعدون صالحون. فشل: نية غير محسومة. توقف: إحالة النية الغامضة للاستقبال. ممنوع: تغيير هوية الرسالة أو السماح للبطاقة المساعدة بالهيمنة. */
-export interface PlanningInput { reception: ReceptionOutput; availableCards: CardId[] }
-export const PlanningInputSchema = z.object({ reception: ReceptionOutputSchema, availableCards: z.array(cardIdSchema) });
+export interface PlanningInput { reception: z.infer<typeof ResolvedIntentOutputSchema>; availableCards: CardId[] }
+export const PlanningInputSchema = z.object({ reception: ResolvedIntentOutputSchema, availableCards: z.array(cardIdSchema) });
 export interface PlanningOutput { primaryCard: CardId; helperCards: CardId[]; requiredEntities: string[]; extractionDirectives: string[] }
 export const PlanningOutputSchema = z.object({ primaryCard: cardIdSchema, helperCards: z.array(cardIdSchema).max(3), requiredEntities: z.array(z.string()), extractionDirectives: z.array(z.string()) });
 
 /** المرحلة 3: مسموح باستخراج القيم وحالة الحقول؛ النص الأصلي وسياق الاستقبال للقراءة فقط. نجاح: فصل المؤكد عن المفقود والملتبس. فشل: تعارض أو تحقق غير كافٍ. توقف: لا تمرر بيانات ملتبسة للتنفيذ. ممنوع: استنتاج بيانات شخصية أو حقائق غير مذكورة. */
-export interface ExtractionInput { reception: ReceptionOutput; planning: PlanningOutput; text: string }
-export const ExtractionInputSchema = z.object({ reception: ReceptionOutputSchema, planning: PlanningOutputSchema, text: z.string() });
+export interface ExtractionInput { reception: ResolvedIntentOutput; planning: PlanningOutput; text: string }
+export const ExtractionInputSchema = z.object({ reception: ResolvedIntentOutputSchema, planning: PlanningOutputSchema, text: z.string() });
 export interface CustomerInfo { name?: string; phone?: string; address?: string; region?: string }
 export type FieldStatus = "confirmed" | "missing" | "conflicting" | "ambiguous";
 export interface ExtractionOutput { productQuery?: string; resolvedProductId?: string; resolvedVariantId?: string; quantity?: number; customerInfo: CustomerInfo; trackingReference?: string; fieldStatus: Record<string, FieldStatus>; validationErrors: string[] }
@@ -42,8 +78,8 @@ export interface ExecutionOutput { executionStatus: "success" | "failed" | "skip
 export const ExecutionOutputSchema = z.object({ executionStatus: z.enum(["success", "failed", "skipped"]), orderResult: z.object({ orderId: z.string(), reference: z.string(), total: z.number() }).nullable(), trackingResult: z.record(z.string(), z.unknown()).nullable(), factPack: z.object({ prices: z.array(z.number()), numbers: z.array(z.number()), phones: z.array(z.string()), trustedStatements: z.array(z.string()), deliveryPromise: z.string().nullable() }) });
 
 /** المرحلة 6: مسموح بصياغة النص فقط؛ القرار والحقائق للقراءة فقط. نجاح: مسودة تجيب النية وبالنبرة المطلوبة. فشل: لا يمكن صياغة رد موثوق. توقف: التسليم البشري يمنع الصياغة الآلية المرسلة. ممنوع: اختلاق أسعار أو وعود. */
-export interface DraftingInput { reception: ReceptionOutput; decision: DecisionOutput; execution: ExecutionOutput; responseVoice: unknown; primaryCard: unknown; helperCards: unknown[] }
-export const DraftingInputSchema = z.object({ reception: ReceptionOutputSchema, decision: DecisionOutputSchema, execution: ExecutionOutputSchema, responseVoice: z.unknown(), primaryCard: z.unknown(), helperCards: z.array(z.unknown()) });
+export interface DraftingInput { reception: ResolvedIntentOutput; decision: DecisionOutput; execution: ExecutionOutput; responseVoice: unknown; primaryCard: unknown; helperCards: unknown[] }
+export const DraftingInputSchema = z.object({ reception: ResolvedIntentOutputSchema, decision: DecisionOutputSchema, execution: ExecutionOutputSchema, responseVoice: z.unknown(), primaryCard: z.unknown(), helperCards: z.array(z.unknown()) });
 export interface DraftingOutput { rawDraftText: string; intentAddressed: boolean }
 export const DraftingOutputSchema = z.object({ rawDraftText: z.string(), intentAddressed: z.boolean() });
 

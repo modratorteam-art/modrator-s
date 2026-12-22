@@ -90,3 +90,65 @@ export interface AssembledCardsOutput {
   activeDirectives: string[];
   formattedSystemPromptBlock: string;
 }
+
+// ==========================================
+// عقود المرحلة الرابعة (Intent Classification & Routing)
+// ==========================================
+
+export type IntendedProductResolution = "resolved" | "ambiguous" | "unspecified";
+
+export interface IntendedProductReference {
+  resolution: IntendedProductResolution;
+  rawMention: string | null;
+  normalizedHint: string | null;
+  ambiguousCandidates?: string[];
+}
+
+export interface ClassificationEvidence {
+  matchedSignals: string[];
+  conversationalAnchor?: string;
+  sentiment: "positive" | "neutral" | "frustrated" | "urgent";
+}
+
+/** النية المحسومة بنجاح */
+export interface ResolvedIntentOutput {
+  status: "resolved";
+  primaryIntent: IntentId;
+  routeId: `route_${IntentId}`;
+  intendedProduct: IntendedProductReference;
+  customerGoal: string;
+  confidence: number;
+  evidence: ClassificationEvidence;
+}
+
+/** حالة الغموض المستوجبة للاستيضاح — خالية من أي مسار أو بطاقة نية */
+export interface ClarificationNeededOutput {
+  status: "clarification_needed";
+  clarificationReason: "ambiguous_intent" | "ambiguous_product" | "conflicting_signals" | "insufficient_context";
+  candidateIntents?: IntentId[];
+  intendedProduct: IntendedProductReference;
+  clarificationPromptGoal: string;
+  confidence: number;
+  evidence: ClassificationEvidence;
+}
+
+/** العقد المرجعي الموحد لمخرجات المصنف ومرحلة الاستقبال */
+export type ReceptionOutput = ResolvedIntentOutput | ClarificationNeededOutput;
+
+/** واجهة نموذج مصنف النوايا التجريدي القابل للمحاكاة */
+export interface IIntentClassifierModel {
+  classify(context: {
+    text: string;
+    normalizedText: string;
+    conversationalAnchor?: string;
+    recentMessages: Array<{ role: string; text: string }>;
+  }): Promise<{
+    primaryIntent: IntentId | "clarification_needed";
+    confidence: number;
+    customerGoal: string;
+    sentiment: "positive" | "neutral" | "frustrated" | "urgent";
+    intendedProductHint: string | null;
+    matchedSignals: string[];
+    clarificationReason?: "ambiguous_intent" | "ambiguous_product" | "conflicting_signals" | "insufficient_context";
+  }>;
+}

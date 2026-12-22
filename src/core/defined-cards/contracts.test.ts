@@ -66,8 +66,16 @@ describe("defined card contracts", () => {
 
   it("validates representative data for every stage schema", () => {
     expect(ReceptionInputSchema.safeParse({ workspaceId: "w", conversationId: "c", messageId: "m", text: "مرحبا", channel: "whatsapp", customerId: "u", recentMessages: [] }).success).toBe(true);
-    expect(ReceptionOutputSchema.safeParse({ primaryIntent: "greeting", confidence: 0.9, sentiment: "positive", customerSummary: "عميل جديد" }).success).toBe(true);
-    const reception = { primaryIntent: "greeting" as const, confidence: 0.9, sentiment: "positive" as const, customerSummary: "عميل جديد" };
+    const reception = {
+      status: "resolved" as const,
+      primaryIntent: "greeting" as const,
+      routeId: "route_greeting" as const,
+      intendedProduct: { resolution: "unspecified" as const, rawMention: null, normalizedHint: null },
+      customerGoal: "تحية وترحيب",
+      confidence: 0.9,
+      evidence: { matchedSignals: ["مرحبا"], sentiment: "positive" as const },
+    };
+    expect(ReceptionOutputSchema.safeParse(reception).success).toBe(true);
     expect(PlanningInputSchema.safeParse({ reception, availableCards: ["card_greeting"] }).success).toBe(true);
     expect(PlanningOutputSchema.safeParse({ primaryCard: "card_greeting", helperCards: [], requiredEntities: [], extractionDirectives: [] }).success).toBe(true);
     const planning = { primaryCard: "card_greeting" as const, helperCards: [], requiredEntities: [], extractionDirectives: [] };
