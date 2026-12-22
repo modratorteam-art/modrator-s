@@ -5,13 +5,33 @@ import { getPrimaryCardForIntent, INTENT_TO_PRIMARY_CARD, resolveHelperCards, re
 import { ReceptionInputSchema, ReceptionOutputSchema, PlanningInputSchema, PlanningOutputSchema, ExtractionInputSchema, ExtractionOutputSchema, DecisionInputSchema, DecisionOutputSchema, ExecutionInputSchema, ExecutionOutputSchema, DraftingInputSchema, DraftingOutputSchema, VerificationInputSchema, VerificationOutputSchema, DispatchInputSchema, DispatchOutputSchema } from "./stages";
 
 describe("defined card contracts", () => {
-  it("registers exactly the 12 canonical cards with stable Arabic names", () => {
+  it("registers exactly the 12 canonical cards with purified names and descriptions", () => {
     expect(DEFINED_CARD_IDS).toHaveLength(12);
     expect(DEFINED_CARDS_REGISTRY).toHaveLength(12);
+    const canonicalDetails = {
+      card_greeting: ["التحية والترحيب", "رسائل التحية والترحيب وبدء المحادثة والسلام والسؤال عن الحال الخالية من أي طلب تجاري."],
+      card_product_inquiry: ["الاستفسار عن المنتجات", "الأسئلة عن مواصفات المنتجات ومميزاتها وتوافرها وأسعارها المعلنة في الكتالوج."],
+      card_purchase_intent: ["الرغبة في الشراء", "استفسارات إبداء الرغبة الشرائية والاستفسار عن الشراء دون طلب تنفيذ طلب فعلي."],
+      card_order_creation: ["إنشاء الطلب", "رسائل طلب الشراء الصريح وتقديم تفاصيل الشحن واعتماد الطلب بعد اكتمال البيانات."],
+      card_order_tracking: ["متابعة الطلب وإدارته", "الاستعلام عن حالة شحنة سابقة، مواعيد التسليم، أو التعديل على طلب قائم."],
+      card_complaints: ["الشكاوى والاعتراضات", "رسائل استياء العميل، مشاكل الشحنات والمنتجات، والاعتراض على الخدمة."],
+      card_shipping_policy: ["سياسة الشحن والتوصيل", "استفسارات مناطق التوصيل، التكاليف المعتمدة، مواعيد الشحن العامة."],
+      card_warranty_policy: ["سياسة الضمان والاستبدال", "استفسارات شروط الاسترجاع والاستبدال وسياسات عيوب التصنيع المعتمدة."],
+      card_general_topics: ["المواضيع العامة والأخرى", "الأسئلة والحوارات العامة الخارجة عن التصنيفات المحددة لمنتجات وخدمات المتجر."],
+      card_customer_reception: ["استقبال العميل وتحليل السياق الأولي", "إرشادات الاستقبال وتحديد السياق الأولي للعميل عند مدخل خط المعالجة."],
+      card_response_voice: ["طريقة وصوت الرد", "إرشادات النبرة والأسلوب المعتمد واللغة التعبيرية لصياغة الرد النهائي."],
+      card_offers_discounts: ["العروض والخصومات", "مرجع سياقي لإرشادات الخصومات والعروض يرافق بطاقة النية الملائمة."],
+    } as const;
     for (const id of DEFINED_CARD_IDS) {
-      expect(getCardDefinition(id).nameAr.length).toBeGreaterThan(0);
+      const card = getCardDefinition(id);
+      const expected = canonicalDetails[id];
+      expect(card.nameAr).toBe(expected[0]);
+      expect(card.description).toBe(expected[1]);
       expect(isCardAllowedAsHelper(id)).toBe(true);
     }
+    expect(getCardDefinition("card_greeting").category).toBe("intent");
+    expect(getCardDefinition("card_customer_reception").category).toBe("phase");
+    expect(getCardDefinition("card_offers_discounts").category).toBe("flexible");
     expect(isValidCardId("card_offers_discounts")).toBe(true);
     expect(isValidCardId("card_unknown")).toBe(false);
     expect(getAllowedHelperCards()).toHaveLength(12);

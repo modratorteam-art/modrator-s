@@ -50,3 +50,43 @@ export interface StoreCardContent {
   isActive: boolean;
   updatedAt: string;
 }
+
+/** حالات محتوى المتجر لكل بطاقة في مجمّع البطاقات */
+export type CardEffectiveStatus = "active" | "empty" | "inactive" | "missing";
+
+/** واجهة البطاقة بعد المعالجة والتجميع */
+export interface AssembledCardEntry {
+  cardId: CardId;
+  nameAr: string;
+  category: CardCategory;
+  role: CardRole;
+  description: string;
+  prohibitions: string[];
+  status: CardEffectiveStatus;
+  instructions: string | null;
+  examples: string[];
+}
+
+/** مدخلات وحدة تجميع البطاقات */
+export interface AssembleCardsInput {
+  workspaceId: string;
+  primaryCardId: CardId;
+  helperCardIds?: CardId[];
+  phaseCards?: {
+    receptionCardId?: CardId;
+    responseVoiceCardId?: CardId;
+  };
+  storeContents: Partial<Record<CardId, StoreCardContent | null>>;
+}
+
+/** مخرجات وحدة تجميع البطاقات المجهزة للذكاء الاصطناعي */
+export interface AssembledCardsOutput {
+  primaryCard: AssembledCardEntry;
+  helperCards: AssembledCardEntry[];
+  phaseCards: {
+    reception?: AssembledCardEntry;
+    responseVoice?: AssembledCardEntry;
+  };
+  activeDirectives: string[];
+  formattedSystemPromptBlock: string;
+}
