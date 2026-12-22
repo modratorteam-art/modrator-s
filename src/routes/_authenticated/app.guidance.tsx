@@ -1,322 +1,302 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { createFileRoute } from "@tanstack/react-router";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { CheckCircle2, ChevronDown, ChevronUp, Save, Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import { ChevronDown, Edit3, Layers3, Plus, Save, Trash2, WandSparkles } from "lucide-react";
 import { useScope } from "@/lib/scope";
-import { guidanceCardsQuery, guidanceCapabilitiesQuery, useGuidanceActions } from "@/lib/guidance";
-import { usePlatformRole } from "@/lib/billing";
-import { guidanceCardLabels, guidanceScopeLabels, type GuidanceCard } from "@/core/guidance/types";
+import { accountQuery } from "@/lib/account";
+import { definedCardsQuery, useDefinedCardActions } from "@/lib/defined-cards";
+import { useAssistantActions } from "@/lib/defined-cards-assistant";
+import { getCardDefinition } from "@/core/defined-cards/registry";
+import type { CardCategory, StoreCardContent } from "@/core/defined-cards/types";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
-import { Confirm, EmptyState, ErrorState, LoadingState, PageHeader } from "@/components/app/states";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { ErrorState, PageHeader } from "@/components/app/states";
 
 export const Route = createFileRoute("/_authenticated/app/guidance")({
   head: () => ({
     meta: [
-      { title: "بطاقات التوجيه — Modrator" },
-      { name: "description", content: "إنشاء وإدارة بطاقات توجيه مستقلة لمحرك الرد الآلي" },
+      { title: "بطاقات الرد الـ 12 — Modrator" },
+      { name: "description", content: "إدارة أسلوب وقواعد الحوار لمحرك الردود الحية." },
     ],
   }),
+  loader: async ({ context }) => {
+    const account = await context.queryClient.ensureQueryData(accountQuery);
+    if (account.activeWorkspace) {
+      await context.queryClient.ensureQueryData(definedCardsQuery(account.activeWorkspace.id));
+    }
+  },
+  errorComponent: ({ error, reset }) => <ErrorState error={error} onRetry={reset} />,
   component: GuidancePage,
 });
 
+type Filter = "all" | CardCategory;
+
+const categoryLabels: Record<CardCategory, string> = {
+  intent: "نوايا الشراء والعملاء",
+  phase: "نبرة وسياق الحوار",
+  flexible: "العروض والخصومات",
+};
+
 function GuidancePage() {
   const scope = useScope();
-  const cards = useQuery(guidanceCardsQuery(scope));
-  const capabilities = useQuery(guidanceCapabilitiesQuery(scope));
-  const platformRole = usePlatformRole();
-  const actions = useGuidanceActions(scope);
-  const [source, setSource] = useState("");
-  const [editing, setEditing] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Partial<GuidanceCard>>({});
+  const { data } = useSuspenseQuery(definedCardsQuery(scope.workspaceId));
+  const assistant = useAssistantActions(scope.workspaceId);
+  const [merchantText, setMerchantText] = useState("");
+  const [lastSummary, setLastSummary] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Filter>("all");
+  const cards = data as StoreCardContent[];
   const canEdit = scope.role === "owner" || scope.role === "admin";
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!source.trim()) return;
-    actions.create.mutate(source.trim(), {
-      onSuccess: (rows) => {
-        setSource("");
-        toast.success(`تم إنشاء ${rows.length} بطاقة مستقلة`);
+  const visible = cards.filter(
+    (card) => filter === "all" || getCardDefinition(card.cardId).category === filter,
+  );
+  const counts = {
+    all: cards.length,
+    intent: cards.filter((card) => getCardDefinition(card.cardId).category === "intent").length,
+    phase: cards.filter((card) => getCardDefinition(card.cardId).category === "phase").length,
+    flexible: cards.filter((card) => getCardDefinition(card.cardId).category === "flexible").length,
+  };
+
+  const handleApplyInstruction = () => {
+    if (!merchantText.trim()) return;
+    assistant.distributeAndApply.mutate(merchantText, {
+      onSuccess: (result) => {
+        setMerchantText("");
+        setLastSummary(result.summaryMessage);
+        toast.success("تم توزيع التوجيه وحفظه في البطاقات المعنية");
       },
-      onError: (e) => toast.error(e.message),
+      onError: (error) => toast.error(error.message),
     });
   };
-  if (cards.isLoading) return <LoadingState rows={5} />;
-  if (cards.error) return <ErrorState error={cards.error} onRetry={() => cards.refetch()} />;
-  const list = (cards.data ?? []) as GuidanceCard[];
+
   return (
-    <div dir="rtl" className="space-y-5">
+    <div
+      dir="rtl"
+      className="max-w-full space-y-6 overflow-hidden break-words [overflow-wrap:anywhere]"
+    >
       <PageHeader
-        title="بطاقات التوجيه"
-        subtitle="حوّل تعليماتك المكتوبة إلى بطاقات مستقلة يفهمها محرك الرد الآلي."
-        action={
-          <Button asChild variant="outline" size="sm">
-            <Link to="/app/guidance-architecture">كيف تُنشأ البطاقات؟</Link>
-          </Button>
-        }
+        title="بطاقات الرد الـ 12 (أسلوب وقواعد الحوار)"
+        subtitle="المقابل الحواري لبيانات الكتالوج والسياسات؛ يقرأ محرك الردود هذه البطاقات فقط."
       />
       {canEdit && (
-        <Card className="overflow-hidden border-primary/20 bg-[image:var(--gradient-form-backdrop)] p-4 shadow-sm">
-          <form className="space-y-3" onSubmit={submit}>
-            <div className="flex items-center gap-2">
-              <WandSparkles className="size-5 text-primary" />
-              <h2 className="font-display text-lg font-bold">أنشئ بطاقات من تعليمات واحدة</h2>
+        <Card className="border-primary/20 bg-muted/30 p-4 shadow-xs sm:p-5">
+          <div className="space-y-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <Sparkles className="size-4 shrink-0 text-primary" />
+              <h2 className="min-w-0 text-sm font-semibold sm:text-base">إضافة توجيه ذكي للمتجر</h2>
             </div>
-            <p className="text-sm text-muted-foreground">
-              اكتب المعلومات أو القواعد كما تريدها. سيقوم النظام بتفكيك النص إلى بطاقات ذرية مستقلة
-              والتحقق من المسار المدعوم.
+            <p className="text-xs leading-5 text-muted-foreground">
+              اكتب تعليماتك العامة هنا وسيقوم المساعد بتفكيكها وإسقاطها فوراً كتوجيهات إضافية على
+              البطاقات المختصة دون المساس بتعليماتك السابقة.
             </p>
             <Textarea
-              value={source}
-              onChange={(e) => setSource(e.target.value)}
+              value={merchantText}
+              onChange={(event) => setMerchantText(event.target.value)}
               maxLength={20000}
-              required
-              placeholder="مثال: إذا سأل العميل عن الشحن، أخبره بالمناطق المسجلة فقط. وعند وجود شكوى، أحل المحادثة لموظف."
-              className="min-h-32 bg-card"
+              rows={3}
+              className="w-full max-w-full resize-y bg-background text-sm"
+              placeholder="مثال: رحب بالعملاء بذوق واسألهم عن طلبهم، والشحن للقاهرة والجيزة يستغرق يومين عمل..."
             />
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-xs text-muted-foreground">
-                {source.length.toLocaleString("ar-EG")} / 20,000
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] text-muted-foreground">
+                {merchantText.length.toLocaleString("ar-EG")} / 20,000 حرف
               </span>
-              <Button type="submit" disabled={actions.create.isPending || !source.trim()}>
-                <WandSparkles className="size-4" />
-                {actions.create.isPending ? "جارٍ التحليل…" : "إنشاء"}
+              <Button
+                type="button"
+                size="sm"
+                disabled={assistant.distributeAndApply.isPending || !merchantText.trim()}
+                onClick={handleApplyInstruction}
+                className="max-w-full gap-1.5"
+              >
+                <Sparkles className="size-3.5" />
+                {assistant.distributeAndApply.isPending
+                  ? "جارٍ الحفظ والتوزيع…"
+                  : "حفظ وتوزيع التوجيه"}
               </Button>
             </div>
-          </form>
+            {lastSummary && (
+              <div className="flex min-w-0 items-start gap-1.5 rounded-md border border-primary/20 bg-background/80 p-2.5 text-xs text-muted-foreground">
+                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
+                <span className="break-words leading-5">{lastSummary}</span>
+              </div>
+            )}
+          </div>
         </Card>
       )}
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h2 className="font-display text-xl font-bold">البطاقات الحالية</h2>
-          <p className="text-sm text-muted-foreground">
-            كل بطاقة مستقلة ويمكن تعديلها دون التأثير على غيرها.
-          </p>
-        </div>
-        <Badge variant="secondary">{list.length} بطاقة</Badge>
+      <div
+        className="flex min-w-0 flex-wrap gap-1.5 sm:gap-2"
+        role="tablist"
+        aria-label="تصفية البطاقات"
+      >
+        {(["all", "intent", "phase", "flexible"] as const).map((value) => (
+          <Button
+            key={value}
+            type="button"
+            size="sm"
+            variant={filter === value ? "default" : "outline"}
+            role="tab"
+            aria-selected={filter === value}
+            onClick={() => setFilter(value)}
+            className="h-8 max-w-full px-2.5 text-xs sm:px-3 sm:text-sm"
+          >
+            {value === "all" ? "الكل" : categoryLabels[value]} ({counts[value]})
+          </Button>
+        ))}
       </div>
-      {!list.length ? (
-        <EmptyState
-          title="لا توجد بطاقات توجيه بعد"
-          hint={
-            canEdit
-              ? "ابدأ بكتابة تعليماتك في النموذج أعلاه."
-              : "لا توجد بطاقات نشطة في هذه المساحة."
-          }
-          action={
-            canEdit ? (
-              <Button onClick={() => document.querySelector("textarea")?.focus()}>
-                <Plus className="size-4" />
-                إنشاء بطاقة
-              </Button>
-            ) : undefined
-          }
-        />
-      ) : (
-        <div className="space-y-3">
-          {list.map((card) => (
-            <GuidanceCardRow
-              key={card.id}
-              card={card}
-              canEdit={canEdit}
-              editing={editing === card.id}
-              draft={draft}
-              setDraft={setDraft}
-              onEdit={() => {
-                setEditing(card.id);
-                setDraft(card);
-              }}
-              onCancel={() => {
-                setEditing(null);
-                setDraft({});
-              }}
-              onSave={() => {
-                actions.update.mutate(
-                  {
-                    id: card.id,
-                    patch: {
-                      title: draft.title,
-                      content: draft.content,
-                      priority: Number(draft.priority ?? 50),
-                      active: draft.active,
-                    },
-                  },
-                  {
-                    onSuccess: () => {
-                      setEditing(null);
-                      toast.success("تم حفظ البطاقة");
-                    },
-                    onError: (e) => toast.error(e.message),
-                  },
-                );
-              }}
-              onToggle={(active: boolean) =>
-                actions.update.mutate({ id: card.id, patch: { active } })
-              }
-              onDelete={() =>
-                actions.remove.mutate(card.id, {
-                  onSuccess: () => toast.success("تم حذف البطاقة"),
-                  onError: (e) => toast.error(e.message),
-                })
-              }
-            />
-          ))}
-        </div>
-      )}
-      {platformRole.data?.isAdmin && (
-      <Accordion type="single" collapsible className="rounded-xl border bg-card px-4">
-        <AccordionItem value="capabilities" className="border-b-0">
-          <AccordionTrigger>
-            <span className="flex items-center gap-2">
-              <Layers3 className="size-4" />
-              سجل القدرات المدعومة
-            </span>
-          </AccordionTrigger>
-          <AccordionContent>
-            <div className="grid gap-2 md:grid-cols-3">
-              {(capabilities.data ?? []).map((c: any) => (
-                <div key={c.id} className="rounded-lg border border-dashed p-3 text-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <strong>{c.id}</strong>
-                    <Badge variant="outline">{c.stage}</Badge>
-                  </div>
-                  <p className="mt-1 text-muted-foreground">{c.responsibility}</p>
-                  <p className="mt-2 text-xs">
-                    الأنواع:{" "}
-                    {c.cardTypes
-                      .map((x: string) => guidanceCardLabels[x as keyof typeof guidanceCardLabels])
-                      .join("، ")}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </AccordionContent>
-        </AccordionItem>
-      </Accordion>
-      )}
+      <div className="max-w-full space-y-3 overflow-hidden">
+        {visible.map((card) => (
+          <DefinedCardEditor
+            key={card.cardId}
+            card={card}
+            canEdit={canEdit}
+            workspaceId={scope.workspaceId}
+          />
+        ))}
+      </div>
     </div>
   );
 }
 
-function GuidanceCardRow({
+function DefinedCardEditor({
   card,
+  workspaceId,
   canEdit,
-  editing,
-  draft,
-  setDraft,
-  onEdit,
-  onCancel,
-  onSave,
-  onToggle,
-  onDelete,
-}: any) {
+}: {
+  card: StoreCardContent;
+  workspaceId: string;
+  canEdit: boolean;
+}) {
+  const definition = getCardDefinition(card.cardId);
+  const actions = useDefinedCardActions(workspaceId);
+  const [isOpen, setIsOpen] = useState(false);
+  const [instructions, setInstructions] = useState(card.instructions);
+  const [isActive, setIsActive] = useState(card.isActive);
+
+  useEffect(() => {
+    setInstructions(card.instructions);
+    setIsActive(card.isActive);
+  }, [card.instructions, card.isActive]);
+
+  const save = () => {
+    actions.saveCard.mutate(
+      { cardId: card.cardId, instructions, examples: card.examples ?? [], isActive },
+      {
+        onSuccess: () => toast.success("تم حفظ تعديلات البطاقة"),
+        onError: (error) => toast.error(error.message),
+      },
+    );
+  };
+
   return (
-    <Card className={`overflow-hidden p-0 ${!card.active ? "opacity-70" : ""}`}>
-      <div className="flex items-start gap-3 p-4">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-semibold">
-              {editing ? (
-                <Input
-                  value={draft.title ?? ""}
-                  onChange={(e) => setDraft((d: any) => ({ ...d, title: e.target.value }))}
-                />
+    <Card
+      className={`max-w-full overflow-hidden rounded-xl border transition-opacity ${!isActive ? "bg-muted/20 opacity-60" : "bg-card shadow-xs"}`}
+    >
+      <Collapsible open={isOpen} onOpenChange={setIsOpen}>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 p-3.5 sm:flex-nowrap sm:p-4">
+          <CollapsibleTrigger asChild>
+            <button
+              type="button"
+              className="flex min-w-0 flex-1 items-center gap-2.5 text-right transition-opacity hover:opacity-80"
+              aria-label={`تبديل عرض ${definition.nameAr}`}
+            >
+              {isOpen ? (
+                <ChevronUp className="size-4 shrink-0 text-muted-foreground" />
               ) : (
-                card.title
+                <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
               )}
-            </h3>
-            <Badge variant="secondary">
-              {guidanceCardLabels[card.card_type as keyof typeof guidanceCardLabels]}
-            </Badge>
-            <Badge variant="outline">
-              {guidanceScopeLabels[card.scope as keyof typeof guidanceScopeLabels]}
-            </Badge>
-            <Badge variant="outline">أولوية {card.priority}</Badge>
-          </div>
-          {editing ? (
-            <Textarea
-              className="mt-3 min-h-28"
-              value={draft.content ?? ""}
-              onChange={(e) => setDraft((d: any) => ({ ...d, content: e.target.value }))}
+              <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+                  <h3 className="min-w-0 max-w-full truncate text-sm font-semibold sm:text-base">
+                    {definition.nameAr}
+                  </h3>
+                  <Badge
+                    variant="secondary"
+                    className="max-w-full text-[10px] font-normal sm:text-xs"
+                  >
+                    {categoryLabels[definition.category]}
+                  </Badge>
+                  <Badge
+                    variant={isActive ? "default" : "outline"}
+                    className="text-[10px] sm:text-xs"
+                  >
+                    {isActive ? "نشطة" : "متوقفة"}
+                  </Badge>
+                </div>
+              </div>
+            </button>
+          </CollapsibleTrigger>
+          <div
+            className="flex shrink-0 items-center pr-1"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <Switch
+              checked={isActive}
+              onCheckedChange={(value) => {
+                setIsActive(value);
+                if (canEdit) {
+                  actions.saveCard.mutate(
+                    {
+                      cardId: card.cardId,
+                      instructions,
+                      examples: card.examples ?? [],
+                      isActive: value,
+                    },
+                    {
+                      onError: (error) => {
+                        setIsActive(!value);
+                        toast.error(error.message);
+                      },
+                    },
+                  );
+                }
+              }}
+              disabled={!canEdit}
+              aria-label={`تفعيل ${definition.nameAr}`}
+              className="scale-90 sm:scale-100"
             />
-          ) : (
-            <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-muted-foreground">
-              {card.content}
-            </p>
-          )}
-        </div>
-        {canEdit && (
-          <div className="flex shrink-0 items-center gap-1">
-            {!editing && (
-              <Switch
-                checked={card.active}
-                onCheckedChange={onToggle}
-                aria-label={`تفعيل ${card.title}`}
-              />
-            )}
-            {editing ? (
-              <>
-                <Button size="icon" variant="ghost" onClick={onSave} aria-label="حفظ">
-                  <Save className="size-4" />
-                </Button>
-                <Button size="icon" variant="ghost" onClick={onCancel} aria-label="إلغاء">
-                  ×
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  onClick={onEdit}
-                  aria-label={`تعديل ${card.title}`}
-                >
-                  <Edit3 className="size-4" />
-                </Button>
-                <Confirm
-                  destructive
-                  title={`حذف ${card.title}؟`}
-                  description="لا يمكن التراجع عن حذف البطاقة."
-                  trigger={
-                    <Button size="icon" variant="ghost" aria-label={`حذف ${card.title}`}>
-                      <Trash2 className="size-4 text-destructive" />
-                    </Button>
-                  }
-                  onConfirm={onDelete}
-                />
-              </>
-            )}
           </div>
-        )}
-      </div>
-      <Accordion type="single" collapsible className="border-t px-4">
-        <AccordionItem value="details" className="border-b-0">
-          <AccordionTrigger className="py-3 text-xs text-muted-foreground">
-            <ChevronDown className="size-3" />
-            التفاصيل
-          </AccordionTrigger>
-          <AccordionContent>
-            <div className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
-              <span>المسار: {card.target_capability}</span>
-              <span>الشروط: {(card.activation?.intents ?? []).join("، ") || "حسب السياق"}</span>
-              <span>الكلمات المساعدة: {(card.activation?.keywords ?? []).join("، ") || "—"}</span>
-              <span>المصدر: {card.source_reference || "—"}</span>
-            </div>
-          </AccordionContent>
-        </AccordionItem>
-      </Accordion>
+        </div>
+        <CollapsibleContent className="space-y-3.5 border-t px-3.5 pb-4 pt-3 sm:px-4">
+          <p className="break-words text-xs leading-5 text-muted-foreground">
+            {definition.description}
+          </p>
+          <div className="min-w-0 space-y-1.5">
+            <label
+              htmlFor={`${card.cardId}-instructions`}
+              className="text-xs font-medium sm:text-sm"
+            >
+              التوجيه الصريح
+            </label>
+            <Textarea
+              id={`${card.cardId}-instructions`}
+              value={instructions}
+              onChange={(event) => setInstructions(event.target.value)}
+              disabled={!canEdit}
+              maxLength={10000}
+              className="min-h-28 w-full max-w-full resize-y bg-background text-sm leading-6"
+            />
+            <p className="text-[11px] text-muted-foreground">
+              {instructions.length.toLocaleString("ar-EG")} / 10,000 حرف
+            </p>
+          </div>
+          {canEdit && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={save}
+              disabled={actions.saveCard.isPending || !instructions.trim()}
+              className="w-full max-w-full gap-1.5 text-xs sm:w-auto sm:text-sm"
+            >
+              <Save className="size-3.5" />
+              {actions.saveCard.isPending ? "جارٍ الحفظ…" : "حفظ التعديلات"}
+            </Button>
+          )}
+        </CollapsibleContent>
+      </Collapsible>
     </Card>
   );
 }

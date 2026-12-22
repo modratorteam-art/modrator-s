@@ -114,9 +114,7 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
       !!match({ to: "/app/data-transfer-reference", fuzzy: true }),
   );
   const [architecturesOpen, setArchitecturesOpen] = useState(
-    () =>
-      !!match({ to: "/app/guidance-architecture", fuzzy: true }) ||
-      !!match({ to: "/app/architecture", fuzzy: true }),
+    () => !!match({ to: "/app/architecture", fuzzy: true }),
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { data, isLoading, error, refetch } = useQuery(accountQuery);
@@ -171,13 +169,10 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
     { to: "/app/customers", label: "العملاء" },
     { to: "/app/policies", label: "السياسات والشحن" },
     { to: "/app/sales", label: "عروض السيلز" },
-    { to: "/app/guidance", label: "بطاقات التوجيه" },
+    { to: "/app/guidance", label: "بطاقات الرد الـ 12" },
     { to: "/app/data-transfer-reference", label: "مرجعية نقل البيانات" },
   ];
-  const architectureNav = [
-    { to: "/app/guidance-architecture", label: "إنشاء البطاقة" },
-    { to: "/app/architecture", label: "الرد على العملاء" },
-  ];
+  const architectureNav = [{ to: "/app/architecture", label: "محاكي الرد الآلي" }];
   const settingsNav = [
     { to: "/app/wallet", label: "المحفظة" },
     { to: "/app/health", label: "سلامة الربط والإرسال" },
