@@ -1,21 +1,26 @@
-import type { ActionDecision, ExecutionPlan, UniversalExtractedEntities } from "./types";
+import type { ActionDecision, ExecutionPlan, StageThreeAnalysis, UniversalExtractedEntities } from "./types";
 
 export interface EvaluateDecisionInput {
   plan: ExecutionPlan;
   entities: UniversalExtractedEntities;
+  stageThreeAnalysis?: StageThreeAnalysis;
   isExplicitConfirmationReceived?: boolean;
 }
 
 export function evaluateActionDecision(input: EvaluateDecisionInput): ActionDecision {
-  const { plan, entities, isExplicitConfirmationReceived = false } = input;
+  const { plan, entities, stageThreeAnalysis, isExplicitConfirmationReceived = false } = input;
   const missingDataFields: string[] = [];
+
   const hasPhone = Boolean(entities.contact.normalizedPhone || entities.contact.phoneNumber);
   const hasAddress = Boolean(entities.shipping.rawAddressText || entities.shipping.streetAddress || entities.shipping.governorate);
   const hasName = Boolean(entities.contact.recipientName);
+
   if (!hasPhone) missingDataFields.push("phoneNumber");
   if (!hasAddress) missingDataFields.push("shippingAddress");
   if (!hasName) missingDataFields.push("recipientName");
+
   const isOrderDataComplete = missingDataFields.length === 0;
+  const contextualNotes = stageThreeAnalysis?.contextualInsights.map((i) => `[${i.sourceCardId}] ${i.summary}`) ?? [];
 
   if (plan.primaryIntent === "order_tracking") {
     return {
@@ -26,8 +31,10 @@ export function evaluateActionDecision(input: EvaluateDecisionInput): ActionDeci
       isExplicitConfirmationReceived: false,
       entitiesSnapshot: entities,
       decisionReason: "العميل في مسار تتبع الطلبات ويطلب معرفة حالة الشحنة.",
+      ...(contextualNotes.length > 0 ? { contextualNotes } : {}),
     };
   }
+
   if (plan.primaryIntent === "complaints") {
     return {
       actionType: "escalate_to_human",
@@ -36,9 +43,11 @@ export function evaluateActionDecision(input: EvaluateDecisionInput): ActionDeci
       isOrderDataComplete: false,
       isExplicitConfirmationReceived: false,
       entitiesSnapshot: entities,
-      decisionReason: "تم تصنيف الرسالة كشكوى تستدعي حل المشكلة أو تصعيدها.",
+      decisionReason: "تم تصنيف الرسالة كشكوى تستدعي حل المشكلة أو تصعيدها للمسؤول البشري.",
+      ...(contextualNotes.length > 0 ? { contextualNotes } : {}),
     };
   }
+
   if (plan.primaryIntent === "order_creation") {
     if (!isOrderDataComplete) {
       return {
@@ -49,8 +58,10 @@ export function evaluateActionDecision(input: EvaluateDecisionInput): ActionDeci
         isExplicitConfirmationReceived: false,
         entitiesSnapshot: entities,
         decisionReason: "العميل يرغب في تأكيد الطلب لكن تنقصه بيانات الشحن الأساسية.",
+        ...(contextualNotes.length > 0 ? { contextualNotes } : {}),
       };
     }
+
     if (!isExplicitConfirmationReceived) {
       return {
         actionType: "summarize_order_for_confirmation",
@@ -59,37 +70,32 @@ export function evaluateActionDecision(input: EvaluateDecisionInput): ActionDeci
         isOrderDataComplete: true,
         isExplicitConfirmationReceived: false,
         entitiesSnapshot: entities,
-        decisionReason: "البيانات مكتملة، ويجب عرض الملخص أولاً دون إنشاء تلقائي قبل تأكيد العميل.",
+        decisionReason: "بيانات الطلب مكتملة ويجب عرض الملخص أولاً ولا يجوز الإنشاء التلقائي دون موافقة العميل الصريحة.",
+        ...(contextualNotes.length > 0 ? { contextualNotes } : {}),
       };
     }
+
     return {
       actionType: "commit_order_request",
-      requiredNextStep: "إحالة بيانات الطلب المكتملة والمؤكدة إلى مرحلة التنفيذ",
+      requiredNextStep: "تفويض إنشاء الطلب بعد اكتمال البيانات وورود الموافقة الصريحة للعميل",
       missingDataFields: [],
       isOrderDataComplete: true,
       isExplicitConfirmationReceived: true,
       entitiesSnapshot: entities,
-      decisionReason: "البيانات مكتملة مع ورود تأكيد صريح من العميل.",
+      decisionReason: "اكتملت جميع بيانات الشحن مع ورود موافقة وتأكيد العميل الصريح.",
+      ...(contextualNotes.length > 0 ? { contextualNotes } : {}),
     };
   }
-  if (plan.primaryIntent === "purchase_intent") {
-    return {
-      actionType: "answer_inquiry",
-      requiredNextStep: "تقديم السعر والتوفر وتوضيح خيارات الطلب المتاحة",
-      missingDataFields: [],
-      isOrderDataComplete,
-      isExplicitConfirmationReceived: false,
-      entitiesSnapshot: entities,
-      decisionReason: "نية شراء استكشافية؛ يمنع في هذا المسار تلخيص الطلب أو اعتماده.",
-    };
-  }
+
+  // في مسار الرغبة في الشراء وباقي النوايا، يُحظر قطعياً أي إجراء إنشاء طلب
   return {
     actionType: "answer_inquiry",
-    requiredNextStep: "الرد على استفسار العميل استناداً إلى البطاقة الرئيسية والمعلومات المؤكدة",
+    requiredNextStep: "الإجابة عن الاستفسار التجاري ومساعدة العميل دون فتح إجراءات إنشاء طلب",
     missingDataFields: [],
-    isOrderDataComplete: false,
+    isOrderDataComplete,
     isExplicitConfirmationReceived: false,
     entitiesSnapshot: entities,
-    decisionReason: `معالجة استفسار العميل ضمن مسار ${plan.primaryIntent}.`,
+    decisionReason: `المحادثة في مسار ${plan.primaryIntent} التوجيهي، ولا يجوز تحويل الرغبة إلى إجراء حجز أو إنشاء طلب.`,
+    ...(contextualNotes.length > 0 ? { contextualNotes } : {}),
   };
 }

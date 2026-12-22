@@ -92,7 +92,7 @@ describe("defined card contracts", () => {
     const factPack = { prices: [], numbers: [], phones: [], trustedStatements: [], deliveryPromise: null };
     expect(VerificationInputSchema.safeParse({ draftText: "مرحبا", factPack }).success).toBe(true);
     expect(DraftingOutputSchema.safeParse({ rawDraftText: "مرحباً", intentAddressed: true }).success).toBe(true);
-    expect(VerificationOutputSchema.safeParse({ verifiedText: "مرحباً", issuesFound: [], isClean: true }).success).toBe(true);
+    expect(VerificationOutputSchema.safeParse({ passed: true, verifiedText: "مرحباً", blockedReason: null, unsupportedClaims: [], issuesFound: [], isClean: true }).success).toBe(true);
     expect(DispatchInputSchema.safeParse({ workspaceId: "w", conversationId: "c", customerId: "u", verifiedText: "مرحباً", attachments: [] }).success).toBe(true);
     expect(DispatchOutputSchema.safeParse({ dispatched: false, outboxDraftId: null, deliveryStatus: "blocked_by_guard", reason: "handover" }).success).toBe(true);
   });

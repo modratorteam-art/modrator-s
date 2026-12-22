@@ -51,10 +51,8 @@ export interface StoreCardContent {
   updatedAt: string;
 }
 
-/** حالات محتوى المتجر لكل بطاقة في مجمّع البطاقات */
 export type CardEffectiveStatus = "active" | "empty" | "inactive" | "missing";
 
-/** واجهة البطاقة بعد المعالجة والتجميع */
 export interface AssembledCardEntry {
   cardId: CardId;
   nameAr: string;
@@ -67,7 +65,6 @@ export interface AssembledCardEntry {
   examples: string[];
 }
 
-/** مدخلات وحدة تجميع البطاقات */
 export interface AssembleCardsInput {
   workspaceId: string;
   primaryCardId: CardId;
@@ -79,7 +76,6 @@ export interface AssembleCardsInput {
   storeContents: Partial<Record<CardId, StoreCardContent | null>>;
 }
 
-/** مخرجات وحدة تجميع البطاقات المجهزة للذكاء الاصطناعي */
 export interface AssembledCardsOutput {
   primaryCard: AssembledCardEntry;
   helperCards: AssembledCardEntry[];
@@ -92,7 +88,7 @@ export interface AssembledCardsOutput {
 }
 
 // ==========================================
-// عقود المرحلة الرابعة (Intent Classification & Routing)
+// عقود المرحلة 1: الاستقبال وفهم الرسالة (Reception)
 // ==========================================
 
 export type IntendedProductResolution = "resolved" | "ambiguous" | "unspecified";
@@ -110,7 +106,6 @@ export interface ClassificationEvidence {
   sentiment: "positive" | "neutral" | "frustrated" | "urgent";
 }
 
-/** النية المحسومة بنجاح */
 export interface ResolvedIntentOutput {
   status: "resolved";
   primaryIntent: IntentId;
@@ -121,7 +116,6 @@ export interface ResolvedIntentOutput {
   evidence: ClassificationEvidence;
 }
 
-/** حالة الغموض المستوجبة للاستيضاح — خالية من أي مسار أو بطاقة نية */
 export interface ClarificationNeededOutput {
   status: "clarification_needed";
   clarificationReason: "ambiguous_intent" | "ambiguous_product" | "conflicting_signals" | "insufficient_context";
@@ -132,10 +126,8 @@ export interface ClarificationNeededOutput {
   evidence: ClassificationEvidence;
 }
 
-/** العقد المرجعي الموحد لمخرجات المصنف ومرحلة الاستقبال */
 export type ReceptionOutput = ResolvedIntentOutput | ClarificationNeededOutput;
 
-/** واجهة نموذج مصنف النوايا التجريدي القابل للمحاكاة */
 export interface IIntentClassifierModel {
   classify(context: {
     text: string;
@@ -154,14 +146,20 @@ export interface IIntentClassifierModel {
 }
 
 // ==========================================
-// عقود المرحلة الخامسة (Execution Planning, Extraction & Decision)
+// عقود المرحلة 2: التخطيط وتحديد المطلوب (Planning)
 // ==========================================
 
 export const MAX_HELPER_CARDS = 3;
 
-export interface HelperCardAttachment {
+export interface ExtractionFieldRequest {
+  field: string;
+  purpose: string;
+  isMandatoryForRoute: boolean;
+}
+
+export interface ContextualHelperAttachment {
   cardId: CardId;
-  inclusionReason: string;
+  contextualReason: string;
   role: "helper";
   priority: number;
 }
@@ -169,10 +167,15 @@ export interface HelperCardAttachment {
 export interface ExecutionPlan {
   primaryCardId: CardId;
   primaryIntent: IntentId;
-  helperCards: HelperCardAttachment[];
+  requestedExtractionFields: ExtractionFieldRequest[];
+  contextualHelperCards: ContextualHelperAttachment[];
   activeCardIds: CardId[];
   planningNotes: string;
 }
+
+// ==========================================
+// عقود المرحلة 3: الاستخراج والتحليل السياقي (Extraction & Contextual Analysis)
+// ==========================================
 
 export interface CustomerContactEntities {
   recipientName?: string;
@@ -222,11 +225,21 @@ export interface UniversalExtractedEntities {
   confidenceScore: number;
 }
 
-/** فصل القيم المستنتجة من نص المحادثة عن القيم التي أكدها العميل صراحة. */
-export interface EntityConfirmationRecord {
-  extractedEntities: Pick<UniversalExtractedEntities, "contact" | "shipping" | "order" | "signals">;
-  confirmedEntities: Partial<Pick<UniversalExtractedEntities, "contact" | "shipping" | "order" | "signals">>;
+export interface ContextualInsight {
+  topic: string;
+  sourceCardId: CardId;
+  summary: string;
 }
+
+export interface StageThreeAnalysis {
+  entities: UniversalExtractedEntities;
+  confirmedEntities: Partial<Pick<UniversalExtractedEntities, "contact" | "shipping" | "order" | "signals">>;
+  contextualInsights: ContextualInsight[];
+}
+
+// ==========================================
+// عقود المرحلة 4: اتخاذ القرار (Decision)
+// ==========================================
 
 export type DecisionActionType =
   | "answer_inquiry"
@@ -245,4 +258,30 @@ export interface ActionDecision {
   isExplicitConfirmationReceived: boolean;
   entitiesSnapshot: UniversalExtractedEntities;
   decisionReason: string;
+  contextualNotes?: string[];
+}
+
+// ==========================================
+// عقود المرحلة 7: التحقق الصارم من الرد (Verification)
+// ==========================================
+
+export interface UnsupportedClaim {
+  kind: string;
+  claimText: string;
+  reason: string;
+}
+
+export interface VerificationIssue {
+  kind: string;
+  value: string;
+  action: "blocked";
+}
+
+export interface VerificationOutput {
+  passed: boolean;
+  verifiedText: string;
+  blockedReason: string | null;
+  unsupportedClaims: UnsupportedClaim[];
+  issuesFound: VerificationIssue[];
+  isClean: boolean;
 }

@@ -1,7 +1,14 @@
 import type { FactPack, OrderResult } from "./stages";
 
 export interface IClaimsVerifier {
-  verifyClaims(text: string, facts: FactPack): { verifiedText: string; issuesFound: Array<{ kind: string; value: string; action: "replaced" | "removed" }>; isClean: boolean };
+  verifyClaims(text: string, facts: FactPack): {
+    passed: boolean;
+    verifiedText: string;
+    blockedReason: string | null;
+    unsupportedClaims: Array<{ kind: string; claimText: string; reason: string }>;
+    issuesFound: Array<{ kind: string; value: string; action: "blocked" }>;
+    isClean: boolean;
+  };
 }
 
 export interface PricingParams { productId: string; variantId?: string; quantity?: number; workspaceId: string }

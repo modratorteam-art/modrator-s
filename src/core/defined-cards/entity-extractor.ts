@@ -27,7 +27,7 @@ function extractPhoneNumbers(text: string): { primary?: string; alternative?: st
 }
 
 function extractNameCandidate(text: string): string | undefined {
-	const match = /(?:اسمي|الاسم|معاك|أنا|باسم|بياناتي\s*[:：]?)\s+([\u0621-\u064Aa-zA-Z]+(?:\s+[\u0621-\u064Aa-zA-Z]+){1,2})/u.exec(text);
+	const match = /(?:اسمي|الاسم|معاك|أنا|باسم|بياناتي\s*[:：]?)\s+([\u0621-\u064Aa-zA-Z]+(?:\s+[\u0621-\u064Aa-zA-Z]+){0,2})/u.exec(text);
   const candidate = match?.[1]?.trim();
   return candidate && candidate.length > 2 && !/(?:كام|سعر)/u.test(candidate) ? candidate : undefined;
 }

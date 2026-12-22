@@ -5,7 +5,7 @@ import type { ExecutionPlan, UniversalExtractedEntities } from "./types";
 const baseEntities: UniversalExtractedEntities = { contact: {}, shipping: {}, order: {}, signals: {}, supersededHistory: [], confidenceScore: 0.95 };
 const makePlan = (primaryIntent: ExecutionPlan["primaryIntent"]): ExecutionPlan => {
   const primaryCardId: ExecutionPlan["primaryCardId"] = primaryIntent === "order_creation" ? "card_order_creation" : primaryIntent === "order_tracking" ? "card_order_tracking" : primaryIntent === "complaints" ? "card_complaints" : "card_purchase_intent";
-  return { primaryCardId, primaryIntent, helperCards: [], activeCardIds: [primaryCardId], planningNotes: "test" };
+  return { primaryCardId, primaryIntent, requestedExtractionFields: [], contextualHelperCards: [], activeCardIds: [primaryCardId], planningNotes: "test" };
 };
 const fullEntities: UniversalExtractedEntities = {
   ...baseEntities,

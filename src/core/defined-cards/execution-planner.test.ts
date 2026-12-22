@@ -12,27 +12,38 @@ const mockReception: ResolvedIntentOutput = {
   evidence: { matchedSignals: ["سعر", "شحن"], sentiment: "neutral" },
 };
 
-describe("المحطة 5.1: مخطط التنفيذ", () => {
-  it("يلزم البطاقة الرئيسية المطابقة للنية", () => {
+describe("المرحلة 2: مخطط التنفيذ التوجيهي", () => {
+  it("يلزم البطاقة الرئيسية المطابقة للنية ويصدر طلبات استخراج الكيانات", () => {
     const plan = planExecution(mockReception, { text: "عايز أعرف السعر كام" });
     expect(plan.primaryCardId).toBe("card_purchase_intent");
     expect(plan.activeCardIds[0]).toBe("card_purchase_intent");
+    expect(plan.requestedExtractionFields.length).toBeGreaterThan(0);
+    expect(plan.requestedExtractionFields.some((f) => f.field === "phoneNumber")).toBe(true);
   });
-  it("يدرج بطاقة الشحن كمساعد عند سؤال الشراء عن الشحن", () => {
+
+  it("يدرج بطاقة الشحن كمساعد سياقي عند سؤال الشراء عن الشحن", () => {
     const plan = planExecution(mockReception, { text: "بكام وبتشحنوا للمنصورة بكام؟" });
     expect(plan.primaryCardId).toBe("card_purchase_intent");
-    expect(plan.helperCards.some((helper) => helper.cardId === "card_shipping_policy")).toBe(true);
+    expect(plan.contextualHelperCards.some((helper) => helper.cardId === "card_shipping_policy")).toBe(true);
   });
+
   it("يلتزم بسقف 3 بطاقات مساعدة", () => {
-    const plan = planExecution(mockReception, { text: "بكام ومعاه خصم وبتشحنوا ازاي وفيه ضمان ومواصفاته ايه وخربان؟" });
-    expect(plan.helperCards.length).toBeLessThanOrEqual(3);
+    const plan = planExecution(mockReception, {
+      text: "بكام ومعاه خصم وبتشحنوا ازاي وفيه ضمان ومواصفاته ايه وخربان؟",
+    });
+    expect(plan.contextualHelperCards.length).toBeLessThanOrEqual(3);
     expect(plan.activeCardIds.length).toBeLessThanOrEqual(4);
   });
+
   it("لا يدرج البطاقة الرئيسية كمساعدة لنفسها", () => {
-    const plan = planExecution({ ...mockReception, primaryIntent: "shipping_policy" }, { text: "الشحن للمنصورة بكام والتوصيل كام يوم؟" });
+    const plan = planExecution(
+      { ...mockReception, primaryIntent: "shipping_policy" },
+      { text: "الشحن للمنصورة بكام والتوصيل كام يوم؟" },
+    );
     expect(plan.primaryCardId).toBe("card_shipping_policy");
-    expect(plan.helperCards.some((helper) => helper.cardId === "card_shipping_policy")).toBe(false);
+    expect(plan.contextualHelperCards.some((helper) => helper.cardId === "card_shipping_policy")).toBe(false);
   });
+
   it("يتجاهل البطاقات غير المتاحة والمكررة", () => {
     const plan = planExecution(mockReception, {
       text: "",
@@ -43,6 +54,6 @@ describe("المحطة 5.1: مخطط التنفيذ", () => {
         { cardId: "card_offers_discounts", reason: "تكرار" },
       ],
     });
-    expect(plan.helperCards.map((helper) => helper.cardId)).toEqual(["card_offers_discounts"]);
+    expect(plan.contextualHelperCards.map((helper) => helper.cardId)).toEqual(["card_offers_discounts"]);
   });
 });
