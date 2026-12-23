@@ -63,7 +63,7 @@ export interface PipelineParams {
   customerId?: string;
   /** Stable operation identity from the inbound webhook; used for billing idempotency. */
   messageId?: string;
-  /** The active architecture version is required by the order-save RPC. */
+  /** Optional legacy compatibility value; the defined-cards runtime does not require it. */
   versionId?: string;
 }
 
@@ -527,7 +527,6 @@ function createOrdersService(params: {
       if (params.mode !== "live")
         return { orderId: "sandbox", reference: "تجريبي", total: Number(payload["total"] ?? 0) };
       if (!params.permitCommit) throw new Error("order_confirmation_required");
-      if (!params.versionId) throw new Error("live_version_missing");
       if (!params.product || !params.region) throw new Error("product_or_region_unresolved");
 
       const phone = normalizeOrderPhone(String(payload["phone"] ?? ""));
@@ -591,7 +590,7 @@ function createOrdersService(params: {
       const saved = await saveRuntimeOrder(params.db, {
         workspaceId,
         conversationId,
-        versionId: params.versionId,
+        ...(params.versionId ? { versionId: params.versionId } : {}),
         revision: loaded.revision,
         state,
         complete: true,

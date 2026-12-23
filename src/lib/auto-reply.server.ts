@@ -1,8 +1,9 @@
-// Live automatic reply (server-only): runs the same architecture runtime as the sandbox on a real inbound message,
-// then sends through the normal outbox + delivery path. Runs only while the workspace has a live version.
+// Live automatic reply (server-only): runs the defined-cards pipeline on a real inbound message,
+// then sends through the normal outbox + delivery path. Runs only while the workspace has auto-reply enabled.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
-import { autoReplyGate, canStillSend, LIVE_STATUS, type ConvStatus } from "@/core/runtime/guards";
+import { autoReplyGate, canStillSend, type ConvStatus } from "@/core/runtime/guards";
+import { runDefinedCardsPipeline } from "./defined-cards-pipeline.server";
 
 type DB = SupabaseClient<Database>;
 export type AutoReplyResult = {
@@ -23,19 +24,12 @@ export async function autoReply(
       .maybeSingle()
   ).data;
   if (!conv) return { status: "skipped", reason: "المحادثة غير موجودة" };
-  const live = (
-    await db
-      .from("architecture_versions")
-      .select("id")
-      .eq("workspace_id", conv.workspace_id)
-      .eq("status", LIVE_STATUS)
-      .limit(1)
-      .maybeSingle()
-  ).data;
-  if (!live) return { status: "skipped", reason: "لا توجد نسخة معتمدة" };
-  const msg = (
-    await db.from("messages").select("body, created_at").eq("id", a.messageId).maybeSingle()
-  ).data;
+
+  const ws = (await db.from("workspaces").select("id, auto_reply_enabled").eq("id", conv.workspace_id).maybeSingle()).data;
+  if (!ws || !ws.auto_reply_enabled)
+    return { status: "skipped", reason: "تم إيقاف الرد الآلي في هذا المتجر" };
+
+  const msg = (await db.from("messages").select("body, created_at").eq("id", a.messageId).maybeSingle()).data;
   const gate = autoReplyGate({
     hasLiveVersion: true,
     status: conv.status as ConvStatus,
@@ -44,7 +38,6 @@ export async function autoReply(
   });
   if (!gate.ok) return { status: "skipped", ...(gate.reason ? { reason: gate.reason } : {}) };
 
-  // Claim first: one automatic reply per inbound message, even if two workers race.
   const key = `auto-reply:${a.messageId}`;
   const claim = await db.from("architecture_action_executions").insert({
     workspace_id: conv.workspace_id,
@@ -59,13 +52,13 @@ export async function autoReply(
     return claim.error.code === "23505"
       ? { status: "duplicate" }
       : { status: "failed", reason: claim.error.message };
-  const finish = async (status: string, result: Record<string, unknown>) => {
-    await db
+
+  const finish = (status: "done" | "failed" | "skipped", result: Record<string, unknown>) =>
+    db
       .from("architecture_action_executions")
-      .update({ status, result })
+      .update({ status, result, updated_at: new Date().toISOString() })
       .eq("workspace_id", conv.workspace_id)
       .eq("idempotency_key", key);
-  };
 
   try {
     const { RECENT_MESSAGE_LIMIT } = await import("@/core/runtime/context");
@@ -80,19 +73,17 @@ export async function autoReply(
     const recentMessages = (history.data ?? [])
       .reverse()
       .map((m: any) => ({ direction: m.direction, body: m.body ?? "" }));
-    const { runDefinedCardsPipeline } = await import("./defined-cards-pipeline.server");
+
     const run = await runDefinedCardsPipeline(db, {
       workspaceId: conv.workspace_id,
       conversationId: conv.id,
-      messageText: msg.body,
+      messageText: msg.body ?? "",
       recentMessages,
       mode: "live",
       ...(conv.customer_id ? { customerId: conv.customer_id } : {}),
       messageId: a.messageId,
-      versionId: live.id,
     });
     const summary = {
-      versionId: live.id,
       outcome: run.outcome,
       intent: run.intent,
       confidence: run.confidence,
@@ -100,28 +91,19 @@ export async function autoReply(
       ms: run.totalMs,
     };
 
-    const now = (await db.from("conversations").select("status").eq("id", conv.id).maybeSingle())
-      .data;
+    const now = (await db.from("conversations").select("status").eq("id", conv.id).maybeSingle()).data;
     const newer = await db
       .from("messages")
       .select("id", { count: "exact", head: true })
       .eq("conversation_id", conv.id)
       .in("direction", ["inbound", "outbound"])
       .gt("created_at", msg.created_at);
-    const still = canStillSend({
-      status: now?.status as ConvStatus,
-      newerMessages: newer.count ?? 0,
-    });
-    const stillLive = (
-      await db
-        .from("architecture_versions")
-        .select("id")
-        .eq("id", live.id)
-        .eq("status", LIVE_STATUS)
-        .maybeSingle()
+    const still = canStillSend({ status: now?.status as ConvStatus, newerMessages: newer.count ?? 0 });
+    const stillEnabled = (
+      await db.from("workspaces").select("id, auto_reply_enabled").eq("id", conv.workspace_id).eq("auto_reply_enabled", true).maybeSingle()
     ).data;
-    if (!still.ok || !stillLive) {
-      const reason = !stillLive ? "تم إيقاف الرد الآلي" : still.reason;
+    if (!still.ok || !stillEnabled) {
+      const reason = !stillEnabled ? "تم إيقاف الرد الآلي" : still.reason;
       await finish("skipped", { ...summary, reason });
       return { status: "not_sent", ...(reason ? { reason } : {}) };
     }
@@ -140,15 +122,15 @@ export async function autoReply(
       .select("id")
       .single();
     if (draft.error) throw new Error(draft.error.message);
+
     const { deliverDraft } = await import("./channels.server");
-    const sent = await deliverDraft(admin, draft.data.id);
-    // Anything the runtime could not answer itself is handed to the team and never auto-closed.
+    const delivered = await deliverDraft(db, draft.data.id);
     if (run.outcome === "human" || run.outcome === "fallback")
       await db.from("conversations").update({ status: "needs_human" }).eq("id", conv.id);
-    await finish("done", { ...summary, draftId: draft.data.id, delivery: sent.status });
+    await finish("done", { ...summary, outboxId: draft.data.id, delivery: delivered.status });
     return { status: "sent" };
-  } catch (e) {
-    const reason = (e instanceof Error ? e.message : String(e)).slice(0, 300);
+  } catch (e: any) {
+    const reason = String(e?.message ?? e).slice(0, 300);
     await finish("failed", { error: reason });
     return { status: "failed", reason };
   }

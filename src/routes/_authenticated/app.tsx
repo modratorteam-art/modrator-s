@@ -111,9 +111,6 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
       !!match({ to: "/app/policies", fuzzy: true }) ||
       !!match({ to: "/app/guidance", fuzzy: true }),
   );
-  const [architecturesOpen, setArchitecturesOpen] = useState(
-    () => !!match({ to: "/app/architecture", fuzzy: true }),
-  );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { data, isLoading, error, refetch } = useQuery(accountQuery);
   const setWorkspace = useSetActiveWorkspace();
@@ -168,7 +165,6 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
     { to: "/app/policies", label: "أسعار الشحن" },
     { to: "/app/guidance", label: "بطاقات الرد الـ 12" },
   ];
-  const architectureNav = [{ to: "/app/architecture", label: "محاكي الرد الآلي" }];
   const settingsNav = [
     { to: "/app/wallet", label: "المحفظة" },
     { to: "/app/health", label: "سلامة الربط والإرسال" },
@@ -231,26 +227,6 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
                   <CollapsibleContent>
                     <SidebarMenuSub className="mx-2 my-1 translate-x-0 border-r border-l-0 px-2">
                       {sourceNav.map((n) => (
-                        <SourceNavLink key={n.to} {...n} />
-                      ))}
-                    </SidebarMenuSub>
-                  </CollapsibleContent>
-                </Collapsible>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <Collapsible open={architecturesOpen} onOpenChange={setArchitecturesOpen}>
-                  <CollapsibleTrigger asChild>
-                    <SidebarMenuButton className="h-12 px-4 text-base" aria-label="المعماريات">
-                      <span>المعماريات</span>
-                      <ChevronDown
-                        aria-hidden="true"
-                        className={`mr-auto size-4 shrink-0 transition-transform ${architecturesOpen ? "rotate-180" : ""}`}
-                      />
-                    </SidebarMenuButton>
-                  </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <SidebarMenuSub className="mx-2 my-1 translate-x-0 border-r border-l-0 px-2">
-                      {architectureNav.map((n) => (
                         <SourceNavLink key={n.to} {...n} />
                       ))}
                     </SidebarMenuSub>

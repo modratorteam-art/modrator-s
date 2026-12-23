@@ -8,9 +8,9 @@ export async function loadRuntimeOrder(db: any, workspaceId: string, conversatio
   return { state: r.data?.order_id ? { ...state, active: false, completed: true } : state, revision: r.data?.revision ?? 0, orderId: r.data?.order_id ?? null };
 }
 
-export async function saveRuntimeOrder(db: any, a: { workspaceId: string; conversationId: string; versionId: string; revision: number; state: OrderState; complete: boolean; regionId: string | null }) {
+export async function saveRuntimeOrder(db: any, a: { workspaceId: string; conversationId: string; versionId?: string; revision: number; state: OrderState; complete: boolean; regionId: string | null }) {
   const key = await actionKey(a.workspaceId, a.conversationId, "create_order", a.state);
-  const result = await db.rpc("save_runtime_order", { _ws: a.workspaceId, _conversation: a.conversationId, _version: a.versionId, _revision: a.revision, _draft: a.state, _complete: a.complete, _region: a.regionId });
+  const result = await db.rpc("save_runtime_order", { _ws: a.workspaceId, _conversation: a.conversationId, _version: a.versionId ?? null, _revision: a.revision, _draft: a.state, _complete: a.complete, _region: a.regionId });
   if (result.error) throw new Error(result.error.message);
   const saved = result.data;
   if (saved.order && !saved.reused) {

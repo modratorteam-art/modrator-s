@@ -94,10 +94,10 @@ function fakeDb(t: Record<string, Row[]>) {
   };
   return { from } as any;
 }
-const base = (versionStatus: string, convStatus = "open") =>
+const base = (autoReplyEnabled: boolean, convStatus = "open") =>
   ({
     conversations: [{ id: "c1", workspace_id: "w1", system: "ecommerce", status: convStatus }],
-    architecture_versions: [{ id: "v1", workspace_id: "w1", status: versionStatus }],
+    workspaces: [{ id: "w1", auto_reply_enabled: autoReplyEnabled }],
     messages: [
       {
         id: "m1",
@@ -114,7 +114,6 @@ const input = () => ({
   receivedAt: new Date().toISOString(),
 });
 const result = (outcome: string) => ({
-  versionId: "v1",
   outcome,
   intent: "product_inquiry",
   confidence: 0.9,
@@ -130,14 +129,14 @@ describe("automatic reply to real customers", () => {
     deliver.mockResolvedValue({ status: "accepted" });
   });
 
-  it("does nothing, and spends nothing, while no version is live", async () => {
-    const t = base("draft");
+  it("skips when auto-reply is disabled", async () => {
+    const t = base(false);
     expect((await autoReply(fakeDb(t), input())).status).toBe("skipped");
     expect(run).not.toHaveBeenCalled();
     expect(deliver).not.toHaveBeenCalled();
   });
   it("sends the checked reply once when a version is live", async () => {
-    const t = base("active");
+    const t = base(true);
     run.mockResolvedValue(result("reply"));
     const db = fakeDb(t);
     expect((await autoReply(db, input())).status).toBe("sent");
@@ -150,8 +149,7 @@ describe("automatic reply to real customers", () => {
         mode: "live",
         recentMessages: [],
         messageId: "m1",
-        versionId: "v1",
-      }),
+            }),
     );
     expect(t["manual_outbox"]?.[0]).toMatchObject({
       body: "السعر 500 ج.م",
@@ -162,7 +160,7 @@ describe("automatic reply to real customers", () => {
     expect(deliver).toHaveBeenCalledTimes(1);
   });
   it("passes the latest 10 customer and system messages in chronological order", async () => {
-    const t = base("active");
+    const t = base(true);
     const history = Array.from({ length: 12 }, (_, i) => ({
       id: `old-${i}`,
       conversation_id: "c1",
@@ -180,13 +178,13 @@ describe("automatic reply to real customers", () => {
     expect(recentMessages.some((m: Row) => m["body"] === "بكام التيشيرت؟")).toBe(false);
   });
   it("never answers a conversation a staff member holds", async () => {
-    expect((await autoReply(fakeDb(base("active", "needs_human")), input())).status).toBe(
+    expect((await autoReply(fakeDb(base(true, "needs_human")), input())).status).toBe(
       "skipped",
     );
     expect(run).not.toHaveBeenCalled();
   });
   it("drops the reply when a staff reply arrived while the AI was thinking", async () => {
-    const t = base("active");
+    const t = base(true);
     run.mockImplementation(async () => {
       t["messages"]!.push({
         id: "m2",
@@ -200,23 +198,23 @@ describe("automatic reply to real customers", () => {
     expect(deliver).not.toHaveBeenCalled();
   });
   it("drops the reply when the owner switched it off meanwhile", async () => {
-    const t = base("active");
+    const t = base(true);
     run.mockImplementation(async () => {
-      t["architecture_versions"]![0]!["status"] = "draft";
+      t["workspaces"]![0]!["auto_reply_enabled"] = false;
       return result("reply");
     });
     expect((await autoReply(fakeDb(t), input())).status).toBe("not_sent");
     expect(deliver).not.toHaveBeenCalled();
   });
   it("hands a complaint to the team after telling the customer", async () => {
-    const t = base("active");
+    const t = base(true);
     run.mockResolvedValue(result("human"));
     await autoReply(fakeDb(t), input());
     expect(deliver).toHaveBeenCalledTimes(1);
     expect(t["conversations"]![0]!["status"]).toBe("needs_human");
   });
   it("claims the inbound event atomically when the same message is processed concurrently", async () => {
-    const t = base("active");
+    const t = base(true);
     run.mockResolvedValue(result("reply"));
     const db = fakeDb(t);
     const statuses = await Promise.all([autoReply(db, input()), autoReply(db, input())]);
@@ -226,7 +224,7 @@ describe("automatic reply to real customers", () => {
     expect(t["manual_outbox"]).toHaveLength(1);
   });
   it("sends nothing when the run fails", async () => {
-    const t = base("active");
+    const t = base(true);
     run.mockRejectedValue(new Error("رصيد غير كافٍ"));
     expect((await autoReply(fakeDb(t), input())).status).toBe("failed");
     expect(deliver).not.toHaveBeenCalled();
