@@ -221,9 +221,9 @@ const asRawObject = (value: unknown): RawObject => value && typeof value === "ob
 
 export function normalizeAndParseClassifier(rawText: string, catalogProductIds: string[]): ReceptionOutput extends never ? never : {
   primaryIntent: (typeof INTENT_IDS)[number] | "clarification_needed"; confidence: number; productId: string | null; productConfidence: number; routingDecision: "route_to_intent" | "route_to_inquiry"; inquiryType: "clarify_product" | "clarify_intent" | "clarify_both" | null; customerGoal: string; sentiment: "positive" | "neutral" | "frustrated" | "urgent"; matchedSignals: string[]; clarificationReason?: "ambiguous_intent" | "ambiguous_product" | "conflicting_signals" | "insufficient_context";
-} {
+} | null {
   let raw: unknown;
-  try { raw = extractJson(rawText); } catch (error) { logAiValidationIssue("I01", "INVALID_JSON", rawText); throw error; }
+  try { raw = extractJson(rawText); } catch { logAiValidationIssue("I01", "INVALID_JSON", rawText); return null; }
   const value = asRawObject(raw);
   const primaryIntent = (toNullableString(value["primaryIntent"] ?? value["intent"], 80)?.toLowerCase() ?? "clarification_needed") as (typeof INTENT_IDS)[number] | "clarification_needed";
   const productId = toNullableString(value["productId"], 120);
@@ -236,7 +236,7 @@ export function normalizeAndParseClassifier(rawText: string, catalogProductIds: 
   const clarificationReason: "ambiguous_intent" | "ambiguous_product" | "conflicting_signals" | "insufficient_context" | null = ["ambiguous_intent", "ambiguous_product", "conflicting_signals", "insufficient_context"].includes(reasonRaw ?? "") ? reasonRaw as "ambiguous_intent" | "ambiguous_product" | "conflicting_signals" | "insufficient_context" : null;
   const parsed = { primaryIntent, confidence: intentValue, productId, productConfidence, ...evaluateRoutingGate({ primaryIntent: primaryIntent as (typeof INTENT_IDS)[number] | "clarification_needed", intentConfidence: intentValue, productId, productConfidence, catalogProductIds }), customerGoal: toNullableString(value["customerGoal"], 500) ?? "تحديد طلب العميل", sentiment, matchedSignals: toFlexibleStringArray(value["matchedSignals"], 20, 120), ...(clarificationReason ? { clarificationReason } : {}) };
   const checked = classifierSchema.safeParse(parsed);
-  if (!checked.success) { logAiValidationIssue("I01", "INVALID_OUTPUT", rawText, { issues: checked.error.issues }); throw new Error("I01_INVALID_OUTPUT"); }
+  if (!checked.success) { logAiValidationIssue("I01", "INVALID_OUTPUT", rawText, { issues: checked.error.issues }); return null; }
   return parsed;
 }
 
@@ -246,7 +246,7 @@ export function normalizeAndParsePlanner(rawText: string): PlannerOutput {
   const value = asRawObject(raw);
   const requestedRaw = toFlexibleStringArray(value["requestedData"], REQUESTABLE_DATA_KEYS.length, 80);
   const requestedData = [...new Set(requestedRaw.filter((item): item is PlannerOutput["requestedData"][number] => (REQUESTABLE_DATA_KEYS as readonly string[]).includes(item)))];
-  const helperRaw = toFlexibleStringArray(value["helperCardIds"], MAX_HELPER_CARDS, 80);
+  const helperRaw = toFlexibleStringArray(value["helperCardIds"], 20, 80);
   const helperCardIds = [...new Set(helperRaw.filter(isValidCardId))].slice(0, MAX_HELPER_CARDS) as CardId[];
   if (requestedData.length !== requestedRaw.length || helperCardIds.length !== helperRaw.length) logAiValidationIssue("P00", "FILTERED_INVALID_ITEMS", rawText, { droppedRequestedData: requestedRaw.length - requestedData.length, droppedHelperCardIds: helperRaw.length - helperCardIds.length });
   const fields = asRawObject(value["extractedFields"]);
@@ -380,12 +380,6 @@ function createAiClassifier(
           matchedSignals: ["I01_UNAVAILABLE"],
           clarificationReason: "insufficient_context",
         };
-      }
-      let parsedJsonValue: unknown;
-      try {
-        parsedJsonValue = extractJson(rawText);
-      } catch {
-        parsedJsonValue = null;
       }
       const parsed = normalizeAndParseClassifier(rawText, catalogProducts.map((product) => product.id));
       if (!parsed) {

@@ -37,12 +37,22 @@ export function buildClassifierInstructions(
   const receptionBlock = receptionCardInstructions?.trim()
     ? `\nبطاقة استقبال العميل:\n${receptionCardInstructions.trim()}\n`
     : "";
-  return `أنت عقدة الفهم والاستقبال I01. أعد JSON صالحًا فقط بالحقول: primaryIntent, confidence, productId, productConfidence, routingDecision, inquiryType, customerGoal, sentiment, matchedSignals, clarificationReason.
-${receptionBlock}النوايا المسموحة: ${ALLOWED_CLASSIFIER_INTENTS.join(", ")}.
-- confidence وproductConfidence رقمان بين 0 و1.
+  return `أنت عقدة الفهم والاستقبال I01. أعد JSON صالحًا فقط دون أي نص خارجه بالحقول التالية:
+- primaryIntent: إحدى القيم فقط: ${ALLOWED_CLASSIFIER_INTENTS.join(" | ")}.
+- confidence: رقم بين 0 و1.
+- productId: معرّف منتج من القائمة أدناه أو null.
+- productConfidence: رقم بين 0 و1 (اجعله 0 إذا كان productId يساوي null).
+- routingDecision: "route_to_intent" | "route_to_inquiry".
+- inquiryType: "clarify_product" | "clarify_intent" | "clarify_both" | null.
+- customerGoal: نص عربي قصير يصف هدف العميل.
+- sentiment: "positive" | "neutral" | "frustrated" | "urgent".
+- matchedSignals: مصفوفة نصوص قصيرة (يمكن []).
+- clarificationReason: "ambiguous_intent" | "ambiguous_product" | "conflicting_signals" | "insufficient_context" | null.
+${receptionBlock}قواعد إلزامية:
 - لا تقترح بطاقات مساعدة، ولا تطلب صورًا، ولا تستخرج حقول طلب.
-- route_to_intent يتطلب confidence >= 0.8 وproductConfidence >= 0.8 ومعرف منتج موجود.
-- خلاف ذلك استخدم route_to_inquiry مع clarify_product أو clarify_intent أو clarify_both.
+- النوايا greeting, general_topics, shipping_policy, warranty_policy, complaints, order_tracking لا تحتاج productId (اجعله null وproductConfidence: 0 ما لم يذكر العميل منتجًا واضحًا)، وتُمرَّر كـ route_to_intent متى كان confidence >= 0.8.
+- النوايا product_inquiry, purchase_intent, order_creation هي فقط التي تتطلب productId موجودًا من القائمة وproductConfidence >= 0.8 وconfidence >= 0.8 للتمرير كـ route_to_intent؛ وخلاف ذلك استخدم route_to_inquiry مع clarify_product أو clarify_intent أو clarify_both.
+مثال لتحية: {"primaryIntent":"greeting","confidence":0.98,"productId":null,"productConfidence":0,"routingDecision":"route_to_intent","inquiryType":null,"customerGoal":"الترحيب","sentiment":"neutral","matchedSignals":["السلام عليكم"],"clarificationReason":null}
 قائمة المنتجات (id: name): ${productList}`;
 }
 

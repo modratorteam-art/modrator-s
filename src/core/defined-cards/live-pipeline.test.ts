@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { DeterministicMockClassifierModel } from "./intent-classifier";
-import { runDefinedCardsPipeline } from "@/lib/defined-cards-pipeline.server";
+import { normalizeAndParseClassifier, normalizeAndParseDecider, normalizeAndParsePlanner, runDefinedCardsPipeline } from "@/lib/defined-cards-pipeline.server";
 import { CLARIFY_BOTH_REPLY, CLARIFY_INTENT_REPLY, CLARIFY_PRODUCT_REPLY, HUMAN_REPLY } from "./prompts";
 import type { ClassifierRawOutput, IIntentClassifierModel, CardId } from "./types";
 import type { IOrderExecutionService } from "./interfaces";
@@ -540,5 +540,59 @@ describe("Defined Cards live pipeline safety", () => {
     );
     expect(deciderFailure.outcome).toBe("human");
     expect(deciderFailure.reply).toBe(HUMAN_REPLY);
+  });
+
+  it("normalizes classifier output and returns null for invalid output", () => {
+    const greeting = normalizeAndParseClassifier(JSON.stringify({
+      primaryIntent: "greeting",
+      confidence: "0.92",
+      productConfidence: 0.7,
+      customerGoal: "الترحيب",
+      sentiment: "angry",
+      matchedSignals: ["السلام عليكم"],
+    }), []);
+    expect(greeting?.confidence).toBe(0.92);
+    expect(greeting?.sentiment).toBe("frustrated");
+    expect(greeting?.routingDecision).toBe("route_to_intent");
+    expect(greeting?.inquiryType).toBeNull();
+  });
+
+  it("returns null for broken or unknown classifier output", () => {
+    expect(normalizeAndParseClassifier("{bad", [])).toBeNull();
+    expect(normalizeAndParseClassifier(JSON.stringify({
+      primaryIntent: "unknown_intent",
+      confidence: 0.9,
+      productId: null,
+      productConfidence: 0,
+      routingDecision: "route_to_intent",
+      inquiryType: null,
+      customerGoal: "غير معروف",
+      sentiment: "neutral",
+      matchedSignals: [],
+    }), [])).toBeNull();
+  });
+
+  it("filters planner helper cards before capping them", () => {
+    const result = normalizeAndParsePlanner(JSON.stringify({
+      requestedData: ["product_details", "invalid_key", "product_details"],
+      helperCardIds: ["card_fake", "card_shipping_policy", "card_warranty_policy", "card_general_topics", "card_complaints"],
+      extractedFields: { quantity: "2" },
+    }));
+    expect(result.requestedData).toEqual(["product_details"]);
+    expect(result.helperCardIds).toHaveLength(3);
+    expect(result.helperCardIds).toEqual(["card_shipping_policy", "card_warranty_policy", "card_general_topics"]);
+    expect(result.extractedFields.quantity).toBe(2);
+    expect(Object.values(result.extractedFields).filter((value) => value === null)).toHaveLength(7);
+  });
+
+  it("normalizes decider defaults and rejects unknown decisions", () => {
+    const result = normalizeAndParseDecider(JSON.stringify({
+      decision: "answer_inquiry",
+      requiredNextStep: "أجب العميل",
+      reason: "البيانات كافية",
+    }));
+    expect(result.missingDataFields).toEqual([]);
+    expect(result.escalationReason).toBeNull();
+    expect(() => normalizeAndParseDecider(JSON.stringify({ decision: "approve_everything" }))).toThrow("D01_INVALID_OUTPUT");
   });
 });
