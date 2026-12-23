@@ -57,8 +57,8 @@ describe("architecture mirror", () => {
     expect(classifierPrompt).toContain("helperCardIds");
     expect(classifierPrompt).toContain("wantsProductImages");
     expect(classifierPrompt).toContain("extractedFields");
-    expect(buildDraftBaseInstructions("ودود")).toBeTruthy();
-    expect(buildDraftBaseInstructions("ودود")).toContain(FACTS_GUARD);
+    expect(buildDraftBaseInstructions()).toBeTruthy();
+    expect(buildDraftBaseInstructions()).toContain(FACTS_GUARD);
     expect(ASSISTANT_EXTRACTION_PROMPT).toBeTruthy();
     expect(FACTS_GUARD).toBeTruthy();
     expect(DRAFT_RULES).toContain("orderState");

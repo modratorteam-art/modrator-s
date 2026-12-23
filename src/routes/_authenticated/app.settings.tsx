@@ -18,7 +18,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LoadingState, ErrorState, PageHeader } from "@/components/app/states";
 import { IntegrationSections } from "@/components/app/integrations-panel";
-import { ResponseTone } from "@/components/app/response-tone";
 import { PixelSettings } from "@/components/app/pixel-settings";
 
 export const Route = createFileRoute("/_authenticated/app/settings")({
@@ -228,8 +227,6 @@ function Settings() {
       <IntegrationSections />
 
       <PixelSettings />
-
-      <ResponseTone />
 
       <NewWorkspaceBox />
 

@@ -19,18 +19,16 @@ export async function getWorkspaceArchitectureSnapshot(db: any, workspaceId: str
   if (workspace.error) throw new Error(workspace.error.message);
   if (!workspace.data) throw new Error("مساحة العمل غير موجودة");
 
-  const [cards, products, productCount, regions, policy, ai] = await Promise.all([
+  const [cards, products, productCount, regions, ai] = await Promise.all([
     getOrSeedStoreCards(db, workspaceId),
     db.from("catalog_items").select("id,name").eq("workspace_id", workspaceId).eq("status", "active").order("name").limit(200),
     db.from("catalog_items").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId).eq("status", "active"),
     db.from("shipping_regions").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId),
-    db.from("store_policies").select("tone").eq("workspace_id", workspaceId).maybeSingle(),
     resolveAi().catch(() => null),
   ]);
   if (products.error) throw new Error(products.error.message);
   if (productCount.error) throw new Error(productCount.error.message);
   if (regions.error) throw new Error(regions.error.message);
-  if (policy.error) throw new Error(policy.error.message);
 
   const catalogProducts = (products.data ?? [])
     .map((row: { id?: unknown; name?: unknown }) => ({
@@ -41,13 +39,11 @@ export async function getWorkspaceArchitectureSnapshot(db: any, workspaceId: str
   const receptionCardInstructions = cards.find(
     (card) => card.cardId === "card_customer_reception" && card.isActive,
   )?.instructions ?? "";
-  const tone = typeof policy.data?.tone === "string" ? policy.data.tone : "";
   return {
     autoReplyEnabled: Boolean(workspace.data.auto_reply_enabled),
     system: workspace.data.system as string,
     productCount: productCount.count ?? catalogProducts.length,
     regionCount: regions.count ?? 0,
-    tone,
     aiProvider: ai?.provider ?? null,
     aiModel: ai?.model ?? null,
     cards: cards.map((card) => ({
@@ -60,7 +56,7 @@ export async function getWorkspaceArchitectureSnapshot(db: any, workspaceId: str
     })),
     livePrompts: {
       classifier: buildClassifierInstructions(catalogProducts, receptionCardInstructions),
-      drafterInstructions: buildDraftBaseInstructions(tone),
+      drafterInstructions: buildDraftBaseInstructions(),
       drafterPromptTemplate: DRAFT_PROMPT_TEMPLATE,
       assistant: ASSISTANT_EXTRACTION_PROMPT,
       factsGuard: FACTS_GUARD,

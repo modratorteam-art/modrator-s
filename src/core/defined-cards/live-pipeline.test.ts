@@ -96,7 +96,6 @@ function fixtureDb() {
     shipping_regions: [
       { id: "region-tanta", workspace_id: "w1", system: "ecommerce", name: "طنطا", price: 35 },
     ],
-    store_policies: [],
     store_defined_cards: [],
   });
 }

@@ -37,14 +37,9 @@ import {
   type UniversalExtractedEntities,
 } from "@/core/defined-cards/types";
 import type { Attachment } from "@/core/media";
-import { verifyClaims, type FactPack } from "@/core/runtime/claims";
+import { normalizeDigits, verifyClaims, type FactPack } from "@/core/runtime/claims";
 import { FACTS_GUARD } from "@/core/runtime/instructions";
-import {
-  EMPTY_POLICIES,
-  policyClaimFacts,
-  type Policies,
-  type ShippingRegion,
-} from "@/core/runtime/store-policies";
+import type { ShippingRegion } from "@/core/runtime/store-policies";
 import {
   decidePricing,
   findVariant,
@@ -607,7 +602,6 @@ function createOrdersService(params: {
 
 function buildDraftRequest(params: {
   systemBlock: string;
-  tone: string;
   decision: ActionDecision;
   factPack: FactPack;
   messageText: string;
@@ -623,7 +617,6 @@ function buildDraftRequest(params: {
     priceMissing: boolean;
   };
 }): DraftRequest {
-  const tone = params.tone.trim() ? `\nنبرة المتجر (أسلوب فقط): ${params.tone.trim()}` : "";
   const productInfo = params.matchedProduct
     ? {
         id: params.matchedProduct.id,
@@ -650,7 +643,7 @@ function buildDraftRequest(params: {
     .filter(Boolean)
     .join("\n\n");
   return {
-    instructions: [params.systemBlock, tone, DRAFT_RULES, FACTS_GUARD].filter(Boolean).join("\n\n"),
+    instructions: [params.systemBlock, DRAFT_RULES, FACTS_GUARD].filter(Boolean).join("\n\n"),
     prompt,
   };
 }
@@ -663,8 +656,6 @@ async function loadContext(
   cards: StoreCardContent[];
   products: CatalogProduct[];
   regions: ShippingRegion[];
-  policies: Policies;
-  tone: string;
 }> {
   const workspaceResult = await db
     .from("workspaces")
@@ -675,7 +666,7 @@ async function loadContext(
   const system =
     typeof workspaceResult.data?.system === "string" ? workspaceResult.data.system : null;
   if (!system) throw new Error("workspace_system_unavailable");
-  const [cards, productsResult, regionsResult, policiesResult] = await Promise.all([
+  const [cards, productsResult, regionsResult] = await Promise.all([
     getOrSeedStoreCards(db, workspaceId),
     db
       .from("catalog_items")
@@ -693,27 +684,10 @@ async function loadContext(
       .eq("system", system)
       .order("name")
       .limit(1000),
-    db
-      .from("store_policies")
-      .select("shipping,delivery,exchange,returns,inspection,other,tone")
-      .eq("workspace_id", workspaceId)
-      .eq("system", system)
-      .maybeSingle(),
   ]);
-  for (const result of [productsResult, regionsResult, policiesResult]) {
+  for (const result of [productsResult, regionsResult]) {
     if (result.error) throw new Error(result.error.message);
   }
-  const policyRow = policiesResult.data as (Policies & { tone?: string | null }) | null;
-  const policies = policyRow
-    ? {
-        shipping: policyRow.shipping ?? "",
-        delivery: policyRow.delivery ?? "",
-        exchange: policyRow.exchange ?? "",
-        returns: policyRow.returns ?? "",
-        inspection: policyRow.inspection ?? "",
-        other: policyRow.other ?? "",
-      }
-    : { ...EMPTY_POLICIES };
   const regions = (
     (regionsResult.data ?? []) as Array<{ id: string; name: string; price: number | string }>
   ).map((region) => ({
@@ -726,8 +700,6 @@ async function loadContext(
     cards,
     products: toCatalogProducts((productsResult.data ?? []) as CatalogRow[]),
     regions,
-    policies,
-    tone: policyRow?.tone ?? "",
   };
 }
 
@@ -1052,15 +1024,34 @@ export async function runDefinedCardsPipeline(
   let decision = baseDecision;
   decisionLabel = decision.actionType;
 
-  const policyFacts = policyClaimFacts(context.policies, context.regions);
+  const shippingCardText =
+    context.cards.find((c) => c.cardId === "card_shipping_policy" && c.isActive)?.instructions ?? "";
+  const normalizedShippingText = normalizeDigits(shippingCardText);
+  const shippingFacts: FactPack = {
+    prices: context.regions
+      .map((r) => r.price)
+      .concat(
+        Array.from(
+          normalizedShippingText.matchAll(/(\d+(?:\.\d+)?)\s*(?:جنيه|ج\.?م|EGP)/gi),
+          (m) => Number(m[1]),
+        ),
+      ),
+    numbers: Array.from(normalizedShippingText.matchAll(/\d+(?:\.\d+)?/g), (m) => Number(m[0])),
+    phones: normalizedShippingText.match(/(?:\+?2)?01[0125]\d{8}/g) ?? [],
+    deliveryPromise: null,
+    trustedStatements: normalizedShippingText
+      .split(/[.!؟?\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean),
+  };
   const regionsAsFacts = Object.fromEntries(context.regions.map((item) => [item.name, item.price]));
   const servicesStorePolicies = {
-    storePhones: policyFacts.phones,
-    defaultDeliveryPromise: policyFacts.deliveryPromise,
+    storePhones: shippingFacts.phones,
+    defaultDeliveryPromise: shippingFacts.deliveryPromise,
     shippingFeeByGovernorate: regionsAsFacts,
     defaultShippingFee: 0,
     returnWindowDays: 0,
-    trustedStatements: policyFacts.trustedStatements ?? [],
+    trustedStatements: shippingFacts.trustedStatements ?? [],
   };
   const isOrderCommitAuthorized = canCommitOrder;
   const orders = createOrdersService({
@@ -1098,7 +1089,7 @@ export async function runDefinedCardsPipeline(
       ? orderAmounts(approvedUnitPrice, quantity, region.price).total
       : undefined;
   factPack = sanitizeFacts(execution.factPack, {
-    databaseFacts: policyFacts,
+    databaseFacts: shippingFacts,
     products: context.products,
     regions: context.regions,
     ...(region ? { regionPrice: region.price } : {}),
@@ -1144,7 +1135,6 @@ export async function runDefinedCardsPipeline(
   const drafter = dependencies.drafter ?? createAiDrafter(scope, `dc:${messageKey}`);
   const draftRequest = buildDraftRequest({
     systemBlock: assembled.formattedSystemPromptBlock,
-    tone: context.tone,
     decision,
     factPack,
     messageText: params.messageText,

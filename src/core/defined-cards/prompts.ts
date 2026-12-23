@@ -60,7 +60,7 @@ export const DRAFT_PROMPT_TEMPLATE = [
   "القرار المطلوب: <نوع القرار>",
   "الهدف: <الخطوة المطلوبة التالية>",
   "البيانات الناقصة: <تُضاف فقط عند وجود نقص>",
-  "FactPack المسموح: <الأسعار والأرقام والهواتف والسياسات الموثقة من قاعدة البيانات>",
+  "FactPack المسموح: <الأسعار والأرقام والهواتف الموثقة من البطاقات المفعلة ومناطق الشحن والكتالوج>",
   "حالة حفظ الطلب (orderState): <committed وmissingFields وحاجة اختيار المتغير أو منطقة الشحن>",
   "المنتج المطابق من الكتالوج: <المعرف والاسم والوصف>",
   "بيانات الطلب التي ذكرها العميل (استخدمها فقط عند تلخيص الطلب): <الاسم، الهاتف، المحافظة، العنوان، الكمية>",
@@ -68,11 +68,9 @@ export const DRAFT_PROMPT_TEMPLATE = [
   "رسالة العميل الحالية: <نص الرسالة الحالية>",
 ].join("\n\n");
 
-export function buildDraftBaseInstructions(tone?: string): string {
-  const toneBlock = tone?.trim() ? `\nنبرة المتجر (أسلوب فقط): ${tone.trim()}` : "";
+export function buildDraftBaseInstructions(): string {
   return [
     "<كتلة البطاقة الأساسية + البطاقات المساعدة + الاستقبال وصوت الرد>",
-    toneBlock,
     DRAFT_RULES,
     FACTS_GUARD,
   ]
