@@ -154,10 +154,10 @@ export async function executeStageFive(
   // 4. تنفيذ العمليات حسب نوع القرار الصادر من المرحلة 4
   switch (decision.actionType) {
     case "commit_order_request": {
-      // حارس أمان مطلق: لا يجوز الحفظ أو إنشاء طلب إذا لم تكتمل البيانات أو لم يحصل تأكيد صريح
-      if (!decision.isOrderDataComplete || !decision.isExplicitConfirmationReceived) {
+      // حارس أمان مطلق: لا يجوز الحفظ أو إنشاء طلب إذا لم تكتمل البيانات المطلوبة
+      if (!decision.isOrderDataComplete) {
         executionStatus = "skipped";
-        trustedStatementsSet.add("تم تعليق إنشاء الطلب لعدم اكتمال البيانات أو غياب التأكيد الصريح من العميل");
+        trustedStatementsSet.add("تم تعليق إنشاء الطلب لعدم اكتمال البيانات المطلوبة");
         break;
       }
 

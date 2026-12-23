@@ -4,6 +4,9 @@ import { extractJson } from "@/core/ai/json";
 import { normalizeEgyptianArabic } from "@/core/defined-cards/intent-context";
 import {
   CLARIFY_REPLY,
+  CLARIFY_BOTH_REPLY,
+  CLARIFY_INTENT_REPLY,
+  CLARIFY_PRODUCT_REPLY,
   DRAFT_RULES,
   FALLBACK_REPLY as FALLBACK,
   HUMAN_REPLY,
@@ -12,23 +15,24 @@ import {
 import { routeCustomerIntent, type IntentRoutingResult } from "@/core/defined-cards/intent-router";
 import {
   classifyCustomerIntent,
-  DeterministicMockClassifierModel,
+  evaluateRoutingGate,
 } from "@/core/defined-cards/intent-classifier";
 import { planExecution } from "@/core/defined-cards/execution-planner";
 import { analyzeAndExtractStageThree } from "@/core/defined-cards/extraction-analysis";
 import { consolidateEntities } from "@/core/defined-cards/entity-consolidator";
 import { extractUniversalEntities } from "@/core/defined-cards/entity-extractor";
-import { evaluateActionDecision } from "@/core/defined-cards/decision-engine";
 import { assembleCards } from "@/core/defined-cards/card-assembler";
+import { getAllowedHelperCards } from "@/core/defined-cards/registry";
 import {
   DEFINED_CARD_IDS,
   INTENT_IDS,
+  MAX_HELPER_CARDS,
   type ActionDecision,
   type CardId,
   type CatalogProductSnapshot,
+  type ClassifierProductCandidate,
   type IIntentClassifierModel,
   type ReceptionOutput,
-  type ResolvedIntentOutput,
   type StoreCardContent,
   type UniversalExtractedEntities,
 } from "@/core/defined-cards/types";
@@ -48,13 +52,12 @@ import {
   type CatalogVariant,
 } from "@/core/runtime/catalog";
 import {
-  emptyOrder,
   normalizeOrderPhone,
   orderAmounts,
   orderRegion,
   orderStateSchema,
 } from "@/core/runtime/order";
-import { imageAttachments, pickImages, stripLinks, wantsImages } from "@/core/runtime/images";
+import { imageAttachments, pickImages, stripLinks } from "@/core/runtime/images";
 import type { OrderResult } from "@/core/defined-cards/stages";
 import type { IOrderExecutionService } from "@/core/defined-cards/interfaces";
 import type { BillScope } from "./billing.server";
@@ -115,17 +118,6 @@ type CatalogRow = {
   }>;
 };
 
-type ClassifierRaw = {
-  primaryIntent: (typeof INTENT_IDS)[number] | "clarification_needed";
-  confidence: number;
-  customerGoal: string;
-  sentiment: "positive" | "neutral" | "frustrated" | "urgent";
-  intendedProductHint: string | null;
-  matchedSignals: string[];
-  clarificationReason?:
-    "ambiguous_intent" | "ambiguous_product" | "conflicting_signals" | "insufficient_context";
-};
-
 const EMPTY_FACTS: FactPack = {
   prices: [],
   numbers: [],
@@ -133,17 +125,50 @@ const EMPTY_FACTS: FactPack = {
   trustedStatements: [],
   deliveryPromise: null,
 };
+
+const extractedFieldsSchema = z
+  .object({
+    recipientName: z.string().max(160).nullable().optional(),
+    phoneNumber: z.string().max(40).nullable().optional(),
+    shippingAddress: z.string().max(320).nullable().optional(),
+    governorate: z.string().max(120).nullable().optional(),
+    quantity: z.number().int().min(1).max(999).nullable().optional(),
+    variantHint: z.string().max(160).nullable().optional(),
+    complaintDetails: z.string().max(500).nullable().optional(),
+    orderTrackingNumber: z.string().max(120).nullable().optional(),
+  })
+  .optional();
+
 const classifierSchema = z.object({
   primaryIntent: z.enum([...INTENT_IDS, "clarification_needed"] as [string, ...string[]]),
   confidence: z.number().min(0).max(1),
+  productId: z.string().max(120).nullable(),
+  productConfidence: z.number().min(0).max(1),
+  routingDecision: z.enum(["route_to_intent", "route_to_inquiry"]),
+  inquiryType: z.enum(["clarify_product", "clarify_intent", "clarify_both"]).nullable(),
   customerGoal: z.string().max(500),
   sentiment: z.enum(["positive", "neutral", "frustrated", "urgent"]),
-  intendedProductHint: z.string().max(240).nullable(),
+  intendedProductHint: z.string().max(240).nullable().optional(),
   matchedSignals: z.array(z.string().max(120)).max(20),
   clarificationReason: z
     .enum(["ambiguous_intent", "ambiguous_product", "conflicting_signals", "insufficient_context"])
     .nullable()
     .optional(),
+  helperCardIds: z.array(z.string().max(80)).max(MAX_HELPER_CARDS).optional().default([]),
+  wantsProductImages: z.boolean().optional().default(false),
+  extractedFields: extractedFieldsSchema,
+});
+
+const draftOutputSchema = z.object({
+  decision: z.enum([
+    "answer_inquiry",
+    "collect_order_data",
+    "commit_order_request",
+    "clarify_details",
+    "escalate_to_human",
+  ]),
+  reply: z.string().max(4000),
+  escalationReason: z.string().max(500).nullable().optional(),
 });
 
 const normalize = (value: string) =>
@@ -159,10 +184,6 @@ const asNumber = (value: unknown): number | null => {
 };
 const safeArray = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((x): x is string => typeof x === "string") : [];
-
-function makeScope(system: string | null): BillScope {
-  return { workspace_id: "", system: system as BillScope["system"] };
-}
 
 async function aiText(
   scope: BillScope,
@@ -218,14 +239,22 @@ async function aiText(
 function createAiClassifier(
   scope: BillScope,
   keyBase: string,
-  productNames: string[],
+  catalogProducts: ClassifierProductCandidate[],
+  receptionCardInstructions: string,
+  helperCards: Array<{ id: string; nameAr: string }>,
 ): IIntentClassifierModel {
   return {
     async classify(context) {
-      const fallback = () => new DeterministicMockClassifierModel().classify(context);
-      const instructions = buildClassifierInstructions(productNames);
+      const instructions = buildClassifierInstructions(
+        catalogProducts,
+        receptionCardInstructions,
+        helperCards,
+      );
       const prompt = JSON.stringify(
-        { currentMessage: context.text, recentMessages: context.recentMessages.slice(-10) },
+        {
+          currentMessage: context.text,
+          recentMessages: context.recentMessages.slice(-10),
+        },
         null,
         2,
       );
@@ -237,20 +266,79 @@ function createAiClassifier(
         });
       } catch (error) {
         if (error instanceof Error && error.name === "InsufficientBalanceError") throw error;
-        return fallback();
+        // فشل تقني في I01: لا مصنف كلمات بديلاً؛ حالة توضيح تقنية تحوّل المسار بأمان إلى بشري.
+        return {
+          primaryIntent: "clarification_needed",
+          confidence: 0,
+          productId: null,
+          productConfidence: 0,
+          routingDecision: "route_to_inquiry",
+          inquiryType: "clarify_both",
+          customerGoal: "تعذر فهم الرسالة بسبب عطل تقني في خدمة التصنيف",
+          sentiment: "neutral",
+          intendedProductHint: null,
+          matchedSignals: ["I01_UNAVAILABLE"],
+          clarificationReason: "insufficient_context",
+          helperCardIds: [],
+          wantsProductImages: false,
+          extractedFields: {},
+        };
       }
-      const parsedJson = extractJson(rawText);
-      const parsed = classifierSchema.safeParse(parsedJson);
-      if (!parsed.success) return fallback();
+      let parsedJsonValue: unknown;
+      try {
+        parsedJsonValue = extractJson(rawText);
+      } catch {
+        parsedJsonValue = null;
+      }
+      const parsed = classifierSchema.safeParse(parsedJsonValue);
+      if (!parsed.success) {
+        return {
+          primaryIntent: "clarification_needed",
+          confidence: 0,
+          productId: null,
+          productConfidence: 0,
+          routingDecision: "route_to_inquiry",
+          inquiryType: "clarify_both",
+          customerGoal: "تعذر تحليل مخرجات التصنيف",
+          sentiment: "neutral",
+          intendedProductHint: null,
+          matchedSignals: ["I01_INVALID_OUTPUT"],
+          clarificationReason: "insufficient_context",
+          helperCardIds: [],
+          wantsProductImages: false,
+          extractedFields: {},
+        };
+      }
       const value = parsed.data;
+      const routing = evaluateRoutingGate({
+        primaryIntent: value.primaryIntent as ReceptionOutput["status"] extends never
+          ? never
+          : (typeof INTENT_IDS)[number] | "clarification_needed",
+        intentConfidence: value.confidence,
+        productId: value.productId,
+        productConfidence: value.productConfidence,
+        catalogProductIds: catalogProducts.map((product) => product.id),
+      });
+      const matchedProduct = catalogProducts.find((product) => product.id === value.productId);
+      const validHelperIds = new Set(helperCards.map((card) => card.id));
+      const helperCardIds = (value.helperCardIds ?? []).filter(
+        (id): id is CardId => validHelperIds.has(id) && DEFINED_CARD_IDS.includes(id as CardId),
+      );
       return {
-        primaryIntent: value.primaryIntent as ClassifierRaw["primaryIntent"],
+        primaryIntent: value.primaryIntent as (typeof INTENT_IDS)[number] | "clarification_needed",
         confidence: value.confidence,
+        productId: value.productId,
+        productConfidence: value.productConfidence,
+        routingDecision: routing.routingDecision,
+        inquiryType: routing.inquiryType,
         customerGoal: value.customerGoal,
         sentiment: value.sentiment,
-        intendedProductHint: value.intendedProductHint,
+        intendedProductHint: matchedProduct?.name ?? null,
         matchedSignals: value.matchedSignals,
         ...(value.clarificationReason ? { clarificationReason: value.clarificationReason } : {}),
+        helperCardIds: [...new Set(helperCardIds)].slice(0, MAX_HELPER_CARDS),
+        wantsProductImages: value.wantsProductImages === true,
+        extractedFields: value.extractedFields ?? {},
       };
     },
   };
@@ -319,15 +407,6 @@ function toSnapshots(
   }));
 }
 
-function findCatalogProduct(hints: string[], products: CatalogProduct[]): CatalogProduct | null {
-  const candidates = hints.map(normalize).filter((value) => value.length >= 3);
-  const matches = products.filter((product) => {
-    const name = normalize(product.name);
-    return name.length >= 3 && candidates.some((candidate) => candidate.includes(name));
-  });
-  return matches.length === 1 ? (matches[0] ?? null) : null;
-}
-
 function normalizeAssistantMessages(
   messages: PipelineParams["recentMessages"],
 ): Array<{ role: string; text: string }> {
@@ -335,113 +414,6 @@ function normalizeAssistantMessages(
     role: message.direction === "outbound" ? "assistant" : "customer",
     text: message.body,
   }));
-}
-
-function hasOrderConfirmationCue(text: string): boolean {
-  const normalized = normalize(text);
-  const words = normalized.split(/[\s.,،!؟?؛:()\[\]{}"'«»]+/).filter(Boolean);
-  const positive = [
-    "تمام",
-    "ايوه",
-    "ايوا",
-    "اه",
-    "موافق",
-    "اكد",
-    "اكيد",
-    "ماشي",
-    "اوكي",
-    "تم",
-    "ok",
-    "okay",
-    "yes",
-  ];
-  const negative = ["لا", "مش", "بلاش", "الغي", "الغاء", "استني", "عدل", "غير", "تعديل"];
-  return (
-    words.some((word) => positive.includes(word)) && !words.some((word) => negative.includes(word))
-  );
-}
-
-function isOrderConfirmationTurn(
-  text: string,
-  lastAssistant: string | null,
-  values: string[],
-): boolean {
-  if (!lastAssistant || !hasOrderConfirmationCue(text)) return false;
-  const assistant = normalize(lastAssistant);
-  const asksConfirmation = ["اكد", "تأكيد", "تاكيد", "موافق", "الطلب مظبوط", "البيانات صحيحه"].some(
-    (word) => assistant.includes(normalize(word)),
-  );
-  if (!asksConfirmation) return false;
-  return values
-    .filter((value) => value.trim().length >= 2)
-    .every((value) => assistant.includes(normalize(value)));
-}
-
-function previousAssistant(
-  recent: Array<{ direction: "inbound" | "outbound"; body: string }>,
-): string | null {
-  for (let index = recent.length - 1; index >= 0; index -= 1) {
-    const message = recent[index];
-    if (message?.direction === "outbound") return message.body;
-  }
-  return null;
-}
-
-function previousOrderFlow(
-  recent: Array<{ direction: "inbound" | "outbound"; body: string }>,
-): boolean {
-  const last = previousAssistant(recent);
-  if (!last) return false;
-  const assistant = normalize(last);
-  const asksForOrderData = [
-    "اسم المستلم",
-    "رقم الموبايل",
-    "العنوان بالتفصيل",
-    "بيانات الشحن",
-    "تأكيد الطلب",
-    "ملخص الطلب",
-  ].some((value) => assistant.includes(normalize(value)));
-  if (!asksForOrderData) return false;
-  return recent.some(
-    (message) =>
-      message.direction === "inbound" &&
-      /(?:عايز|محتاج|عاوزه|عاوز).{0,24}(?:اطلب|اشتري|احجز)|احجزلي|سجل(?:لي|لى)? الطلب/.test(
-        normalize(message.body),
-      ),
-  );
-}
-
-function asOrderReception(reception: ReceptionOutput): ResolvedIntentOutput {
-  const evidence = reception.evidence;
-  return {
-    status: "resolved",
-    primaryIntent: "order_creation",
-    routeId: "route_order_creation",
-    intendedProduct: reception.intendedProduct,
-    customerGoal: "استكمال طلب بدأه العميل",
-    confidence: Math.max(reception.confidence, 0.9),
-    evidence: {
-      ...evidence,
-      matchedSignals: [...evidence.matchedSignals, "استمرارية طلب بدأه العميل"],
-    },
-  };
-}
-
-function replaceDecision(
-  decision: ActionDecision,
-  actionType: ActionDecision["actionType"],
-  missingDataFields: string[],
-  requiredNextStep: string,
-): ActionDecision {
-  return {
-    ...decision,
-    actionType,
-    requiredNextStep,
-    missingDataFields,
-    isOrderDataComplete: false,
-    isExplicitConfirmationReceived: false,
-    decisionReason: `تم إيقاف التنفيذ حتى استكمال التحقق من: ${missingDataFields.join("، ") || requiredNextStep}`,
-  };
 }
 
 function money(value: number): string {
@@ -463,7 +435,7 @@ function buildOrderSummary(params: {
   const productName = params.variant
     ? `${params.product.name} (${params.variant.name})`
     : params.product.name;
-  return `ملخص طلبك: ${productName}، العدد ${quantity}. سعر القطعة ${money(params.unitPrice)} جنيه، الشحن ${money(amounts.shipping)} جنيه، والإجمالي ${money(amounts.total)} جنيه. المستلم ${params.entities.contact.recipientName}، رقم الموبايل ${params.entities.contact.normalizedPhone ?? params.entities.contact.phoneNumber}، العنوان ${params.region.name}، ${params.entities.shipping.streetAddress ?? params.entities.shipping.rawAddressText}. لو البيانات دي صحيحة، أكد الطلب بوضوح.`;
+  return `ملخص طلبك: ${productName}، العدد ${quantity}. سعر القطعة ${money(params.unitPrice)} جنيه، الشحن ${money(amounts.shipping)} جنيه، والإجمالي ${money(amounts.total)} جنيه. المستلم ${params.entities.contact.recipientName}، رقم الموبايل ${params.entities.contact.normalizedPhone ?? params.entities.contact.phoneNumber}، العنوان ${params.region.name}، ${params.entities.shipping.streetAddress ?? params.entities.shipping.rawAddressText}.`;
 }
 
 function sanitizeFacts(
@@ -642,6 +614,14 @@ function buildDraftRequest(params: {
   recent: Array<{ role: string; text: string }>;
   entities: UniversalExtractedEntities;
   matchedProduct: CatalogProduct | null;
+  orderState: {
+    committed: boolean;
+    missingFields: string[];
+    needsVariantSelection: boolean;
+    variantOptions: string[];
+    needsShippingRegion: boolean;
+    priceMissing: boolean;
+  };
 }): DraftRequest {
   const tone = params.tone.trim() ? `\nنبرة المتجر (أسلوب فقط): ${params.tone.trim()}` : "";
   const productInfo = params.matchedProduct
@@ -658,6 +638,7 @@ function buildDraftRequest(params: {
       ? `البيانات الناقصة: ${params.decision.missingDataFields.join("، ")}`
       : "",
     `FactPack المسموح: ${JSON.stringify(params.factPack)}`,
+    `orderState: ${JSON.stringify(params.orderState)}`,
     `المنتج المطابق من الكتالوج: ${JSON.stringify(productInfo)}`,
     `بيانات الطلب التي ذكرها العميل (استخدمها فقط عند تلخيص الطلب): ${JSON.stringify(params.entities)}`,
     `آخر الرسائل: ${params.recent
@@ -775,19 +756,38 @@ export async function runDefinedCardsPipeline(
     workspace_id: params.workspaceId,
     system: context.system as BillScope["system"],
   } satisfies BillScope;
+  const receptionCard = context.cards.find((card) => card.cardId === "card_customer_reception");
+  const receptionCardInstructions = receptionCard?.isActive ? receptionCard.instructions : "";
+  const catalogProductCandidates = context.products.map((product) => ({
+    id: product.id,
+    name: product.name,
+  }));
+  const helperCardCandidates = getAllowedHelperCards()
+    .filter((card) => context.cards.some((stored) => stored.cardId === card.id && stored.isActive))
+    .map((card) => ({ id: card.id, nameAr: card.nameAr }));
   const messageKey = params.messageId ?? `${params.conversationId}:${crypto.randomUUID()}`;
   const classifier =
     dependencies.classifier ??
     createAiClassifier(
       scope,
       `dc:${messageKey}`,
-      context.products.map((product) => product.name),
+      catalogProductCandidates,
+      receptionCardInstructions,
+      helperCardCandidates,
     );
   let classifierProductHint: string | null = null;
+  let classifierProductId: string | null = null;
+  let classifierHelperIds: CardId[] = [];
+  let classifierWantsImages = false;
+  let classifierExtracted: ReceptionOutput["extractedFields"] = undefined;
   const capturingClassifier: IIntentClassifierModel = {
     async classify(value) {
       const result = await classifier.classify(value);
       classifierProductHint = result.intendedProductHint;
+      classifierProductId = result.productId;
+      classifierHelperIds = result.helperCardIds ?? [];
+      classifierWantsImages = result.wantsProductImages === true;
+      classifierExtracted = result.extractedFields;
       return result;
     },
   };
@@ -795,50 +795,30 @@ export async function runDefinedCardsPipeline(
     text: params.messageText,
     recentMessages: recentForModel,
     model: capturingClassifier,
+    receptionCardInstructions,
+    catalogProducts: catalogProductCandidates,
   });
   intent = reception.status === "resolved" ? reception.primaryIntent : "clarification_needed";
   confidence = reception.confidence;
 
-  const lastAssistant = previousAssistant(recent);
-  const priorOrderFlow = previousOrderFlow(recent);
-  const orderConfirmationValues = [
-    ...(reception.status === "resolved" ? [reception.intendedProduct.normalizedHint ?? ""] : []),
-  ];
-  const confirmedExistingSummary = isOrderConfirmationTurn(
-    params.messageText,
-    lastAssistant,
-    orderConfirmationValues,
-  );
-  const continueOrder =
-    priorOrderFlow &&
-    intent !== "complaints" &&
-    intent !== "order_tracking" &&
-    intent !== "shipping_policy" &&
-    intent !== "warranty_policy";
-  const normalizedInbound = normalize(params.messageText);
-  const beginOrderCollection =
-    intent === "purchase_intent" &&
-    /(?:عايز|محتاج|عاوزه|عاوز)\s+(?:اشتري|اشتريه|اشتريها)/.test(normalizedInbound) &&
-    !/(?:بكام|السعر|سعر|شحن|توصيل|مصاريف)/.test(normalizedInbound);
-
-  let effectiveReception: ReceptionOutput = reception;
-  if (
-    (continueOrder || confirmedExistingSummary) &&
-    intent !== "complaints" &&
-    intent !== "order_tracking"
-  ) {
-    effectiveReception = asOrderReception(reception);
-    intent = "order_creation";
-    confidence = effectiveReception.confidence;
-  }
-
   let routing: IntentRoutingResult;
-  if (effectiveReception.status === "clarification_needed") {
-    routing = routeCustomerIntent({ reception: effectiveReception, rawText: params.messageText });
+  if (reception.status === "clarification_needed") {
+    const isTechnicalFailure = (reception.evidence.matchedSignals ?? []).some((signal) =>
+      signal.startsWith("I01_"),
+    );
+    const clarifyText = isTechnicalFailure
+      ? HUMAN_REPLY
+      : reception.inquiryType === "clarify_product"
+        ? CLARIFY_PRODUCT_REPLY
+        : reception.inquiryType === "clarify_intent"
+          ? CLARIFY_INTENT_REPLY
+          : reception.inquiryType === "clarify_both"
+            ? CLARIFY_BOTH_REPLY
+            : CLARIFY_REPLY;
     decisionLabel = "clarify_details";
     return {
       outcome: "human",
-      reply: CLARIFY_REPLY,
+      reply: clarifyText,
       intent,
       confidence,
       primaryCard: "",
@@ -851,7 +831,7 @@ export async function runDefinedCardsPipeline(
       orderCommitted,
     };
   }
-  routing = routeCustomerIntent({ reception: effectiveReception, rawText: params.messageText });
+  routing = routeCustomerIntent({ reception, rawText: params.messageText });
   if (
     routing.status !== "routed" ||
     !routing.reception ||
@@ -877,18 +857,6 @@ export async function runDefinedCardsPipeline(
   const customerTextHistory = recent
     .filter((message) => message.direction === "inbound")
     .map((message) => message.body);
-  const allText = [
-    params.messageText,
-    ...customerTextHistory,
-    ...(lastAssistant ? [lastAssistant] : []),
-  ];
-  const productCandidates = [
-    classifierProductHint ?? "",
-    reception.status === "resolved" ? (reception.intendedProduct.normalizedHint ?? "") : "",
-    reception.status === "resolved" ? (reception.intendedProduct.rawMention ?? "") : "",
-    ...allText,
-  ];
-  const matchedProduct = findCatalogProduct(productCandidates, context.products);
   const entitiesBefore = recent
     .filter((message) => message.direction === "inbound")
     .reduce<UniversalExtractedEntities | undefined>((previous, message) => {
@@ -916,7 +884,7 @@ export async function runDefinedCardsPipeline(
   }
 
   const plan = planExecution(routing.reception, {
-    text: params.messageText,
+    candidateHelpers: classifierHelperIds,
     availableCards: activeCards,
   });
   primaryCard = plan.primaryCardId;
@@ -946,7 +914,40 @@ export async function runDefinedCardsPipeline(
     contact: { ...analysis.entities.contact },
     shipping: { ...analysis.entities.shipping },
     order: { ...analysis.entities.order },
+    signals: { ...analysis.entities.signals },
   };
+
+  // دمج استخراج I01 للرسالة الحالية دون استبدال قيمة صالحة سابقة بـ null.
+  const ef = classifierExtracted ?? reception.extractedFields ?? {};
+  if (ef.recipientName?.trim()) entities.contact.recipientName = ef.recipientName.trim();
+  if (ef.phoneNumber?.trim()) {
+    const rawPhone = ef.phoneNumber.trim();
+    entities.contact.phoneNumber = rawPhone;
+    const normalizedPhone = normalizeOrderPhone(rawPhone);
+    if (normalizedPhone) entities.contact.normalizedPhone = normalizedPhone;
+  }
+  if (ef.shippingAddress?.trim()) {
+    const address = ef.shippingAddress.trim();
+    entities.shipping.streetAddress = address;
+    if (!entities.shipping.rawAddressText) entities.shipping.rawAddressText = address;
+  }
+  if (ef.governorate?.trim()) entities.shipping.governorate = ef.governorate.trim();
+  if (typeof ef.quantity === "number" && Number.isInteger(ef.quantity) && ef.quantity > 0)
+    entities.order.quantity = ef.quantity;
+  if (ef.variantHint?.trim()) entities.order.variantHint = ef.variantHint.trim();
+  if (ef.complaintDetails?.trim()) entities.signals.complaintDetails = ef.complaintDetails.trim();
+  if (ef.orderTrackingNumber?.trim())
+    entities.signals.orderTrackingNumber = ef.orderTrackingNumber.trim();
+
+  const matchedProduct =
+    context.products.find((product) => product.id === classifierProductId) ??
+    (classifierProductHint
+      ? (context.products.find(
+          (product) =>
+            normalize(product.name) === normalize(classifierProductHint ?? "") &&
+            normalize(product.name).length >= 3,
+        ) ?? null)
+      : null);
 
   const normalizedCustomerText = normalize([params.messageText, ...customerTextHistory].join(" "));
   const mentionedRegion =
@@ -981,128 +982,74 @@ export async function runDefinedCardsPipeline(
     }
   }
 
-  const assistantValues = [
-    entities.contact.recipientName ?? "",
+  // بوابة الحفظ الآمن الحتمية (D03/E02/E03): اكتمال الحقول الستة في order_creation فقط.
+  const normalizedPhone = normalizeOrderPhone(
     entities.contact.normalizedPhone ?? entities.contact.phoneNumber ?? "",
-    entities.shipping.streetAddress ?? entities.shipping.rawAddressText ?? "",
-    entities.shipping.governorate ?? "",
-    matchedProduct?.name ?? "",
-  ];
-  const sameSummaryConfirmed = isOrderConfirmationTurn(
-    params.messageText,
-    lastAssistant,
-    assistantValues,
   );
-  const explicitConfirmationReceived = confirmedExistingSummary && sameSummaryConfirmed;
-  const decision0 = evaluateActionDecision({
-    plan,
-    entities,
-    stageThreeAnalysis: analysis,
-    isExplicitConfirmationReceived: explicitConfirmationReceived,
-  });
-  let decision = decision0;
+  if (normalizedPhone) entities.contact.normalizedPhone = normalizedPhone;
+  const addressText = (
+    entities.shipping.streetAddress ??
+    entities.shipping.rawAddressText ??
+    ""
+  ).trim();
+  const quantityValue = entities.order.quantity ?? 1;
+  const needsVariantSelection =
+    priceOptions.length > 0 ||
+    (matchedProduct !== null &&
+      matchedProduct.variants.length > 1 &&
+      variant === null &&
+      approvedUnitPrice === null);
+  const missingOrderFields: string[] = [
+    !matchedProduct ? "productName" : "",
+    needsVariantSelection ? "variant" : "",
+    !region ? "governorate" : "",
+    approvedUnitPrice === null ? "unitPrice" : "",
+    !entities.contact.recipientName?.trim() ? "recipientName" : "",
+    !normalizedPhone ? "phoneNumber" : "",
+    addressText.length < 6 ? "shippingAddress" : "",
+    !(Number.isInteger(quantityValue) && quantityValue > 0) ? "quantity" : "",
+  ].filter(Boolean);
+  const orderDataComplete = missingOrderFields.length === 0;
+  const canCommitOrder =
+    params.mode === "live" &&
+    intent === "order_creation" &&
+    orderDataComplete &&
+    !pricingNeedsHuman;
 
-  const normalizedMessage = normalize(params.messageText);
-  const explicitDirectBuy = beginOrderCollection && intent === "purchase_intent";
-  if (explicitDirectBuy && decision.actionType === "answer_inquiry") {
-    const missing = [
-      !matchedProduct ? "productName" : "",
-      !entities.contact.recipientName ? "recipientName" : "",
-      !(entities.contact.normalizedPhone || entities.contact.phoneNumber) ? "phoneNumber" : "",
-      !(entities.shipping.streetAddress ?? entities.shipping.rawAddressText)
-        ? "shippingAddress"
-        : "",
-      !region ? "governorate" : "",
-    ].filter(Boolean);
-    decision = replaceDecision(
-      decision,
-      "collect_order_data",
-      missing,
-      "استكمال البيانات التي نحتاجها لتسجيل الطلب بعد تأكيد العميل",
-    );
-  }
+  const missingFieldsForDraft: string[] = [
+    ...(intent === "order_creation" ? missingOrderFields : []),
+    ...(!matchedProduct ? ["productName"] : []),
+  ].filter((value, index, list) => list.indexOf(value) === index);
 
-  const orderActions =
-    decision.actionType === "summarize_order_for_confirmation" ||
-    decision.actionType === "commit_order_request";
-  if (orderActions) {
-    const missing = [
-      !matchedProduct ? "productName" : "",
-      !entities.contact.recipientName ? "recipientName" : "",
-      !normalizeOrderPhone(entities.contact.normalizedPhone ?? entities.contact.phoneNumber ?? "")
-        ? "phoneNumber"
-        : "",
-      !(entities.shipping.streetAddress ?? entities.shipping.rawAddressText) ||
-      (entities.shipping.streetAddress ?? entities.shipping.rawAddressText ?? "").trim().length < 6
-        ? "shippingAddress"
-        : "",
-      !region ? "governorate" : "",
-      !entities.order.quantity || entities.order.quantity < 1 ? "quantity" : "",
-    ].filter(Boolean);
-    if (missing.length > 0) {
-      decision = replaceDecision(
-        decision,
-        "collect_order_data",
-        missing,
-        `طلب استكمال البيانات المفقودة: ${missing.join(" و ")}`,
-      );
-    } else if (priceOptions.length > 0) {
-      decision = replaceDecision(
-        decision,
-        "collect_order_data",
-        ["variant"],
-        `اسأل العميل يختار واحد من: ${priceOptions.join("، ")}`,
-      );
-    } else if (pricingNeedsHuman || approvedUnitPrice === null) {
-      decision = replaceDecision(
-        decision,
-        "escalate_to_human",
-        [],
-        "هيتواصل معاك مسؤول المبيعات حالًا يوضح لك السعر.",
-      );
-    } else if (decision.actionType === "commit_order_request" && !explicitConfirmationReceived) {
-      decision = replaceDecision(
-        decision,
-        "summarize_order_for_confirmation",
-        [],
-        "عرض ملخص الطلب وانتظار تأكيد صريح من العميل",
-      );
-    }
-  }
-  const asksPrice = /(?:بكام|السعر|سعر|تكلفه)/.test(normalizedMessage);
-  const asksShipping = /(?:شحن|توصيل|مصاريف|تكلفه)/.test(normalizedMessage);
-  if (decision.actionType === "answer_inquiry" && asksPrice) {
-    if (priceOptions.length > 0) {
-      decision = replaceDecision(
-        decision,
-        "clarify_details",
-        ["variant"],
-        `اسأل العميل يختار واحدًا من الخيارات المسجلة: ${priceOptions.join("، ")}`,
-      );
-    } else if (!matchedProduct) {
-      decision = replaceDecision(
-        decision,
-        "clarify_details",
-        ["productName"],
-        "اطلب اسم المنتج المقصود قبل ذكر أي سعر",
-      );
-    } else if (pricingNeedsHuman || approvedUnitPrice === null) {
-      decision = replaceDecision(
-        decision,
-        "escalate_to_human",
-        [],
-        "هيتواصل معاك مسؤول المبيعات لتأكيد السعر المسجل.",
-      );
-    }
-  }
-  if (decision.actionType === "answer_inquiry" && asksShipping && !region) {
-    decision = replaceDecision(
-      decision,
-      "clarify_details",
-      ["governorate"],
-      "اطلب اسم المحافظة أو المدينة للتحقق من تكلفة الشحن المسجلة",
-    );
-  }
+  const baseDecision: ActionDecision = {
+    actionType:
+      intent === "order_tracking"
+        ? "track_order_status"
+        : intent === "complaints"
+          ? "escalate_to_human"
+          : intent === "order_creation"
+            ? canCommitOrder
+              ? "commit_order_request"
+              : "collect_order_data"
+            : "answer_inquiry",
+    requiredNextStep:
+      intent === "order_tracking"
+        ? "الاستعلام عن حالة الشحنة وتقديم آخر تحديث للعميل"
+        : intent === "complaints"
+          ? "تسجيل تفاصيل الشكوى وعرض الحل أو التوجيه للممثل البشري"
+          : intent === "order_creation"
+            ? canCommitOrder
+              ? "تنفيذ إنشاء الطلب الآن لاكتمال البيانات الرسمية المطلوبة"
+              : `طلب استكمال البيانات المفقودة: ${missingOrderFields.join(" و ")}`
+            : "الإجابة عن استفسار العميل وفق بطاقة النية والبطاقات المساعدة والحقائق الرسمية",
+    missingDataFields: missingFieldsForDraft,
+    isOrderDataComplete: orderDataComplete,
+    isExplicitConfirmationReceived: canCommitOrder,
+    entitiesSnapshot: entities,
+    decisionReason:
+      "حارس حتمي: القرار داخل النية تقوده بطاقة النية من R02، والحفظ الآمن فقط عند اكتمال الحقول الستة في order_creation.",
+  };
+  let decision = baseDecision;
   decisionLabel = decision.actionType;
 
   const policyFacts = policyClaimFacts(context.policies, context.regions);
@@ -1115,10 +1062,7 @@ export async function runDefinedCardsPipeline(
     returnWindowDays: 0,
     trustedStatements: policyFacts.trustedStatements ?? [],
   };
-  const isOrderCommitAuthorized =
-    decision.actionType === "commit_order_request" &&
-    decision.isOrderDataComplete &&
-    explicitConfirmationReceived;
+  const isOrderCommitAuthorized = canCommitOrder;
   const orders = createOrdersService({
     db: adminDb,
     mode: params.mode,
@@ -1180,7 +1124,7 @@ export async function runDefinedCardsPipeline(
     };
   }
 
-  if (wantsImages(params.messageText) && matchedProduct) {
+  if (classifierWantsImages && matchedProduct) {
     attachments = imageAttachments(
       pickImages(
         { images: matchedProduct.images ?? [] },
@@ -1189,6 +1133,14 @@ export async function runDefinedCardsPipeline(
     );
   }
 
+  const orderState = {
+    committed: orderCommitted,
+    missingFields: missingFieldsForDraft,
+    needsVariantSelection,
+    variantOptions: priceOptions,
+    needsShippingRegion: !region,
+    priceMissing: approvedUnitPrice === null,
+  };
   const drafter = dependencies.drafter ?? createAiDrafter(scope, `dc:${messageKey}`);
   const draftRequest = buildDraftRequest({
     systemBlock: assembled.formattedSystemPromptBlock,
@@ -1199,14 +1151,66 @@ export async function runDefinedCardsPipeline(
     recent: recentForModel,
     entities,
     matchedProduct,
+    orderState,
   });
-  const drafted = stripLinks((await drafter.draft(draftRequest)).text).trim();
-  let candidate = drafted;
+  const rawDraft = stripLinks((await drafter.draft(draftRequest)).text).trim();
+  let draftJsonValue: unknown;
+  try {
+    draftJsonValue = extractJson(rawDraft);
+  } catch {
+    draftJsonValue = null;
+  }
+  const parsedDraft = draftOutputSchema.safeParse(draftJsonValue);
+  if (!parsedDraft.success) {
+    return {
+      outcome: "fallback",
+      reply: FALLBACK,
+      intent,
+      confidence,
+      primaryCard,
+      helperCards,
+      decision: decision.actionType,
+      factPack,
+      attachments: [],
+      issues,
+      totalMs: Date.now() - started,
+      orderCommitted,
+    };
+  }
+  const draftDecision = parsedDraft.data.decision;
+  decisionLabel = draftDecision;
+  let candidate = stripLinks(parsedDraft.data.reply).trim();
+
+  if (draftDecision === "escalate_to_human") {
+    const check = verifyClaims(candidate, factPack);
+    issues = check.issues.map((issue) => ({
+      kind: issue.kind,
+      value: issue.value,
+      action: issue.action,
+    }));
+    return {
+      outcome: "human",
+      reply: check.ok && candidate ? check.text : HUMAN_REPLY,
+      intent,
+      confidence,
+      primaryCard,
+      helperCards,
+      decision: draftDecision,
+      factPack,
+      attachments: [],
+      issues,
+      totalMs: Date.now() - started,
+      orderCommitted,
+    };
+  }
+
   if (
-    decision.actionType === "summarize_order_for_confirmation" &&
+    draftDecision === "commit_order_request" &&
     matchedProduct &&
     region &&
-    approvedUnitPrice !== null
+    approvedUnitPrice !== null &&
+    orderDataComplete &&
+    intent === "order_creation"
   ) {
     const summary = buildOrderSummary({
       product: matchedProduct,
@@ -1215,27 +1219,24 @@ export async function runDefinedCardsPipeline(
       region,
       unitPrice: approvedUnitPrice,
     });
-    const quantity =
+    const normalizedDraft = normalize(candidate);
+    const quantityForSummary =
       entities.order.quantity && entities.order.quantity > 0 ? entities.order.quantity : 1;
-    const amounts = orderAmounts(approvedUnitPrice, quantity, region.price);
+    const amounts = orderAmounts(approvedUnitPrice, quantityForSummary, region.price);
     const requiredValues = [
       matchedProduct.name,
-      variant?.name ?? "",
       entities.contact.recipientName ?? "",
       entities.contact.normalizedPhone ?? entities.contact.phoneNumber ?? "",
       region.name,
-      entities.shipping.streetAddress ?? entities.shipping.rawAddressText ?? "",
-      String(quantity),
+      String(quantityForSummary),
       `${money(approvedUnitPrice)} جنيه`,
       `${money(amounts.shipping)} جنيه`,
       `${money(amounts.total)} جنيه`,
     ];
-    const normalizedDraft = normalize(drafted);
     if (
       !requiredValues
         .filter((value) => value.trim())
-        .every((value) => normalizedDraft.includes(normalize(value))) ||
-      !normalize(drafted).includes("اكد")
+        .every((value) => normalizedDraft.includes(normalize(value)))
     ) {
       candidate = summary;
     }
@@ -1258,7 +1259,7 @@ export async function runDefinedCardsPipeline(
         confidence,
         primaryCard,
         helperCards,
-        decision: decision.actionType,
+        decision: draftDecision,
         factPack,
         attachments: [],
         issues,
@@ -1276,7 +1277,7 @@ export async function runDefinedCardsPipeline(
       confidence,
       primaryCard,
       helperCards,
-      decision: decision.actionType,
+      decision: draftDecision,
       factPack,
       attachments: [],
       issues,
@@ -1285,7 +1286,7 @@ export async function runDefinedCardsPipeline(
     };
   }
 
-  outcome = decision.actionType === "clarify_details" ? "clarify" : "reply";
+  outcome = draftDecision === "clarify_details" ? "clarify" : "reply";
   reply = verifiedText;
   if (execution.executionStatus === "failed" && decision.actionType === "commit_order_request") {
     outcome = "human";
@@ -1302,7 +1303,7 @@ export async function runDefinedCardsPipeline(
     confidence,
     primaryCard,
     helperCards,
-    decision: decision.actionType,
+    decision: draftDecision,
     factPack,
     attachments: outcome === "reply" ? attachments : [],
     issues,

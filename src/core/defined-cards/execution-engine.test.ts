@@ -67,11 +67,11 @@ describe("Execution Engine & FactPack Generator (Phase 6 / Stage 5)", () => {
     expect(res.variantPrices).toEqual([350, 370]);
   });
 
-  it("strictly skips order creation if confirmation is missing even if data is complete", async () => {
+  it("commits order directly when data is complete even without explicit confirmation flag", async () => {
     const adapters = createMockAdapters();
     const createOrderSpy = vi.spyOn(adapters.orders, "createOrder");
 
-    const decision = createDecision("commit_order_request", true, false); // لم يتم التأكيد الصريح
+    const decision = createDecision("commit_order_request", true, false);
     const input: ExecutionEngineInput = {
       decision,
       workspaceId: "ws_1",
@@ -80,9 +80,9 @@ describe("Execution Engine & FactPack Generator (Phase 6 / Stage 5)", () => {
 
     const output = await executeStageFive(input, { orders: adapters.orders });
 
-    expect(output.executionStatus).toBe("skipped");
-    expect(output.orderResult).toBeNull();
-    expect(createOrderSpy).not.toHaveBeenCalled();
+    expect(output.executionStatus).toBe("success");
+    expect(output.orderResult).not.toBeNull();
+    expect(createOrderSpy).toHaveBeenCalledTimes(1);
   });
 
   it("strictly skips order creation if data is incomplete even if confirmation is true", async () => {

@@ -114,6 +114,13 @@ export interface ResolvedIntentOutput {
   customerGoal: string;
   confidence: number;
   evidence: ClassificationEvidence;
+  matchedProductId?: string | null;
+  productConfidence?: number;
+  routingDecision?: RoutingDecision;
+  inquiryType?: InquiryType | null;
+  helperCardIds?: CardId[];
+  wantsProductImages?: boolean;
+  extractedFields?: ClassifierExtractedFields;
 }
 
 export interface ClarificationNeededOutput {
@@ -124,9 +131,70 @@ export interface ClarificationNeededOutput {
   clarificationPromptGoal: string;
   confidence: number;
   evidence: ClassificationEvidence;
+  matchedProductId?: string | null;
+  productConfidence?: number;
+  routingDecision?: RoutingDecision;
+  inquiryType?: InquiryType | null;
+  helperCardIds?: CardId[];
+  wantsProductImages?: boolean;
+  extractedFields?: ClassifierExtractedFields;
 }
 
 export type ReceptionOutput = ResolvedIntentOutput | ClarificationNeededOutput;
+
+export const MIN_ROUTING_CONFIDENCE = 0.8;
+
+export type RoutingDecision = "route_to_intent" | "route_to_inquiry";
+export type InquiryType = "clarify_product" | "clarify_intent" | "clarify_both";
+
+export interface ClassifierProductCandidate {
+  id: string;
+  name: string;
+}
+
+export interface ClassifierIntentResult {
+  id: IntentId | "clarification_needed";
+  confidence: number;
+}
+
+export interface ClassifierProductResult {
+  id: string | null;
+  name?: string | null;
+  confidence: number;
+}
+
+export interface ClassifierRoutingOutput {
+  routingDecision: RoutingDecision;
+  inquiryType: InquiryType | null;
+}
+
+export interface ClassifierExtractedFields {
+  recipientName?: string | null | undefined;
+  phoneNumber?: string | null | undefined;
+  shippingAddress?: string | null | undefined;
+  governorate?: string | null | undefined;
+  quantity?: number | null | undefined;
+  variantHint?: string | null | undefined;
+  complaintDetails?: string | null | undefined;
+  orderTrackingNumber?: string | null | undefined;
+}
+
+export interface ClassifierRawOutput {
+  primaryIntent: IntentId | "clarification_needed";
+  confidence: number;
+  productId: string | null;
+  productConfidence: number;
+  routingDecision: RoutingDecision;
+  inquiryType: InquiryType | null;
+  customerGoal: string;
+  sentiment: "positive" | "neutral" | "frustrated" | "urgent";
+  intendedProductHint: string | null;
+  matchedSignals: string[];
+  clarificationReason?: "ambiguous_intent" | "ambiguous_product" | "conflicting_signals" | "insufficient_context";
+  helperCardIds?: CardId[];
+  wantsProductImages?: boolean;
+  extractedFields?: ClassifierExtractedFields;
+}
 
 export interface IIntentClassifierModel {
   classify(context: {
@@ -134,15 +202,9 @@ export interface IIntentClassifierModel {
     normalizedText: string;
     conversationalAnchor?: string;
     recentMessages: Array<{ role: string; text: string }>;
-  }): Promise<{
-    primaryIntent: IntentId | "clarification_needed";
-    confidence: number;
-    customerGoal: string;
-    sentiment: "positive" | "neutral" | "frustrated" | "urgent";
-    intendedProductHint: string | null;
-    matchedSignals: string[];
-    clarificationReason?: "ambiguous_intent" | "ambiguous_product" | "conflicting_signals" | "insufficient_context";
-  }>;
+    receptionCardInstructions?: string;
+    catalogProducts?: ClassifierProductCandidate[];
+  }): Promise<ClassifierRawOutput>;
 }
 
 // ==========================================
@@ -284,6 +346,23 @@ export interface VerificationOutput {
   unsupportedClaims: UnsupportedClaim[];
   issuesFound: VerificationIssue[];
   isClean: boolean;
+}
+
+// ==========================================
+// عقد مخرج الصائغ R02 (قرار داخل النية + صياغة الرد)
+// ==========================================
+
+export type DraftDecisionType =
+  | "answer_inquiry"
+  | "collect_order_data"
+  | "commit_order_request"
+  | "clarify_details"
+  | "escalate_to_human";
+
+export interface StructuredDraftOutput {
+  decision: DraftDecisionType;
+  reply: string;
+  escalationReason?: string | null;
 }
 
 // ==========================================

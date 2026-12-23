@@ -26,10 +26,11 @@ describe("المحطة 5.4: محرك القرار المنظم", () => {
     expect(decision.isOrderDataComplete).toBe(false);
     expect(decision.missingDataFields).toContain("phoneNumber");
   });
-  it("يعرض الملخص قبل تأكيد الطلب", () => {
+  it("يعتمد إنشاء الطلب مباشرة عند اكتمال البيانات دون انتظار تأكيد صريح", () => {
     const decision = evaluateActionDecision({ plan: makePlan("order_creation"), entities: fullEntities });
-    expect(decision.actionType).toBe("summarize_order_for_confirmation");
-    expect(decision.isExplicitConfirmationReceived).toBe(false);
+    expect(decision.actionType).toBe("commit_order_request");
+    expect(decision.isOrderDataComplete).toBe(true);
+    expect(decision.isExplicitConfirmationReceived).toBe(true);
   });
   it("يصدر قرار اعتماد موجه فقط بعد اكتمال البيانات والتأكيد الصريح", () => {
     const decision = evaluateActionDecision({ plan: makePlan("order_creation"), entities: fullEntities, isExplicitConfirmationReceived: true });

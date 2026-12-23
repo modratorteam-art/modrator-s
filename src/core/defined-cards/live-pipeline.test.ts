@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { DeterministicMockClassifierModel } from "./intent-classifier";
 import { runDefinedCardsPipeline } from "@/lib/defined-cards-pipeline.server";
+import { CLARIFY_BOTH_REPLY, CLARIFY_INTENT_REPLY, CLARIFY_PRODUCT_REPLY, HUMAN_REPLY } from "./prompts";
+import type { ClassifierRawOutput, IIntentClassifierModel } from "./types";
 import type { IOrderExecutionService } from "./interfaces";
 
 type Row = Record<string, any>;
@@ -86,8 +88,8 @@ function fixtureDb() {
         price: 220,
         status: "active",
         description: "سيروم عناية بالبشرة",
-        image_url: null,
-        image_urls: [],
+        image_url: "serum.jpg",
+        image_urls: ["serum.jpg"],
         item_variants: [],
       },
     ],
@@ -105,10 +107,15 @@ const orderService: IOrderExecutionService = {
   trackOrder: vi.fn(async () => null),
 };
 
+function draftJson(decision: string, reply: string) {
+  return JSON.stringify({ decision, reply, escalationReason: null });
+}
+
 function run(
   messageText: string,
   draftText: string,
   recentMessages: Array<{ direction: "inbound" | "outbound"; body: string }> = [],
+  classifier: IIntentClassifierModel = new DeterministicMockClassifierModel(),
 ) {
   vi.mocked(orderService.createOrder).mockClear();
   return runDefinedCardsPipeline(
@@ -122,18 +129,58 @@ function run(
       mode: "live",
     },
     {
-      classifier: new DeterministicMockClassifierModel(),
+      classifier,
       drafter: { draft: async () => ({ text: draftText }) },
       orders: orderService,
     },
   );
 }
 
+function runWithClassifier(messageText: string, classifier: IIntentClassifierModel) {
+  return runDefinedCardsPipeline(
+    fixtureDb(),
+    {
+      workspaceId: "w1",
+      conversationId: "c1",
+      messageId: "m1",
+      messageText,
+      recentMessages: [],
+      mode: "live",
+    },
+    {
+      classifier,
+      drafter: { draft: async () => ({ text: draftJson("answer_inquiry", "مسودة") }) },
+      orders: orderService,
+    },
+  );
+}
+
+function baseClassifier(overrides: Partial<ClassifierRawOutput>): IIntentClassifierModel {
+  return {
+    classify: async () => ({
+      primaryIntent: "purchase_intent",
+      confidence: 0.95,
+      productId: "product-1",
+      productConfidence: 0.95,
+      routingDecision: "route_to_intent",
+      inquiryType: null,
+      customerGoal: "استفسار شرائي",
+      sentiment: "neutral",
+      intendedProductHint: "سيروم",
+      matchedSignals: [],
+      helperCardIds: [],
+      wantsProductImages: false,
+      extractedFields: {},
+      ...overrides,
+    }),
+  };
+}
+
 describe("Defined Cards live pipeline safety", () => {
   it("answers a product and shipping-price inquiry only with catalog and region facts", async () => {
     const result = await run(
       "السيروم ده بكام وبتشحنوا لطنطا؟",
-      "سعر السيروم 220 جنيه، والشحن لطنطا 35 جنيه.",
+      draftJson("answer_inquiry", "سعر السيروم 220 جنيه، والشحن لطنطا 35 جنيه."),
     );
     expect(result.intent).toBe("purchase_intent");
     expect(result.decision).toBe("answer_inquiry");
@@ -146,8 +193,8 @@ describe("Defined Cards live pipeline safety", () => {
 
   it("collects missing customer details for an incomplete purchase without saving an order", async () => {
     const result = await run(
-      "عايز اشتري اتنين ورقمي 01012345678",
-      "ممكن تبعت اسمك والعنوان بالتفصيل والمحافظة عشان نكمل البيانات؟",
+      "عايز اشتري سيروم اتنين ورقمي 01012345678",
+      draftJson("collect_order_data", "ممكن تبعت اسمك والعنوان بالتفصيل والمحافظة عشان نكمل البيانات؟"),
     );
     expect(result.decision).toBe("collect_order_data");
     expect(result.reply).toContain("اسمك");
@@ -155,34 +202,98 @@ describe("Defined Cards live pipeline safety", () => {
     expect(orderService.createOrder).not.toHaveBeenCalled();
   });
 
-  it("never saves a complete-looking order before an explicit post-summary confirmation", async () => {
+  it("commits a complete order directly without requiring a separate post-summary confirmation", async () => {
     const result = await run(
       "احجزلي سيروم عدد 2، اسمي أحمد محمد، رقم الموبايل 01012345678، المحافظة طنطا، عنواني شارع البحر رقم 10",
-      "ملخص الطلب جاهز للمراجعة.",
+      draftJson("commit_order_request", "تم تسجيل طلبك رقم TEST والإجمالي 475 جنيه."),
     );
-    expect(["collect_order_data", "summarize_order_for_confirmation"]).toContain(result.decision);
-    expect(result.orderCommitted).toBe(false);
-    expect(orderService.createOrder).not.toHaveBeenCalled();
+    expect(result.decision).toBe("commit_order_request");
+    expect(result.orderCommitted).toBe(true);
+    expect(orderService.createOrder).toHaveBeenCalledTimes(1);
   });
 
-  it("commits only after an explicit yes to the exact prior order summary", async () => {
-    const result = await run("أيوه", "تم تسجيل طلبك رقم TEST والإجمالي 475 جنيه.", [
-      {
-        direction: "inbound",
-        body: "احجزلي سيروم عدد 2، اسمي أحمد محمد، رقم الموبايل 01012345678، المحافظة طنطا، عنواني شارع البحر رقم 10",
+  it("does not save an incomplete order even when R02 decides to commit", async () => {
+    const result = await run(
+      "احجزلي سيروم",
+      draftJson("commit_order_request", "تم تسجيل طلبك."),
+    );
+    expect(orderService.createOrder).not.toHaveBeenCalled();
+    expect(result.orderCommitted).toBe(false);
+  });
+
+  it("passes helperCardIds from I01 through the planner guard to activated helpers", async () => {
+    const classifier = baseClassifier({ helperCardIds: ["card_shipping_policy"] });
+    const result = await run(
+      "السيروم ده بكام وبتشحنوا لطنطا؟",
+      draftJson("answer_inquiry", "سعر السيروم 220 جنيه، والشحن لطنطا 35 جنيه."),
+      [],
+      classifier,
+    );
+    expect(result.helperCards).toContain("card_shipping_policy");
+    expect(result.helperCards.length).toBeLessThanOrEqual(3);
+  });
+
+  it("rejects helper ids that are not available or duplicated", async () => {
+    const classifier = baseClassifier({
+      helperCardIds: ["card_shipping_policy", "card_shipping_policy", "card_purchase_intent"],
+    });
+    const result = await run(
+      "السيروم ده بكام؟",
+      draftJson("answer_inquiry", "سعر السيروم 220 جنيه."),
+      [],
+      classifier,
+    );
+    expect(result.helperCards).toEqual(["card_shipping_policy"]);
+  });
+
+  it("attaches product images only when I01 requests them", async () => {
+    const withImages = await run(
+      "وريني صور السيروم",
+      draftJson("answer_inquiry", "دي صور السيروم."),
+      [],
+      baseClassifier({ wantsProductImages: true }),
+    );
+    expect(withImages.attachments.length).toBeGreaterThan(0);
+
+    const withoutImages = await run(
+      "السيروم ده بكام؟",
+      draftJson("answer_inquiry", "سعر السيروم 220 جنيه."),
+      [],
+      baseClassifier({ wantsProductImages: false }),
+    );
+    expect(withoutImages.attachments).toEqual([]);
+  });
+
+  it("merges I01 extractedFields with prior history without overwriting valid values with null", async () => {
+    const classifier = baseClassifier({
+      primaryIntent: "order_creation",
+      extractedFields: {
+        recipientName: "أحمد محمد",
+        phoneNumber: "01012345678",
+        shippingAddress: "شارع البحر رقم 10",
+        governorate: "طنطا",
+        quantity: 2,
+        variantHint: null,
+        complaintDetails: null,
+        orderTrackingNumber: null,
       },
-      {
-        direction: "outbound",
-        body: "ملخص الطلب: سيروم، العدد 2، سعر القطعة 220 جنيه، الشحن 35 جنيه، الإجمالي 475 جنيه. اسم المستلم أحمد محمد، رقم الموبايل 01012345678، المحافظة طنطا، العنوان شارع البحر رقم 10. لو البيانات دي صحيحة أكد الطلب بوضوح.",
-      },
-    ]);
+    });
+    const result = await run(
+      "احجزلي سيروم",
+      draftJson("commit_order_request", "تم تسجيل طلبك رقم TEST والإجمالي 475 جنيه."),
+      [],
+      classifier,
+    );
     expect(result.decision).toBe("commit_order_request");
-    expect(orderService.createOrder).toHaveBeenCalledTimes(1);
     expect(result.orderCommitted).toBe(true);
+    expect(orderService.createOrder).toHaveBeenCalledTimes(1);
   });
 
   it("routes a complaint to a human immediately without drafting a delivery promise", async () => {
-    const result = await run("المنتج جالي مكسور وعايز اشتكيكم", "سيتم حل المشكلة خلال يومين.");
+    const result = await run(
+      "السيروم جالي مكسور وعايز اشتكيكم",
+      draftJson("answer_inquiry", "سيتم حل المشكلة خلال يومين."),
+    );
     expect(result.decision).toBe("escalate_to_human");
     expect(result.outcome).toBe("human");
     expect(result.reply).not.toContain("خلال يومين");
@@ -190,11 +301,111 @@ describe("Defined Cards live pipeline safety", () => {
     expect(orderService.createOrder).not.toHaveBeenCalled();
   });
 
+  it("hands off to a human when R02 escalates", async () => {
+    const result = await run(
+      "السيروم ده بكام؟",
+      JSON.stringify({
+        decision: "escalate_to_human",
+        reply: "هحولك لفريق خدمة العملاء.",
+        escalationReason: "يحتاج مراجعة بشرية",
+      }),
+    );
+    expect(result.outcome).toBe("human");
+    expect(result.decision).toBe("escalate_to_human");
+  });
+
+  it("falls back safely when R02 output is not valid structured JSON", async () => {
+    const result = await run("السيروم ده بكام؟", "نص حر بلا JSON");
+    expect(result.outcome).toBe("fallback");
+    expect(result.reply).not.toContain("نص حر");
+  });
+
   it("replaces an invented 999 EGP price before returning the reply", async () => {
-    const result = await run("السيروم ده بكام؟", "سعر السيروم 999 ج.م.");
+    const result = await run(
+      "السيروم ده بكام؟",
+      draftJson("answer_inquiry", "سعر السيروم 999 ج.م."),
+    );
     expect(result.issues.some((issue) => issue.kind === "price")).toBe(true);
     expect(result.reply).not.toContain("999");
     expect(result.reply).toContain("أؤكد لك السعر الدقيق");
     expect(result.factPack.prices).toContain(220);
+  });
+
+  it("asks for the product when the intent is clear but no catalog product is known", async () => {
+    const result = await run("بكام؟", draftJson("clarify_details", "لا توجد مسودة يجب إرسالها."));
+    expect(result.decision).toBe("clarify_details");
+    expect(result.reply).toBe(CLARIFY_PRODUCT_REPLY);
+    expect(orderService.createOrder).not.toHaveBeenCalled();
+  });
+
+  it("asks for the intent when the product is known but the intent is unclear", async () => {
+    const classifier: IIntentClassifierModel = {
+      classify: async () => ({
+        primaryIntent: "clarification_needed",
+        confidence: 0.5,
+        productId: "product-1",
+        productConfidence: 0.9,
+        routingDecision: "route_to_intent",
+        inquiryType: null,
+        customerGoal: "غير واضح",
+        sentiment: "neutral",
+        intendedProductHint: "سيروم",
+        matchedSignals: [],
+        helperCardIds: [],
+        wantsProductImages: false,
+        extractedFields: {},
+      }),
+    };
+    const result = await runWithClassifier("السيروم", classifier);
+    expect(result.reply).toBe(CLARIFY_INTENT_REPLY);
+    expect(result.decision).toBe("clarify_details");
+  });
+
+  it("asks for both product and intent when both confidences are low", async () => {
+    const classifier: IIntentClassifierModel = {
+      classify: async () => ({
+        primaryIntent: "general_topics",
+        confidence: 0.5,
+        productId: null,
+        productConfidence: 0,
+        routingDecision: "route_to_intent",
+        inquiryType: null,
+        customerGoal: "غير واضح",
+        sentiment: "neutral",
+        intendedProductHint: null,
+        matchedSignals: [],
+        helperCardIds: [],
+        wantsProductImages: false,
+        extractedFields: {},
+      }),
+    };
+    const result = await runWithClassifier("مش عارف", classifier);
+    expect(result.reply).toBe(CLARIFY_BOTH_REPLY);
+    expect(result.decision).toBe("clarify_details");
+  });
+
+  it("hands off to a human with HUMAN_REPLY when I01 fails technically, without word classification", async () => {
+    const failingClassifier: IIntentClassifierModel = {
+      classify: async () => ({
+        primaryIntent: "clarification_needed",
+        confidence: 0,
+        productId: null,
+        productConfidence: 0,
+        routingDecision: "route_to_inquiry",
+        inquiryType: "clarify_both",
+        customerGoal: "تعذر فهم الرسالة بسبب عطل تقني في خدمة التصنيف",
+        sentiment: "neutral",
+        intendedProductHint: null,
+        matchedSignals: ["I01_UNAVAILABLE"],
+        clarificationReason: "insufficient_context",
+        helperCardIds: [],
+        wantsProductImages: false,
+        extractedFields: {},
+      }),
+    };
+    const result = await runWithClassifier("احجزلي سيروم دلوقتي", failingClassifier);
+    expect(result.outcome).toBe("human");
+    expect(result.reply).toBe(HUMAN_REPLY);
+    expect(orderService.createOrder).not.toHaveBeenCalled();
   });
 });

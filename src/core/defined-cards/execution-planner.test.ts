@@ -21,27 +21,46 @@ describe("المرحلة 2: مخطط التنفيذ التوجيهي", () => {
     expect(plan.requestedExtractionFields.some((f) => f.field === "phoneNumber")).toBe(true);
   });
 
-  it("يدرج بطاقة الشحن كمساعد سياقي عند سؤال الشراء عن الشحن", () => {
+  it("لا يولّد بطاقات مساعدة من كلمات مفتاحية في النص", () => {
     const plan = planExecution(mockReception, { text: "بكام وبتشحنوا للمنصورة بكام؟" });
     expect(plan.primaryCardId).toBe("card_purchase_intent");
-    expect(plan.contextualHelperCards.some((helper) => helper.cardId === "card_shipping_policy")).toBe(true);
+    expect(plan.contextualHelperCards).toEqual([]);
   });
 
-  it("يلتزم بسقف 3 بطاقات مساعدة", () => {
+  it("يمرّر اختيارات I01 المعتمدة فقط ويرفض غير المتاحة والمكررة والزائدة عن 3", () => {
     const plan = planExecution(mockReception, {
-      text: "بكام ومعاه خصم وبتشحنوا ازاي وفيه ضمان ومواصفاته ايه وخربان؟",
+      text: "",
+      availableCards: ["card_shipping_policy", "card_offers_discounts", "card_warranty_policy", "card_product_inquiry"],
+      candidateHelpers: [
+        { cardId: "card_shipping_policy", reason: "اختيار I01" },
+        { cardId: "card_offers_discounts", reason: "اختيار I01" },
+        { cardId: "card_warranty_policy", reason: "اختيار I01" },
+        { cardId: "card_product_inquiry", reason: "زائدة عن الحد" },
+      ],
     });
+    expect(plan.contextualHelperCards.map((helper) => helper.cardId)).toEqual([
+      "card_shipping_policy",
+      "card_offers_discounts",
+      "card_warranty_policy",
+    ]);
     expect(plan.contextualHelperCards.length).toBeLessThanOrEqual(3);
     expect(plan.activeCardIds.length).toBeLessThanOrEqual(4);
   });
 
-  it("لا يدرج البطاقة الرئيسية كمساعدة لنفسها", () => {
+  it("لا يدرج البطاقة الرئيسية كمساعدة لنفسها حتى لو اختارتها I01", () => {
     const plan = planExecution(
       { ...mockReception, primaryIntent: "shipping_policy" },
-      { text: "الشحن للمنصورة بكام والتوصيل كام يوم؟" },
+      {
+        text: "",
+        candidateHelpers: [
+          { cardId: "card_shipping_policy", reason: "مطابقة للأساسية" },
+          { cardId: "card_purchase_intent", reason: "اختيار I01" },
+        ],
+      },
     );
     expect(plan.primaryCardId).toBe("card_shipping_policy");
     expect(plan.contextualHelperCards.some((helper) => helper.cardId === "card_shipping_policy")).toBe(false);
+    expect(plan.contextualHelperCards.map((helper) => helper.cardId)).toEqual(["card_purchase_intent"]);
   });
 
   it("يتجاهل البطاقات غير المتاحة والمكررة", () => {
@@ -55,5 +74,13 @@ describe("المرحلة 2: مخطط التنفيذ التوجيهي", () => {
       ],
     });
     expect(plan.contextualHelperCards.map((helper) => helper.cardId)).toEqual(["card_offers_discounts"]);
+  });
+
+  it("يستخدم helperCardIds من الاستقبال عند غياب candidateHelpers", () => {
+    const plan = planExecution(
+      { ...mockReception, helperCardIds: ["card_shipping_policy"] },
+      { text: "أي نص" },
+    );
+    expect(plan.contextualHelperCards.map((helper) => helper.cardId)).toEqual(["card_shipping_policy"]);
   });
 });

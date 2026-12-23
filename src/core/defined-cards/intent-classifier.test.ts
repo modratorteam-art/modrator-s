@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { classifyCustomerIntent, DeterministicMockClassifierModel } from "./intent-classifier";
+import { classifyCustomerIntent, DeterministicMockClassifierModel, evaluateRoutingGate } from "./intent-classifier";
 import { extractConversationalAnchor, normalizeEgyptianArabic, resolveIntendedProductHint } from "./intent-context";
+import type { CardId } from "./types";
 
 describe("intent context & dialect normalization", () => {
   it("normalizes Egyptian dialect variations, prolonged characters and hamzas", () => {
@@ -26,6 +27,14 @@ describe("intent context & dialect normalization", () => {
 });
 
 describe("intent classification rules", () => {
+  it("routes only when intent and catalog product confidence meet the gate", () => {
+    expect(evaluateRoutingGate({ primaryIntent: "product_inquiry", intentConfidence: 0.9, productId: "p1", productConfidence: 0.85, catalogProductIds: ["p1"] })).toEqual({ routingDecision: "route_to_intent", inquiryType: null });
+    expect(evaluateRoutingGate({ primaryIntent: "product_inquiry", intentConfidence: 0.9, productId: "p1", productConfidence: 0.79, catalogProductIds: ["p1"] })).toEqual({ routingDecision: "route_to_inquiry", inquiryType: "clarify_product" });
+    expect(evaluateRoutingGate({ primaryIntent: "product_inquiry", intentConfidence: 0.79, productId: "p1", productConfidence: 0.9, catalogProductIds: ["p1"] })).toEqual({ routingDecision: "route_to_inquiry", inquiryType: "clarify_intent" });
+    expect(evaluateRoutingGate({ primaryIntent: "product_inquiry", intentConfidence: 0.5, productId: null, productConfidence: 0, catalogProductIds: ["p1"] })).toEqual({ routingDecision: "route_to_inquiry", inquiryType: "clarify_both" });
+    expect(evaluateRoutingGate({ primaryIntent: "product_inquiry", intentConfidence: 0.9, productId: "fake", productConfidence: 0.9, catalogProductIds: ["p1"] })).toEqual({ routingDecision: "route_to_inquiry", inquiryType: "clarify_product" });
+  });
+
   it("classifies pure physical specifications as product_inquiry", async () => {
     const result = await classifyCustomerIntent({ text: "هو الكوتشي ده خاماته إيه وطريقة تنظيفه إزاي؟", recentMessages: [] });
     expect(result.status).toBe("resolved");
@@ -71,5 +80,50 @@ describe("intent classification rules", () => {
     const model = new DeterministicMockClassifierModel();
     const result = await classifyCustomerIntent({ text: "مرحبا", recentMessages: [], model });
     expect(result.status).toBe("resolved");
+  });
+  it("exposes I01 helper, image and extracted-field outputs with safe defaults", async () => {
+    const model = {
+      classify: async () => ({
+        primaryIntent: "order_creation" as const,
+        confidence: 0.95,
+        productId: "p1",
+        productConfidence: 0.95,
+        routingDecision: "route_to_intent" as const,
+        inquiryType: null,
+        customerGoal: "إنشاء طلب",
+        sentiment: "positive" as const,
+        intendedProductHint: "منتج",
+        matchedSignals: [],
+        helperCardIds: ["card_shipping_policy"] as CardId[],
+        wantsProductImages: true,
+        extractedFields: {
+          recipientName: "أحمد محمد",
+          phoneNumber: "01012345678",
+          shippingAddress: "شارع البحر رقم 10",
+          governorate: "طنطا",
+          quantity: 2,
+          variantHint: null,
+          complaintDetails: null,
+          orderTrackingNumber: null,
+        },
+      }),
+    };
+    const result = await classifyCustomerIntent({
+      text: "احجزلي",
+      recentMessages: [],
+      model,
+      catalogProducts: [{ id: "p1", name: "منتج" }],
+    });
+    expect(result.status).toBe("resolved");
+    if (result.status === "resolved") {
+      expect(result.helperCardIds).toEqual(["card_shipping_policy"]);
+      expect(result.wantsProductImages).toBe(true);
+      expect(result.extractedFields?.recipientName).toBe("أحمد محمد");
+      expect(result.extractedFields?.quantity).toBe(2);
+    }
+    const mockResult = await classifyCustomerIntent({ text: "مرحبا", recentMessages: [] });
+    expect(mockResult.helperCardIds).toEqual([]);
+    expect(mockResult.wantsProductImages).toBe(false);
+    expect(mockResult.extractedFields).toEqual({});
   });
 });

@@ -62,27 +62,14 @@ export function evaluateActionDecision(input: EvaluateDecisionInput): ActionDeci
       };
     }
 
-    if (!isExplicitConfirmationReceived) {
-      return {
-        actionType: "summarize_order_for_confirmation",
-        requiredNextStep: "عرض ملخص تفاصيل الطلب والعنوان والتكلفة لانتظار موافقة العميل الصريحة",
-        missingDataFields: [],
-        isOrderDataComplete: true,
-        isExplicitConfirmationReceived: false,
-        entitiesSnapshot: entities,
-        decisionReason: "بيانات الطلب مكتملة ويجب عرض الملخص أولاً ولا يجوز الإنشاء التلقائي دون موافقة العميل الصريحة.",
-        ...(contextualNotes.length > 0 ? { contextualNotes } : {}),
-      };
-    }
-
     return {
       actionType: "commit_order_request",
-      requiredNextStep: "تفويض إنشاء الطلب بعد اكتمال البيانات وورود الموافقة الصريحة للعميل",
+      requiredNextStep: "تفويض إنشاء الطلب مباشرة لاكتمال جميع البيانات المطلوبة",
       missingDataFields: [],
       isOrderDataComplete: true,
       isExplicitConfirmationReceived: true,
       entitiesSnapshot: entities,
-      decisionReason: "اكتملت جميع بيانات الشحن مع ورود موافقة وتأكيد العميل الصريح.",
+      decisionReason: "اكتملت جميع بيانات الطلب المطلوبة ويُعد ذلك تأكيداً نهائياً ومباشراً لإنشاء الطلب.",
       ...(contextualNotes.length > 0 ? { contextualNotes } : {}),
     };
   }

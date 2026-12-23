@@ -21,7 +21,7 @@ export async function getWorkspaceArchitectureSnapshot(db: any, workspaceId: str
 
   const [cards, products, productCount, regions, policy, ai] = await Promise.all([
     getOrSeedStoreCards(db, workspaceId),
-    db.from("catalog_items").select("name").eq("workspace_id", workspaceId).eq("status", "active").order("name").limit(200),
+    db.from("catalog_items").select("id,name").eq("workspace_id", workspaceId).eq("status", "active").order("name").limit(200),
     db.from("catalog_items").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId).eq("status", "active"),
     db.from("shipping_regions").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId),
     db.from("store_policies").select("tone").eq("workspace_id", workspaceId).maybeSingle(),
@@ -32,14 +32,20 @@ export async function getWorkspaceArchitectureSnapshot(db: any, workspaceId: str
   if (regions.error) throw new Error(regions.error.message);
   if (policy.error) throw new Error(policy.error.message);
 
-  const productNames = (products.data ?? [])
-    .map((row: { name?: unknown }) => (typeof row.name === "string" ? row.name : ""))
-    .filter(Boolean);
+  const catalogProducts = (products.data ?? [])
+    .map((row: { id?: unknown; name?: unknown }) => ({
+      id: typeof row.id === "string" ? row.id : "",
+      name: typeof row.name === "string" ? row.name : "",
+    }))
+    .filter((product: { id: string; name: string }) => product.id && product.name);
+  const receptionCardInstructions = cards.find(
+    (card) => card.cardId === "card_customer_reception" && card.isActive,
+  )?.instructions ?? "";
   const tone = typeof policy.data?.tone === "string" ? policy.data.tone : "";
   return {
     autoReplyEnabled: Boolean(workspace.data.auto_reply_enabled),
     system: workspace.data.system as string,
-    productCount: productCount.count ?? productNames.length,
+    productCount: productCount.count ?? catalogProducts.length,
     regionCount: regions.count ?? 0,
     tone,
     aiProvider: ai?.provider ?? null,
@@ -53,7 +59,7 @@ export async function getWorkspaceArchitectureSnapshot(db: any, workspaceId: str
       instructionLength: card.instructions.length,
     })),
     livePrompts: {
-      classifier: buildClassifierInstructions(productNames),
+      classifier: buildClassifierInstructions(catalogProducts, receptionCardInstructions),
       drafterInstructions: buildDraftBaseInstructions(tone),
       drafterPromptTemplate: DRAFT_PROMPT_TEMPLATE,
       assistant: ASSISTANT_EXTRACTION_PROMPT,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { routeCustomerIntent } from "./intent-router";
+import { applyStrictOrderCreationGuard, routeCustomerIntent } from "./intent-router";
 import type { ClarificationNeededOutput, ResolvedIntentOutput } from "./types";
 
 describe("deterministic intent router & order creation guard", () => {
@@ -35,12 +35,14 @@ describe("deterministic intent router & order creation guard", () => {
     expect(result.routeId).toBeNull();
     expect(result.boundPrimaryCard).toBeNull();
   });
-  it("downgrades order creation when text has pending conditional questions", () => {
-    const result = routeCustomerIntent({ reception: mockResolved("order_creation"), rawText: "عايز أشتري بس لسه بسأل هو الشحن بكام؟" });
+  it("never downgrades order creation by word checks (I11 binds only)", () => {
+    const reception = mockResolved("order_creation");
+    expect(applyStrictOrderCreationGuard(reception)).toBe(reception);
+    const result = routeCustomerIntent({ reception, rawText: "عايز أشتري بس لسه بسأل هو الشحن بكام؟" });
     expect(result.status).toBe("routed");
-    expect(result.primaryIntent).toBe("purchase_intent");
-    expect(result.routeId).toBe("route_purchase_intent");
-    expect(result.boundPrimaryCard).toBe("card_purchase_intent");
+    expect(result.primaryIntent).toBe("order_creation");
+    expect(result.routeId).toBe("route_order_creation");
+    expect(result.boundPrimaryCard).toBe("card_order_creation");
   });
   it("never includes helper cards, offers card, or entity extraction", () => {
     const result = routeCustomerIntent({ reception: mockResolved("shipping_policy"), rawText: "بتشحنوا لمصر القديمة؟" });

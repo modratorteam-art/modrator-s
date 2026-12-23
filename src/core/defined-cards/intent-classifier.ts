@@ -1,4 +1,13 @@
-import { INTENT_IDS, type IIntentClassifierModel, type IntentId, type ReceptionOutput } from "./types";
+import {
+  INTENT_IDS,
+  MIN_ROUTING_CONFIDENCE,
+  type ClassifierProductCandidate,
+  type IIntentClassifierModel,
+  type InquiryType,
+  type IntentId,
+  type ReceptionOutput,
+  type RoutingDecision,
+} from "./types";
 import { extractConversationalAnchor, normalizeEgyptianArabic, resolveIntendedProductHint } from "./intent-context";
 
 /** نموذج محاكاة حتمي للاختبارات لا يطلب شبكة ولا يختلق حقائق */
@@ -8,18 +17,43 @@ export class DeterministicMockClassifierModel implements IIntentClassifierModel 
     normalizedText: string;
     conversationalAnchor?: string;
     recentMessages: Array<{ role: string; text: string }>;
+    receptionCardInstructions?: string;
+    catalogProducts?: ClassifierProductCandidate[];
   }) {
     const norm = context.normalizedText;
     const anchor = context.conversationalAnchor ?? "";
-    const result = (primaryIntent: IntentId | "clarification_needed", confidence: number, customerGoal: string, sentiment: "positive" | "neutral" | "frustrated" | "urgent", matchedSignals: string[], clarificationReason?: "ambiguous_intent" | "ambiguous_product" | "conflicting_signals" | "insufficient_context") => ({
+    const catalogProducts = context.catalogProducts ?? [];
+    const recentText = context.recentMessages.map((message) => normalizeEgyptianArabic(message.text)).join(" ");
+    const matchedProduct = catalogProducts.find((product) => {
+      const productName = normalizeEgyptianArabic(product.name);
+      return productName.length > 0 && (norm.includes(productName) || recentText.includes(productName));
+    });
+    const productId = matchedProduct?.id ?? null;
+    const productConfidence = matchedProduct ? 0.9 : 0;
+    const result = (primaryIntent: IntentId | "clarification_needed", confidence: number, customerGoal: string, sentiment: "positive" | "neutral" | "frustrated" | "urgent", matchedSignals: string[], clarificationReason?: "ambiguous_intent" | "ambiguous_product" | "conflicting_signals" | "insufficient_context") => {
+      const routing = evaluateRoutingGate({
+        primaryIntent,
+        intentConfidence: confidence,
+        productId,
+        productConfidence,
+        catalogProductIds: catalogProducts.map((product) => product.id),
+      });
+      return {
       primaryIntent,
       confidence,
+      productId,
+      productConfidence,
+      ...routing,
       customerGoal,
       sentiment,
-      intendedProductHint: null,
+      intendedProductHint: matchedProduct?.name ?? null,
       matchedSignals,
       ...(clarificationReason ? { clarificationReason } : {}),
-    });
+      helperCardIds: [],
+      wantsProductImages: false,
+      extractedFields: {},
+      };
+    };
 
     if (["شكوي", "مكسور", "بايظ", "اتأخر", "زعلان", "نصابين"].some((signal) => norm.includes(signal))) {
       return result("complaints", 0.95, "تقديم شكوى أو الاعتراض على الخدمة أو الشحنة", "frustrated", ["شكوى / استياء"]);
@@ -62,11 +96,36 @@ export class DeterministicMockClassifierModel implements IIntentClassifierModel 
   }
 }
 
+export function evaluateRoutingGate(input: {
+  primaryIntent: IntentId | "clarification_needed";
+  intentConfidence: number;
+  productId: string | null;
+  productConfidence: number;
+  catalogProductIds?: string[];
+}): { routingDecision: RoutingDecision; inquiryType: InquiryType | null } {
+  const validProductId =
+    input.productId !== null &&
+    (!input.catalogProductIds || input.catalogProductIds.includes(input.productId));
+  const intentOk =
+    input.primaryIntent !== "clarification_needed" &&
+    input.intentConfidence >= MIN_ROUTING_CONFIDENCE;
+  const productOk = validProductId && input.productConfidence >= MIN_ROUTING_CONFIDENCE;
+
+  if (intentOk && productOk) return { routingDecision: "route_to_intent", inquiryType: null };
+  if (!intentOk && !productOk) {
+    return { routingDecision: "route_to_inquiry", inquiryType: "clarify_both" };
+  }
+  if (!productOk) return { routingDecision: "route_to_inquiry", inquiryType: "clarify_product" };
+  return { routingDecision: "route_to_inquiry", inquiryType: "clarify_intent" };
+}
+
 /** وظيفة مصنف النوايا المعتمد على السياق */
 export async function classifyCustomerIntent(params: {
   text: string;
   recentMessages: Array<{ role: string; text: string }>;
   model?: IIntentClassifierModel;
+  receptionCardInstructions?: string;
+  catalogProducts?: ClassifierProductCandidate[];
 }): Promise<ReceptionOutput> {
   const model = params.model ?? new DeterministicMockClassifierModel();
   const normalizedText = normalizeEgyptianArabic(params.text);
@@ -77,21 +136,52 @@ export async function classifyCustomerIntent(params: {
     normalizedText,
     conversationalAnchor: anchor.questionType,
     recentMessages: params.recentMessages,
+    ...(params.receptionCardInstructions !== undefined
+      ? { receptionCardInstructions: params.receptionCardInstructions }
+      : {}),
+    ...(params.catalogProducts !== undefined ? { catalogProducts: params.catalogProducts } : {}),
   });
+
+  const routing = evaluateRoutingGate({
+    primaryIntent: raw.primaryIntent,
+    intentConfidence: raw.confidence,
+    productId: raw.productId,
+    productConfidence: raw.productConfidence,
+    ...(params.catalogProducts
+      ? { catalogProductIds: params.catalogProducts.map((product) => product.id) }
+      : {}),
+  });
+  const gateActive = params.catalogProducts !== undefined;
 
   const evidence = {
     matchedSignals: raw.matchedSignals,
     ...(anchor.questionType !== "none" ? { conversationalAnchor: anchor.questionType } : {}),
     sentiment: raw.sentiment,
   };
-  if (raw.primaryIntent === "clarification_needed" || raw.confidence < 0.6) {
+  const helperCardIds = raw.helperCardIds ?? [];
+  const wantsProductImages = raw.wantsProductImages === true;
+  const extractedFields = raw.extractedFields ?? {};
+  if ((gateActive && routing.routingDecision === "route_to_inquiry") || raw.primaryIntent === "clarification_needed" || raw.confidence < 0.6) {
+    const clarificationReason =
+      routing.inquiryType === "clarify_product"
+        ? "ambiguous_product"
+        : routing.inquiryType === "clarify_intent"
+          ? "ambiguous_intent"
+          : "insufficient_context";
     return {
       status: "clarification_needed",
-      clarificationReason: raw.clarificationReason ?? "ambiguous_intent",
+      clarificationReason: raw.clarificationReason ?? clarificationReason,
       intendedProduct,
       clarificationPromptGoal: "طلب توضيح من العميل لفهم ما يقصده تحديداً دون تخمين",
       confidence: raw.confidence,
       evidence,
+      matchedProductId: raw.productId,
+      productConfidence: raw.productConfidence,
+      routingDecision: gateActive ? routing.routingDecision : "route_to_inquiry",
+      inquiryType: gateActive ? routing.inquiryType : "clarify_intent",
+      helperCardIds,
+      wantsProductImages,
+      extractedFields,
     };
   }
   return {
@@ -102,5 +192,12 @@ export async function classifyCustomerIntent(params: {
     customerGoal: raw.customerGoal,
     confidence: raw.confidence,
     evidence,
+    matchedProductId: raw.productId,
+    productConfidence: raw.productConfidence,
+    routingDecision: gateActive ? routing.routingDecision : "route_to_intent",
+    inquiryType: gateActive ? routing.inquiryType : null,
+    helperCardIds,
+    wantsProductImages,
+    extractedFields,
   };
 }
