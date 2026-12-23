@@ -109,9 +109,7 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
       !!match({ to: "/app/operations", fuzzy: true }) ||
       !!match({ to: "/app/customers", fuzzy: true }) ||
       !!match({ to: "/app/policies", fuzzy: true }) ||
-      !!match({ to: "/app/sales", fuzzy: true }) ||
-      !!match({ to: "/app/guidance", fuzzy: true }) ||
-      !!match({ to: "/app/data-transfer-reference", fuzzy: true }),
+      !!match({ to: "/app/guidance", fuzzy: true }),
   );
   const [architecturesOpen, setArchitecturesOpen] = useState(
     () => !!match({ to: "/app/architecture", fuzzy: true }),
@@ -167,10 +165,8 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
     { to: "/app/catalog", label: t.items },
     { to: "/app/operations", label: t.orders },
     { to: "/app/customers", label: "العملاء" },
-    { to: "/app/policies", label: "السياسات والشحن" },
-    { to: "/app/sales", label: "عروض السيلز" },
+    { to: "/app/policies", label: "أسعار الشحن" },
     { to: "/app/guidance", label: "بطاقات الرد الـ 12" },
-    { to: "/app/data-transfer-reference", label: "مرجعية نقل البيانات" },
   ];
   const architectureNav = [{ to: "/app/architecture", label: "محاكي الرد الآلي" }];
   const settingsNav = [

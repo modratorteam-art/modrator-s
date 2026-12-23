@@ -27,14 +27,12 @@ import { Route as AuthenticatedAdminPricingRouteImport } from './routes/_authent
 import { Route as AuthenticatedAdminSupportCodesRouteImport } from './routes/_authenticated/admin.support-codes'
 import { Route as AuthenticatedAppIndexRouteImport } from './routes/_authenticated/app.index'
 import { Route as AuthenticatedAppArchitectureRouteImport } from './routes/_authenticated/app.architecture'
-import { Route as AuthenticatedAppDataTransferReferenceRouteImport } from './routes/_authenticated/app.data-transfer-reference'
 import { Route as AuthenticatedAppGuidanceRouteImport } from './routes/_authenticated/app.guidance'
 import { Route as AuthenticatedAppGuidanceArchitectureRouteImport } from './routes/_authenticated/app.guidance-architecture'
 import { Route as AuthenticatedAppHealthRouteImport } from './routes/_authenticated/app.health'
 import { Route as AuthenticatedAppIntegrationsRouteImport } from './routes/_authenticated/app.integrations'
 import { Route as AuthenticatedAppOperationsRouteImport } from './routes/_authenticated/app.operations'
 import { Route as AuthenticatedAppPoliciesRouteImport } from './routes/_authenticated/app.policies'
-import { Route as AuthenticatedAppSalesRouteImport } from './routes/_authenticated/app.sales'
 import { Route as AuthenticatedAppSettingsRouteImport } from './routes/_authenticated/app.settings'
 import { Route as AuthenticatedAppWalletRouteImport } from './routes/_authenticated/app.wallet'
 import { Route as OauthCallbackDafterRouteImport } from './routes/oauth.callback.dafter'
@@ -155,12 +153,6 @@ const AuthenticatedAppArchitectureRoute =
     path: '/architecture',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
-const AuthenticatedAppDataTransferReferenceRoute =
-  AuthenticatedAppDataTransferReferenceRouteImport.update({
-    id: '/data-transfer-reference',
-    path: '/data-transfer-reference',
-    getParentRoute: () => AuthenticatedAppRoute,
-  } as any)
 const AuthenticatedAppGuidanceRoute =
   AuthenticatedAppGuidanceRouteImport.update({
     id: '/guidance',
@@ -196,11 +188,6 @@ const AuthenticatedAppPoliciesRoute =
     path: '/policies',
     getParentRoute: () => AuthenticatedAppRoute,
   } as any)
-const AuthenticatedAppSalesRoute = AuthenticatedAppSalesRouteImport.update({
-  id: '/sales',
-  path: '/sales',
-  getParentRoute: () => AuthenticatedAppRoute,
-} as any)
 const AuthenticatedAppSettingsRoute =
   AuthenticatedAppSettingsRouteImport.update({
     id: '/settings',
@@ -338,14 +325,12 @@ export interface FileRoutesByFullPath {
   '/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
   '/app/architecture': typeof AuthenticatedAppArchitectureRoute
-  '/app/data-transfer-reference': typeof AuthenticatedAppDataTransferReferenceRoute
   '/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/app/guidance-architecture': typeof AuthenticatedAppGuidanceArchitectureRoute
   '/app/health': typeof AuthenticatedAppHealthRoute
   '/app/integrations': typeof AuthenticatedAppIntegrationsRoute
   '/app/operations': typeof AuthenticatedAppOperationsRoute
   '/app/policies': typeof AuthenticatedAppPoliciesRoute
-  '/app/sales': typeof AuthenticatedAppSalesRoute
   '/app/settings': typeof AuthenticatedAppSettingsRoute
   '/app/wallet': typeof AuthenticatedAppWalletRoute
   '/oauth/callback/dafter': typeof OauthCallbackDafterRoute
@@ -384,14 +369,12 @@ export interface FileRoutesByTo {
   '/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
   '/app/architecture': typeof AuthenticatedAppArchitectureRoute
-  '/app/data-transfer-reference': typeof AuthenticatedAppDataTransferReferenceRoute
   '/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/app/guidance-architecture': typeof AuthenticatedAppGuidanceArchitectureRoute
   '/app/health': typeof AuthenticatedAppHealthRoute
   '/app/integrations': typeof AuthenticatedAppIntegrationsRoute
   '/app/operations': typeof AuthenticatedAppOperationsRoute
   '/app/policies': typeof AuthenticatedAppPoliciesRoute
-  '/app/sales': typeof AuthenticatedAppSalesRoute
   '/app/settings': typeof AuthenticatedAppSettingsRoute
   '/app/wallet': typeof AuthenticatedAppWalletRoute
   '/oauth/callback/dafter': typeof OauthCallbackDafterRoute
@@ -434,14 +417,12 @@ export interface FileRoutesById {
   '/_authenticated/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/_authenticated/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
   '/_authenticated/app/architecture': typeof AuthenticatedAppArchitectureRoute
-  '/_authenticated/app/data-transfer-reference': typeof AuthenticatedAppDataTransferReferenceRoute
   '/_authenticated/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/_authenticated/app/guidance-architecture': typeof AuthenticatedAppGuidanceArchitectureRoute
   '/_authenticated/app/health': typeof AuthenticatedAppHealthRoute
   '/_authenticated/app/integrations': typeof AuthenticatedAppIntegrationsRoute
   '/_authenticated/app/operations': typeof AuthenticatedAppOperationsRoute
   '/_authenticated/app/policies': typeof AuthenticatedAppPoliciesRoute
-  '/_authenticated/app/sales': typeof AuthenticatedAppSalesRoute
   '/_authenticated/app/settings': typeof AuthenticatedAppSettingsRoute
   '/_authenticated/app/wallet': typeof AuthenticatedAppWalletRoute
   '/oauth/callback/dafter': typeof OauthCallbackDafterRoute
@@ -484,14 +465,12 @@ export interface FileRouteTypes {
     | '/admin/pricing'
     | '/admin/support-codes'
     | '/app/architecture'
-    | '/app/data-transfer-reference'
     | '/app/guidance'
     | '/app/guidance-architecture'
     | '/app/health'
     | '/app/integrations'
     | '/app/operations'
     | '/app/policies'
-    | '/app/sales'
     | '/app/settings'
     | '/app/wallet'
     | '/oauth/callback/dafter'
@@ -530,14 +509,12 @@ export interface FileRouteTypes {
     | '/admin/pricing'
     | '/admin/support-codes'
     | '/app/architecture'
-    | '/app/data-transfer-reference'
     | '/app/guidance'
     | '/app/guidance-architecture'
     | '/app/health'
     | '/app/integrations'
     | '/app/operations'
     | '/app/policies'
-    | '/app/sales'
     | '/app/settings'
     | '/app/wallet'
     | '/oauth/callback/dafter'
@@ -579,14 +556,12 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/pricing'
     | '/_authenticated/admin/support-codes'
     | '/_authenticated/app/architecture'
-    | '/_authenticated/app/data-transfer-reference'
     | '/_authenticated/app/guidance'
     | '/_authenticated/app/guidance-architecture'
     | '/_authenticated/app/health'
     | '/_authenticated/app/integrations'
     | '/_authenticated/app/operations'
     | '/_authenticated/app/policies'
-    | '/_authenticated/app/sales'
     | '/_authenticated/app/settings'
     | '/_authenticated/app/wallet'
     | '/oauth/callback/dafter'
@@ -760,13 +735,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAppArchitectureRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
-    '/_authenticated/app/data-transfer-reference': {
-      id: '/_authenticated/app/data-transfer-reference'
-      path: '/data-transfer-reference'
-      fullPath: '/app/data-transfer-reference'
-      preLoaderRoute: typeof AuthenticatedAppDataTransferReferenceRouteImport
-      parentRoute: typeof AuthenticatedAppRoute
-    }
     '/_authenticated/app/guidance': {
       id: '/_authenticated/app/guidance'
       path: '/guidance'
@@ -807,13 +775,6 @@ declare module '@tanstack/react-router' {
       path: '/policies'
       fullPath: '/app/policies'
       preLoaderRoute: typeof AuthenticatedAppPoliciesRouteImport
-      parentRoute: typeof AuthenticatedAppRoute
-    }
-    '/_authenticated/app/sales': {
-      id: '/_authenticated/app/sales'
-      path: '/sales'
-      fullPath: '/app/sales'
-      preLoaderRoute: typeof AuthenticatedAppSalesRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
     '/_authenticated/app/settings': {
@@ -997,14 +958,12 @@ const AuthenticatedAdminRouteWithChildren =
 
 interface AuthenticatedAppRouteChildren {
   AuthenticatedAppArchitectureRoute: typeof AuthenticatedAppArchitectureRoute
-  AuthenticatedAppDataTransferReferenceRoute: typeof AuthenticatedAppDataTransferReferenceRoute
   AuthenticatedAppGuidanceRoute: typeof AuthenticatedAppGuidanceRoute
   AuthenticatedAppGuidanceArchitectureRoute: typeof AuthenticatedAppGuidanceArchitectureRoute
   AuthenticatedAppHealthRoute: typeof AuthenticatedAppHealthRoute
   AuthenticatedAppIntegrationsRoute: typeof AuthenticatedAppIntegrationsRoute
   AuthenticatedAppOperationsRoute: typeof AuthenticatedAppOperationsRoute
   AuthenticatedAppPoliciesRoute: typeof AuthenticatedAppPoliciesRoute
-  AuthenticatedAppSalesRoute: typeof AuthenticatedAppSalesRoute
   AuthenticatedAppSettingsRoute: typeof AuthenticatedAppSettingsRoute
   AuthenticatedAppWalletRoute: typeof AuthenticatedAppWalletRoute
   AuthenticatedAppIndexRoute: typeof AuthenticatedAppIndexRoute
@@ -1018,8 +977,6 @@ interface AuthenticatedAppRouteChildren {
 
 const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
   AuthenticatedAppArchitectureRoute: AuthenticatedAppArchitectureRoute,
-  AuthenticatedAppDataTransferReferenceRoute:
-    AuthenticatedAppDataTransferReferenceRoute,
   AuthenticatedAppGuidanceRoute: AuthenticatedAppGuidanceRoute,
   AuthenticatedAppGuidanceArchitectureRoute:
     AuthenticatedAppGuidanceArchitectureRoute,
@@ -1027,7 +984,6 @@ const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
   AuthenticatedAppIntegrationsRoute: AuthenticatedAppIntegrationsRoute,
   AuthenticatedAppOperationsRoute: AuthenticatedAppOperationsRoute,
   AuthenticatedAppPoliciesRoute: AuthenticatedAppPoliciesRoute,
-  AuthenticatedAppSalesRoute: AuthenticatedAppSalesRoute,
   AuthenticatedAppSettingsRoute: AuthenticatedAppSettingsRoute,
   AuthenticatedAppWalletRoute: AuthenticatedAppWalletRoute,
   AuthenticatedAppIndexRoute: AuthenticatedAppIndexRoute,
