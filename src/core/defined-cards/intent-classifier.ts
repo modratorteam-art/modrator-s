@@ -96,6 +96,12 @@ export class DeterministicMockClassifierModel implements IIntentClassifierModel 
   }
 }
 
+export const PRODUCT_REQUIRED_INTENTS = new Set<IntentId>([
+  "product_inquiry",
+  "purchase_intent",
+  "order_creation",
+]);
+
 export function evaluateRoutingGate(input: {
   primaryIntent: IntentId | "clarification_needed";
   intentConfidence: number;
@@ -111,6 +117,7 @@ export function evaluateRoutingGate(input: {
     input.intentConfidence >= MIN_ROUTING_CONFIDENCE;
   const productOk = validProductId && input.productConfidence >= MIN_ROUTING_CONFIDENCE;
 
+  if (intentOk && !PRODUCT_REQUIRED_INTENTS.has(input.primaryIntent as IntentId)) return { routingDecision: "route_to_intent", inquiryType: null };
   if (intentOk && productOk) return { routingDecision: "route_to_intent", inquiryType: null };
   if (!intentOk && !productOk) {
     return { routingDecision: "route_to_inquiry", inquiryType: "clarify_both" };

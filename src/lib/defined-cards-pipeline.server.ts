@@ -184,6 +184,98 @@ const classifierSchema = z.object({
 
 const draftOutputSchema = z.object({ reply: z.string().max(4000) });
 
+export function logAiValidationIssue(node: "I01" | "P00" | "D01" | "R02", reason: string, rawText: string, extra?: Record<string, unknown>): void {
+  console.warn("[defined-cards][ai-validation]", { node, reason, rawSnippet: rawText.slice(0, 300), ...(extra ?? {}) });
+}
+
+export function clamp01(value: unknown): number | null {
+  const number = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+  return Number.isFinite(number) ? Math.max(0, Math.min(1, number)) : null;
+}
+
+export function toNullableString(value: unknown, max: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || ["null", "none", "n/a"].includes(trimmed.toLowerCase())) return null;
+  return trimmed.slice(0, max);
+}
+
+export function toPositiveIntOrNull(value: unknown): number | null {
+  const number = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+  return Number.isInteger(number) && number >= 1 && number <= 999 ? number : null;
+}
+
+export function toFlexibleBoolean(value: unknown): boolean {
+  if (value === true) return true;
+  if (typeof value !== "string") return false;
+  return ["true", "yes", "نعم", "1"].includes(value.trim().toLowerCase());
+}
+
+export function toFlexibleStringArray(value: unknown, maxItems: number, maxLen: number): string[] {
+  const values = Array.isArray(value) ? value : typeof value === "string" ? value.split(",") : [];
+  return values.filter((item): item is string => typeof item === "string").map((item) => item.trim().slice(0, maxLen)).filter(Boolean).slice(0, maxItems);
+}
+
+type RawObject = Record<string, unknown>;
+const asRawObject = (value: unknown): RawObject => value && typeof value === "object" && !Array.isArray(value) ? value as RawObject : {};
+
+export function normalizeAndParseClassifier(rawText: string, catalogProductIds: string[]): ReceptionOutput extends never ? never : {
+  primaryIntent: (typeof INTENT_IDS)[number] | "clarification_needed"; confidence: number; productId: string | null; productConfidence: number; routingDecision: "route_to_intent" | "route_to_inquiry"; inquiryType: "clarify_product" | "clarify_intent" | "clarify_both" | null; customerGoal: string; sentiment: "positive" | "neutral" | "frustrated" | "urgent"; matchedSignals: string[]; clarificationReason?: "ambiguous_intent" | "ambiguous_product" | "conflicting_signals" | "insufficient_context";
+} {
+  let raw: unknown;
+  try { raw = extractJson(rawText); } catch (error) { logAiValidationIssue("I01", "INVALID_JSON", rawText); throw error; }
+  const value = asRawObject(raw);
+  const primaryIntent = (toNullableString(value["primaryIntent"] ?? value["intent"], 80)?.toLowerCase() ?? "clarification_needed") as (typeof INTENT_IDS)[number] | "clarification_needed";
+  const productId = toNullableString(value["productId"], 120);
+  const intentValue = clamp01(value["confidence"]) ?? 0;
+  const productConfidence = productId === null ? 0 : (clamp01(value["productConfidence"]) ?? 0);
+  const sentimentMap: Record<string, "positive" | "neutral" | "frustrated" | "urgent"> = { angry: "frustrated", negative: "frustrated", upset: "frustrated", happy: "positive", excited: "positive", calm: "neutral" };
+  const sentimentRaw = toNullableString(value["sentiment"], 30)?.toLowerCase() ?? "neutral";
+  const sentiment = sentimentMap[sentimentRaw] ?? (["positive", "neutral", "frustrated", "urgent"].includes(sentimentRaw) ? sentimentRaw : "neutral") as "positive" | "neutral" | "frustrated" | "urgent";
+  const reasonRaw = toNullableString(value["clarificationReason"], 50)?.toLowerCase();
+  const clarificationReason: "ambiguous_intent" | "ambiguous_product" | "conflicting_signals" | "insufficient_context" | null = ["ambiguous_intent", "ambiguous_product", "conflicting_signals", "insufficient_context"].includes(reasonRaw ?? "") ? reasonRaw as "ambiguous_intent" | "ambiguous_product" | "conflicting_signals" | "insufficient_context" : null;
+  const parsed = { primaryIntent, confidence: intentValue, productId, productConfidence, ...evaluateRoutingGate({ primaryIntent: primaryIntent as (typeof INTENT_IDS)[number] | "clarification_needed", intentConfidence: intentValue, productId, productConfidence, catalogProductIds }), customerGoal: toNullableString(value["customerGoal"], 500) ?? "تحديد طلب العميل", sentiment, matchedSignals: toFlexibleStringArray(value["matchedSignals"], 20, 120), ...(clarificationReason ? { clarificationReason } : {}) };
+  const checked = classifierSchema.safeParse(parsed);
+  if (!checked.success) { logAiValidationIssue("I01", "INVALID_OUTPUT", rawText, { issues: checked.error.issues }); throw new Error("I01_INVALID_OUTPUT"); }
+  return parsed;
+}
+
+export function normalizeAndParsePlanner(rawText: string): PlannerOutput {
+  let raw: unknown; try { raw = extractJson(rawText); } catch (error) { logAiValidationIssue("P00", "INVALID_OUTPUT", rawText); throw error; }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) { logAiValidationIssue("P00", "INVALID_OUTPUT", rawText); throw new Error("P00_INVALID_OUTPUT"); }
+  const value = asRawObject(raw);
+  const requestedRaw = toFlexibleStringArray(value["requestedData"], REQUESTABLE_DATA_KEYS.length, 80);
+  const requestedData = [...new Set(requestedRaw.filter((item): item is PlannerOutput["requestedData"][number] => (REQUESTABLE_DATA_KEYS as readonly string[]).includes(item)))];
+  const helperRaw = toFlexibleStringArray(value["helperCardIds"], MAX_HELPER_CARDS, 80);
+  const helperCardIds = [...new Set(helperRaw.filter(isValidCardId))].slice(0, MAX_HELPER_CARDS) as CardId[];
+  if (requestedData.length !== requestedRaw.length || helperCardIds.length !== helperRaw.length) logAiValidationIssue("P00", "FILTERED_INVALID_ITEMS", rawText, { droppedRequestedData: requestedRaw.length - requestedData.length, droppedHelperCardIds: helperRaw.length - helperCardIds.length });
+  const fields = asRawObject(value["extractedFields"]);
+  const normalized: PlannerOutput = { requestedData, helperCardIds, wantsProductImages: toFlexibleBoolean(value["wantsProductImages"]), extractedFields: { recipientName: toNullableString(fields["recipientName"], 160), phoneNumber: toNullableString(fields["phoneNumber"], 40), shippingAddress: toNullableString(fields["shippingAddress"], 320), governorate: toNullableString(fields["governorate"], 120), quantity: toPositiveIntOrNull(fields["quantity"]), variantHint: toNullableString(fields["variantHint"], 160), complaintDetails: toNullableString(fields["complaintDetails"], 500), orderTrackingNumber: toNullableString(fields["orderTrackingNumber"], 120) }, planningReason: toNullableString(value["planningReason"], 1000) ?? "" };
+  plannerOutputSchema.parse(normalized);
+  return normalized;
+}
+
+export function normalizeAndParseDecider(rawText: string): DecisionOutput {
+  let raw: unknown; try { raw = extractJson(rawText); } catch (error) { logAiValidationIssue("D01", "INVALID_OUTPUT", rawText); throw error; }
+  const value = asRawObject(raw);
+  const decision = toNullableString(value["decision"], 80)?.toLowerCase();
+  const allowed = ["answer_inquiry", "collect_order_data", "commit_order_request", "track_order_status", "clarify_details", "escalate_to_human"];
+  if (!decision || !allowed.includes(decision)) { logAiValidationIssue("D01", "INVALID_OUTPUT", rawText, { decision }); throw new Error("D01_INVALID_OUTPUT"); }
+  return decisionOutputSchema.parse({ decision, requiredNextStep: toNullableString(value["requiredNextStep"], 500) ?? "", missingDataFields: toFlexibleStringArray(value["missingDataFields"], 20, 120), reason: toNullableString(value["reason"], 1000) ?? "", escalationReason: toNullableString(value["escalationReason"], 500) });
+}
+
+export function parseDraftReply(rawText: string): string | null {
+  try {
+    const parsed = draftOutputSchema.safeParse(extractJson(rawText));
+    if (!parsed.success || !parsed.data.reply.trim()) { logAiValidationIssue("R02", "INVALID_DRAFT_OUTPUT", rawText); return null; }
+    return parsed.data.reply.trim();
+  } catch {
+    const trimmed = rawText.trim();
+    if (trimmed && !trimmed.startsWith("{") && !trimmed.startsWith("[")) { logAiValidationIssue("R02", "PLAIN_TEXT_FALLBACK", rawText); return trimmed; }
+    logAiValidationIssue("R02", "INVALID_DRAFT_OUTPUT", rawText); return null;
+  }
+}
+
 const normalize = (value: string) =>
   normalizeEgyptianArabic(value)
     .replace(/[ـ\u064B-\u065F]/g, "")
@@ -295,8 +387,8 @@ function createAiClassifier(
       } catch {
         parsedJsonValue = null;
       }
-      const parsed = classifierSchema.safeParse(parsedJsonValue);
-      if (!parsed.success) {
+      const parsed = normalizeAndParseClassifier(rawText, catalogProducts.map((product) => product.id));
+      if (!parsed) {
         return {
           primaryIntent: "clarification_needed",
           confidence: 0,
@@ -311,29 +403,29 @@ function createAiClassifier(
           clarificationReason: "insufficient_context",
         };
       }
-      const value = parsed.data;
+      const value = parsed;
       const routing = evaluateRoutingGate({
-        primaryIntent: value.primaryIntent as ReceptionOutput["status"] extends never
+        primaryIntent: value["primaryIntent"] as ReceptionOutput["status"] extends never
           ? never
           : (typeof INTENT_IDS)[number] | "clarification_needed",
-        intentConfidence: value.confidence,
-        productId: value.productId,
-        productConfidence: value.productConfidence,
+        intentConfidence: value["confidence"],
+        productId: value["productId"],
+        productConfidence: value["productConfidence"],
         catalogProductIds: catalogProducts.map((product) => product.id),
       });
-      const matchedProduct = catalogProducts.find((product) => product.id === value.productId);
+      const matchedProduct = catalogProducts.find((product) => product.id === value["productId"]);
       return {
-        primaryIntent: value.primaryIntent as (typeof INTENT_IDS)[number] | "clarification_needed",
-        confidence: value.confidence,
-        productId: value.productId,
-        productConfidence: value.productConfidence,
+        primaryIntent: value["primaryIntent"] as (typeof INTENT_IDS)[number] | "clarification_needed",
+        confidence: value["confidence"],
+        productId: value["productId"],
+        productConfidence: value["productConfidence"],
         routingDecision: routing.routingDecision,
         inquiryType: routing.inquiryType,
-        customerGoal: value.customerGoal,
-        sentiment: value.sentiment,
+        customerGoal: value["customerGoal"],
+        sentiment: value["sentiment"],
         intendedProductHint: matchedProduct?.name ?? null,
-        matchedSignals: value.matchedSignals,
-        ...(value.clarificationReason ? { clarificationReason: value.clarificationReason } : {}),
+        matchedSignals: value["matchedSignals"],
+        ...(value["clarificationReason"] ? { clarificationReason: value["clarificationReason"] } : {}),
       };
     },
   };
@@ -343,7 +435,7 @@ function createAiPlanner(scope: BillScope, keyBase: string): NonNullable<Pipelin
   return { async plan(input) {
     const instructions = buildPlannerInstructions({ primaryIntent: input.primaryIntent, primaryCardNameAr: input.primaryCardNameAr, primaryCardInstructions: input.primaryCardInstructions, helperCards: input.helperCardCandidates.map((card) => ({ id: card.id, nameAr: card.nameAr, description: card.description })) });
     const raw = await aiText(scope, `${keyBase}:plan`, instructions, JSON.stringify(input), { input: 2400, output: 700 });
-    const parsed = plannerOutputSchema.parse(extractJson(raw));
+    const parsed = normalizeAndParsePlanner(raw);
     return {
       ...parsed,
       helperCardIds: parsed.helperCardIds.filter(isValidCardId),
@@ -354,7 +446,7 @@ function createAiPlanner(scope: BillScope, keyBase: string): NonNullable<Pipelin
 function createAiDecider(scope: BillScope, keyBase: string): NonNullable<PipelineDependencies["decider"]> {
   return { async decide(input) {
     const raw = await aiText(scope, `${keyBase}:decide`, input.instructions, input.prompt, { input: 3000, output: 500 });
-    return decisionOutputSchema.parse(extractJson(raw));
+    return normalizeAndParseDecider(raw);
   } };
 }
 
@@ -1149,11 +1241,9 @@ export async function runDefinedCardsPipeline(
     matchedProduct,
     orderState,
   });
-  const rawDraft = stripLinks((await drafter.draft(draftRequest)).text).trim();
-  let draftJsonValue: unknown;
-  try { draftJsonValue = extractJson(rawDraft); } catch { draftJsonValue = null; }
-  const parsedDraft = draftOutputSchema.safeParse(draftJsonValue);
-  if (!parsedDraft.success) {
+  const rawDraft = (await drafter.draft(draftRequest)).text;
+  const parsedReply = parseDraftReply(rawDraft);
+  if (!parsedReply) {
     return {
       outcome: "fallback",
       reply: FALLBACK,
@@ -1169,7 +1259,7 @@ export async function runDefinedCardsPipeline(
       orderCommitted,
     };
   }
-  let candidate = stripLinks(parsedDraft.data.reply).trim();
+  let candidate = stripLinks(parsedReply).trim();
 
   if (decision.actionType === "escalate_to_human") {
     const check = verifyClaims(candidate, factPack);

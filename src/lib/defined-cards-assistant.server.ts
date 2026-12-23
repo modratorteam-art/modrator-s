@@ -2,7 +2,7 @@ import { streamText } from "ai";
 import { extractJson } from "@/core/ai/json";
 import {
   ASSISTANT_EXTRACTION_PROMPT,
-  assistantDistributionPlanSchema,
+  parseAssistantPlanFlexible,
   safeAppendInstruction,
   type AssistantDistributionPlan,
   type ExtractedInstructionRule,
@@ -24,12 +24,16 @@ function hashOfText(text: string): string {
 }
 
 function parseAssistantPlan(text: string): AssistantDistributionPlan {
-  const raw = extractJson(text);
-  const parsed = assistantDistributionPlanSchema.safeParse(raw);
-  if (!parsed.success) throw new Error("تعذر التحقق من خطة توزيع التعليمات");
-  return {
-    rules: parsed.data.rules.filter((rule) => isValidCardId(rule.cardId)),
-  };
+  let raw: unknown;
+  try {
+    raw = extractJson(text);
+  } catch (error) {
+    console.warn("[defined-cards][ai-validation]", { node: "A02", reason: "INVALID_JSON", rawSnippet: text.slice(0, 300) });
+    throw error;
+  }
+  const parsed = parseAssistantPlanFlexible(raw);
+  if (parsed.droppedCount > 0) console.warn("[defined-cards][ai-validation]", { node: "A02", reason: "FILTERED_INVALID_RULES", droppedCount: parsed.droppedCount, issues: parsed.issues.slice(0, 10) });
+  return { rules: parsed.rules.filter((rule) => isValidCardId(rule.cardId)) };
 }
 
 export async function extractMerchantInstructions(

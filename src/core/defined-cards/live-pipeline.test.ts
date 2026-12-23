@@ -334,10 +334,17 @@ describe("Defined Cards live pipeline safety", () => {
     expect(result.decision).toBe("escalate_to_human");
   });
 
-  it("falls back safely when R02 output is not valid structured JSON", async () => {
-    const result = await run("السيروم ده بكام؟", "نص حر بلا JSON");
+  it("accepts direct Arabic R02 text and still strips links", async () => {
+    const result = await run("السيروم ده بكام؟", "السعر 220 جنيه https://example.com");
+    expect(result.outcome).toBe("reply");
+    expect(result.reply).toContain("السعر 220 جنيه");
+    expect(result.reply).not.toContain("http");
+  });
+
+  it("falls back safely when R02 output is broken JSON", async () => {
+    const result = await run("السيروم ده بكام؟", "{broken json");
     expect(result.outcome).toBe("fallback");
-    expect(result.reply).not.toContain("نص حر");
+    expect(result.reply).not.toContain("broken");
   });
 
   it("replaces an invented 999 EGP price before returning the reply", async () => {

@@ -24,7 +24,7 @@ export const DRAFT_RULES = [
   '{ "reply": "..." }',
   "القرار صادر مسبقًا من D01؛ صغ الرد فقط وفق بطاقة النية والبطاقات المساعدة وحزمة الحقائق الموثقة وحالة حفظ الطلب.",
   "يُمنع قول «تم تسجيل الطلب» إلا إذا كان orderState.committed === true. يُمنع ذكر سعر أو تكلفة شحن غير موجودين حرفيًا في FactPack. لا تكتب روابط.",
-  "اكتب reply ردًا واحدًا قصيرًا بالعامية المصرية. إذا كانت بيانات الطلب ناقصة فاسأل عن الناقص فقط.",
+  "اكتب reply ردًا واحدًا قصيرًا بالعامية المصرية فقط، دون روابط أو نصوص تقنية. إذا كانت بيانات الطلب ناقصة فاسأل عن الناقص فقط.",
 ].join("\n");
 
 export const ALLOWED_CLASSIFIER_INTENTS = [...INTENT_IDS, "clarification_needed"] as const;
@@ -60,7 +60,7 @@ export function buildPlannerInstructions(params: {
 requestedData يجب أن يحتوي فقط على أنواع البيانات اللازمة للرسالة الحالية من القائمة: ${REQUESTABLE_DATA_KEYS.join(", ")}؛ ممنوع طلب بيانات لا تحتاجها الرسالة الحالية.
 helperCardIds من 0 إلى 3 معرفات من القائمة المتاحة فقط، وإلا []. لا تضف بطاقة من عندك.
 wantsProductImages صحيح فقط إذا طلب العميل صور المنتج في رسالته الحالية.
-extractedFields كائن بالحقول الثمانية recipientName, phoneNumber, shippingAddress, governorate, quantity, variantHint, complaintDetails, orderTrackingNumber، وقيمة null لما لم يرد في الرسالة الحالية.`;
+extractedFields كائن بالحقول الثمانية recipientName, phoneNumber, shippingAddress, governorate, quantity, variantHint, complaintDetails, orderTrackingNumber؛ يمكن إغفال المفاتيح الفارغة أو إرسالها null، وquantity عدد صحيح >= 1 أو null. wantsProductImages قيمة true | false. requestedData من REQUESTABLE_DATA_KEYS فقط وhelperCardIds من 0 إلى 3 معرفات من القائمة المتاحة فقط. مثال: {"requestedData":["product_details"],"helperCardIds":[],"wantsProductImages":false,"extractedFields":{"quantity":null},"planningReason":"تحديد البيانات اللازمة"}.`;
 }
 
 export const DECISION_PROMPT_TEMPLATE = `النية: <النية المعتمدة>\nالبطاقات المساعدة: <البطاقات المطلوبة فقط>\nالبيانات المستخرجة فعليًا: <البيانات>\nحالة النواقص والاكتمال المحسوبة برمجيًا: <الحالة>\nآخر الرسائل: <آخر 10 رسائل>\nرسالة العميل الحالية: <الرسالة>`;
@@ -68,7 +68,7 @@ export const DECISION_PROMPT_TEMPLATE = `النية: <النية المعتمد�
 export function buildDecisionInstructions(): string {
   return `أنت عقدة التحليل واتخاذ القرار D01. أعد JSON صالحًا فقط بالحقول decision, requiredNextStep, missingDataFields, reason, escalationReason.
 decision إحدى القيم: answer_inquiry | collect_order_data | commit_order_request | track_order_status | clarify_details | escalate_to_human.
-التزم تمامًا ببطاقة النية والبطاقات المساعدة والبيانات المستخرجة فقط. لا تصدر commit_order_request إلا عند اكتمال بيانات الطلب في نية order_creation. لا تخترع بيانات أو أسعارًا.`;
+التزم تمامًا ببطاقة النية والبطاقات المساعدة والبيانات المستخرجة فقط. missingDataFields تقبل [] وescalationReason تقبل null. مثال: {"decision":"answer_inquiry","requiredNextStep":"الرد بالمعلومات","missingDataFields":[],"reason":"البيانات كافية","escalationReason":null}. لا تصدر commit_order_request إلا عند اكتمال بيانات الطلب في نية order_creation. لا تخترع بيانات أو أسعارًا.`;
 }
 
 export const DRAFT_PROMPT_TEMPLATE = [

@@ -35,6 +35,18 @@ describe("intent classification rules", () => {
     expect(evaluateRoutingGate({ primaryIntent: "product_inquiry", intentConfidence: 0.9, productId: "fake", productConfidence: 0.9, catalogProductIds: ["p1"] })).toEqual({ routingDecision: "route_to_inquiry", inquiryType: "clarify_product" });
   });
 
+  it("routes non-product intents without requiring a product", () => {
+    for (const primaryIntent of ["greeting", "general_topics", "shipping_policy", "warranty_policy", "complaints", "order_tracking"] as const) {
+      expect(evaluateRoutingGate({ primaryIntent, intentConfidence: 0.8, productId: null, productConfidence: 0 })).toEqual({ routingDecision: "route_to_intent", inquiryType: null });
+    }
+  });
+
+  it("still requires products for product-dependent intents", () => {
+    for (const primaryIntent of ["product_inquiry", "purchase_intent", "order_creation"] as const) {
+      expect(evaluateRoutingGate({ primaryIntent, intentConfidence: 0.9, productId: null, productConfidence: 0 })).toEqual({ routingDecision: "route_to_inquiry", inquiryType: "clarify_product" });
+    }
+  });
+
   it("classifies pure physical specifications as product_inquiry", async () => {
     const result = await classifyCustomerIntent({ text: "هو الكوتشي ده خاماته إيه وطريقة تنظيفه إزاي؟", recentMessages: [] });
     expect(result.status).toBe("resolved");

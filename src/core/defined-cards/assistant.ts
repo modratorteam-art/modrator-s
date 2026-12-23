@@ -36,9 +36,29 @@ export const ASSISTANT_EXTRACTION_PROMPT = `
 استخدم أحد معرفات البطاقات الـ12 التالية فقط:
 ${DEFINED_CARD_IDS.map((id) => `- ${id}: ${getCardDefinition(id).nameAr} — ${getCardDefinition(id).description}`).join("\n")}
 إذا لم ينطبق التوجيه بوضوح على بطاقة أخرى، أسقطه في card_general_topics.
-ممنوع اختراع معرفات أو بطاقات جديدة. أخرج JSON فقط بهذا الشكل:
+ممنوع اختراع معرفات أو بطاقات جديدة. كل عنصر يجب أن يحتوي cardId وrule وreason، دون نصوص خارج JSON. أخرج JSON فقط بهذا الشكل:
 {"rules":[{"cardId":"card_shipping_policy","rule":"قاعدة ذرية واضحة","reason":"سبب الربط"}]}
 `;
+
+export function parseAssistantPlanFlexible(raw: unknown): {
+  rules: ExtractedInstructionRule[];
+  droppedCount: number;
+  issues: string[];
+} {
+  const items = Array.isArray(raw) ? raw : raw && typeof raw === "object" && "rules" in raw && Array.isArray(raw.rules) ? raw.rules : null;
+  if (!items) throw new Error("تنسيق خطة توزيع التعليمات غير صالح");
+  const rules: ExtractedInstructionRule[] = [];
+  const issues: string[] = [];
+  let droppedCount = 0;
+  for (const [index, item] of items.entries()) {
+    const value = item && typeof item === "object" ? item as Record<string, unknown> : {};
+    const candidate = { cardId: typeof value["cardId"] === "string" ? value["cardId"].trim().toLowerCase() : "", rule: typeof value["rule"] === "string" ? value["rule"].trim() : "", reason: typeof value["reason"] === "string" && value["reason"].trim() ? value["reason"].trim() : "توجيه مضاف من نص التاجر" };
+    const parsed = extractedInstructionRuleSchema.safeParse(candidate);
+    if (!parsed.success) { droppedCount += 1; issues.push(`العنصر ${index + 1}: ${parsed.error.issues[0]?.message ?? "غير صالح"}`); }
+    else if (rules.length < 50) rules.push(parsed.data);
+  }
+  return { rules, droppedCount, issues };
+}
 
 function normalize(value: string): string {
   return value
