@@ -113,8 +113,8 @@ function draftJson(decision: string, reply: string) {
 
 type PlannerFields = { recipientName: string | null; phoneNumber: string | null; shippingAddress: string | null; governorate: string | null; quantity: number | null; variantHint: string | null; complaintDetails: string | null; orderTrackingNumber: string | null };
 const emptyFields: PlannerFields = { recipientName: null, phoneNumber: null, shippingAddress: null, governorate: null, quantity: null, variantHint: null, complaintDetails: null, orderTrackingNumber: null };
-function plannerFor(input: { wantsProductImages?: boolean; helperCardIds?: CardId[]; extractedFields?: PlannerFields } = {}) {
-  return { plan: async () => ({ requestedData: ["product_details", "variants_and_price", "shipping_regions", "shipping_policy_card", ...(input.wantsProductImages ? ["product_images"] : [])], helperCardIds: input.helperCardIds ?? [], wantsProductImages: input.wantsProductImages === true, extractedFields: input.extractedFields ?? emptyFields, planningReason: "اختبار" }) };
+function plannerFor(input: { wantsProductImages?: boolean; helperCardIds?: CardId[]; extractedFields?: PlannerFields; requestedData?: string[] } = {}) {
+  return { plan: async () => ({ requestedData: input.requestedData ?? ["product_details", "variants_and_price", "shipping_regions", "shipping_policy_card", ...(input.wantsProductImages ? ["product_images"] : [])], helperCardIds: input.helperCardIds ?? [], wantsProductImages: input.wantsProductImages === true, extractedFields: input.extractedFields ?? emptyFields, planningReason: "اختبار" }) };
 }
 function deciderFor(decision: string) {
   return { decide: async () => {
@@ -129,7 +129,7 @@ function run(
   draftText: string,
   recentMessages: Array<{ direction: "inbound" | "outbound"; body: string }> = [],
   classifier: IIntentClassifierModel = new DeterministicMockClassifierModel(),
-  options: { planner?: ReturnType<typeof plannerFor>; decision?: string } = {},
+  options: { planner?: ReturnType<typeof plannerFor>; decision?: string; mode?: "sandbox" | "live" } = {},
 ) {
   vi.mocked(orderService.createOrder).mockClear();
   return runDefinedCardsPipeline(
@@ -140,7 +140,7 @@ function run(
       messageId: "m1",
       messageText,
       recentMessages,
-      mode: "live",
+      mode: options.mode ?? "live",
     },
     {
       classifier,
@@ -427,5 +427,111 @@ describe("Defined Cards live pipeline safety", () => {
     expect(result.outcome).toBe("human");
     expect(result.reply).toBe(HUMAN_REPLY);
     expect(orderService.createOrder).not.toHaveBeenCalled();
+  });
+
+  it("does not load shipping regions or attach images when P00 does not request them", async () => {
+    const result = await run(
+      "السيروم ده بكام؟",
+      draftJson("answer_inquiry", "سعر السيروم 220 جنيه."),
+      [],
+      undefined,
+      { planner: plannerFor({ requestedData: ["product_details", "variants_and_price"] }) },
+    );
+    expect(result.attachments).toEqual([]);
+    expect(result.factPack.prices).not.toContain(35);
+  });
+
+  it("limits P00 helper cards to three and rejects primary or duplicate cards without adding cards", async () => {
+    const result = await run(
+      "السيروم ده بكام؟",
+      draftJson("answer_inquiry", "سعر السيروم 220 جنيه."),
+      [],
+      undefined,
+      {
+        planner: plannerFor({
+          helperCardIds: [
+            "card_shipping_policy",
+            "card_warranty_policy",
+            "card_offers_discounts",
+            "card_shipping_policy",
+            "card_product_inquiry",
+          ],
+        }),
+      },
+    );
+    expect(result.helperCards).toHaveLength(3);
+    expect(result.helperCards).not.toContain("card_purchase_intent");
+    expect(new Set(result.helperCards).size).toBe(result.helperCards.length);
+  });
+
+  it("does not commit commit_order_request in sandbox mode", async () => {
+    const result = await run(
+      "احجزلي سيروم",
+      draftJson("commit_order_request", "تم تسجيل طلبك."),
+      [],
+      baseClassifier({ primaryIntent: "order_creation" }),
+      {
+        mode: "sandbox",
+        decision: "commit_order_request",
+        planner: plannerFor({
+          extractedFields: {
+            recipientName: "أحمد محمد", phoneNumber: "01012345678", shippingAddress: "شارع البحر رقم 10",
+            governorate: "طنطا", quantity: 2, variantHint: null, complaintDetails: null, orderTrackingNumber: null,
+          },
+        }),
+      },
+    );
+    expect(orderService.createOrder).not.toHaveBeenCalled();
+    expect(result.orderCommitted).toBe(false);
+  });
+
+  it("does not commit commit_order_request outside order_creation intent", async () => {
+    const result = await run(
+      "عايز اشتري سيروم",
+      draftJson("commit_order_request", "تم تسجيل طلبك."),
+      [],
+      baseClassifier({ primaryIntent: "purchase_intent" }),
+      {
+        decision: "commit_order_request",
+        planner: plannerFor({
+          extractedFields: {
+            recipientName: "أحمد محمد", phoneNumber: "01012345678", shippingAddress: "شارع البحر رقم 10",
+            governorate: "طنطا", quantity: 2, variantHint: null, complaintDetails: null, orderTrackingNumber: null,
+          },
+        }),
+      },
+    );
+    expect(orderService.createOrder).not.toHaveBeenCalled();
+    expect(result.orderCommitted).toBe(false);
+  });
+
+  it("hands off safely when P00 or D01 fails", async () => {
+    const plannerFailure = await runDefinedCardsPipeline(
+      fixtureDb(),
+      { workspaceId: "w1", conversationId: "c1", messageId: "m1", messageText: "السيروم ده بكام؟", recentMessages: [], mode: "live" },
+      {
+        classifier: baseClassifier({}),
+        planner: { plan: async () => { throw new Error("planner failed"); } },
+        decider: deciderFor("answer_inquiry"),
+        drafter: { draft: async () => ({ text: draftJson("answer_inquiry", "مسودة") }) },
+        orders: orderService,
+      },
+    );
+    expect(plannerFailure.outcome).toBe("human");
+    expect(plannerFailure.reply).toBe(HUMAN_REPLY);
+
+    const deciderFailure = await runDefinedCardsPipeline(
+      fixtureDb(),
+      { workspaceId: "w1", conversationId: "c1", messageId: "m1", messageText: "السيروم ده بكام؟", recentMessages: [], mode: "live" },
+      {
+        classifier: baseClassifier({}),
+        planner: plannerFor(),
+        decider: { decide: async () => { throw new Error("decider failed"); } },
+        drafter: { draft: async () => ({ text: draftJson("answer_inquiry", "مسودة") }) },
+        orders: orderService,
+      },
+    );
+    expect(deciderFailure.outcome).toBe("human");
+    expect(deciderFailure.reply).toBe(HUMAN_REPLY);
   });
 });

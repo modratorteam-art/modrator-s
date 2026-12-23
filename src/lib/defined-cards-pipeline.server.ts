@@ -14,6 +14,7 @@ import {
   buildPlannerInstructions,
   buildDecisionInstructions,
   DECISION_PROMPT_TEMPLATE,
+  REQUESTABLE_DATA_KEYS,
 } from "@/core/defined-cards/prompts";
 import { routeCustomerIntent, type IntentRoutingResult } from "@/core/defined-cards/intent-router";
 import {
@@ -162,7 +163,7 @@ const extractedFieldsSchema = z.object({
 });
 
 const plannerOutputSchema = z.object({
-  requestedData: z.array(z.string()).max(7),
+  requestedData: z.array(z.enum(REQUESTABLE_DATA_KEYS)).max(REQUESTABLE_DATA_KEYS.length),
   helperCardIds: z.array(z.string().max(80)).max(MAX_HELPER_CARDS),
   wantsProductImages: z.boolean(), extractedFields: extractedFieldsSchema, planningReason: z.string().max(1000),
 });
@@ -1045,8 +1046,9 @@ export async function runDefinedCardsPipeline(
   decision = { ...baseDecision, actionType: guardedAction, requiredNextStep: decisionOutput.requiredNextStep, missingDataFields: decisionOutput.missingDataFields, decisionReason: decisionOutput.reason };
   decisionLabel = decision.actionType;
 
-  const shippingCardText =
-    context.cards.find((c) => c.cardId === "card_shipping_policy" && c.isActive)?.instructions ?? "";
+  const shippingCardText = planned.requestedData.includes("shipping_policy_card")
+    ? (context.cards.find((c) => c.cardId === "card_shipping_policy" && c.isActive)?.instructions ?? "")
+    : "";
   const normalizedShippingText = normalizeDigits(shippingCardText);
   const shippingFacts: FactPack = {
     prices: context.regions
