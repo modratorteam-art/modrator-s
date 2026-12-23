@@ -116,9 +116,9 @@ function FilterButton({ active, onClick, children }: { active: boolean; onClick:
   return <Button type="button" size="sm" variant={active ? "default" : "outline"} onClick={onClick} className="max-w-full gap-1.5">{children}</Button>;
 }
 
-function NodeCard({ node, prompts }: { node: ArchitectureNode; prompts: { classifier: string; drafterInstructions: string; drafterPromptTemplate: string; assistant: string; factsGuard: string; draftRules: string } }) {
+function NodeCard({ node, prompts }: { node: ArchitectureNode; prompts: { classifier: string; planner: string; decision: string; drafterInstructions: string; drafterPromptTemplate: string; assistant: string; factsGuard: string; draftRules: string } }) {
   const [open, setOpen] = useState(false);
-  const prompt = node.promptSource === "classifier" ? prompts.classifier : node.promptSource === "drafter" ? `${prompts.drafterInstructions}\n\n${prompts.drafterPromptTemplate}` : node.promptSource === "assistant" ? prompts.assistant : null;
+  const prompt = node.promptSource === "classifier" ? prompts.classifier : node.promptSource === "planner" ? prompts.planner : node.promptSource === "decision" ? prompts.decision : node.promptSource === "drafter" ? `${prompts.drafterInstructions}\n\n${prompts.drafterPromptTemplate}` : node.promptSource === "assistant" ? prompts.assistant : null;
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="min-w-0 overflow-hidden rounded-xl border border-border bg-card">
       <CollapsibleTrigger asChild>

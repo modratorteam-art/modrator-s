@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DeterministicMockClassifierModel } from "./intent-classifier";
 import { runDefinedCardsPipeline } from "@/lib/defined-cards-pipeline.server";
 import { CLARIFY_BOTH_REPLY, CLARIFY_INTENT_REPLY, CLARIFY_PRODUCT_REPLY, HUMAN_REPLY } from "./prompts";
-import type { ClassifierRawOutput, IIntentClassifierModel } from "./types";
+import type { ClassifierRawOutput, IIntentClassifierModel, CardId } from "./types";
 import type { IOrderExecutionService } from "./interfaces";
 
 type Row = Record<string, any>;
@@ -107,7 +107,21 @@ const orderService: IOrderExecutionService = {
 };
 
 function draftJson(decision: string, reply: string) {
-  return JSON.stringify({ decision, reply, escalationReason: null });
+  void decision;
+  return JSON.stringify({ reply });
+}
+
+type PlannerFields = { recipientName: string | null; phoneNumber: string | null; shippingAddress: string | null; governorate: string | null; quantity: number | null; variantHint: string | null; complaintDetails: string | null; orderTrackingNumber: string | null };
+const emptyFields: PlannerFields = { recipientName: null, phoneNumber: null, shippingAddress: null, governorate: null, quantity: null, variantHint: null, complaintDetails: null, orderTrackingNumber: null };
+function plannerFor(input: { wantsProductImages?: boolean; helperCardIds?: CardId[]; extractedFields?: PlannerFields } = {}) {
+  return { plan: async () => ({ requestedData: ["product_details", "variants_and_price", "shipping_regions", "shipping_policy_card", ...(input.wantsProductImages ? ["product_images"] : [])], helperCardIds: input.helperCardIds ?? [], wantsProductImages: input.wantsProductImages === true, extractedFields: input.extractedFields ?? emptyFields, planningReason: "اختبار" }) };
+}
+function deciderFor(decision: string) {
+  return { decide: async () => {
+    const allowed = ["answer_inquiry", "collect_order_data", "commit_order_request", "track_order_status", "clarify_details", "escalate_to_human"] as const;
+    const safeDecision = allowed.includes(decision as (typeof allowed)[number]) ? decision as (typeof allowed)[number] : "answer_inquiry";
+    return { decision: safeDecision, requiredNextStep: "الخطوة التالية", missingDataFields: [], reason: "اختبار", escalationReason: null };
+  } };
 }
 
 function run(
@@ -115,6 +129,7 @@ function run(
   draftText: string,
   recentMessages: Array<{ direction: "inbound" | "outbound"; body: string }> = [],
   classifier: IIntentClassifierModel = new DeterministicMockClassifierModel(),
+  options: { planner?: ReturnType<typeof plannerFor>; decision?: string } = {},
 ) {
   vi.mocked(orderService.createOrder).mockClear();
   return runDefinedCardsPipeline(
@@ -129,6 +144,8 @@ function run(
     },
     {
       classifier,
+      planner: options.planner ?? plannerFor(),
+      decider: deciderFor(options.decision ?? "answer_inquiry"),
       drafter: { draft: async () => ({ text: draftText }) },
       orders: orderService,
     },
@@ -148,7 +165,9 @@ function runWithClassifier(messageText: string, classifier: IIntentClassifierMod
     },
     {
       classifier,
-      drafter: { draft: async () => ({ text: draftJson("answer_inquiry", "مسودة") }) },
+      planner: plannerFor(),
+      decider: deciderFor("answer_inquiry"),
+      drafter: { draft: async () => ({ text: JSON.stringify({ reply: "مسودة" }) }) },
       orders: orderService,
     },
   );
@@ -167,9 +186,6 @@ function baseClassifier(overrides: Partial<ClassifierRawOutput>): IIntentClassif
       sentiment: "neutral",
       intendedProductHint: "سيروم",
       matchedSignals: [],
-      helperCardIds: [],
-      wantsProductImages: false,
-      extractedFields: {},
       ...overrides,
     }),
   };
@@ -194,6 +210,9 @@ describe("Defined Cards live pipeline safety", () => {
     const result = await run(
       "عايز اشتري سيروم اتنين ورقمي 01012345678",
       draftJson("collect_order_data", "ممكن تبعت اسمك والعنوان بالتفصيل والمحافظة عشان نكمل البيانات؟"),
+      [],
+      undefined,
+      { decision: "collect_order_data" },
     );
     expect(result.decision).toBe("collect_order_data");
     expect(result.reply).toContain("اسمك");
@@ -205,6 +224,9 @@ describe("Defined Cards live pipeline safety", () => {
     const result = await run(
       "احجزلي سيروم عدد 2، اسمي أحمد محمد، رقم الموبايل 01012345678، المحافظة طنطا، عنواني شارع البحر رقم 10",
       draftJson("commit_order_request", "تم تسجيل طلبك رقم TEST والإجمالي 475 جنيه."),
+      [],
+      undefined,
+      { decision: "commit_order_request" },
     );
     expect(result.decision).toBe("commit_order_request");
     expect(result.orderCommitted).toBe(true);
@@ -215,32 +237,33 @@ describe("Defined Cards live pipeline safety", () => {
     const result = await run(
       "احجزلي سيروم",
       draftJson("commit_order_request", "تم تسجيل طلبك."),
+      [],
+      undefined,
+      { decision: "commit_order_request" },
     );
     expect(orderService.createOrder).not.toHaveBeenCalled();
     expect(result.orderCommitted).toBe(false);
   });
 
   it("passes helperCardIds from I01 through the planner guard to activated helpers", async () => {
-    const classifier = baseClassifier({ helperCardIds: ["card_shipping_policy"] });
     const result = await run(
       "السيروم ده بكام وبتشحنوا لطنطا؟",
       draftJson("answer_inquiry", "سعر السيروم 220 جنيه، والشحن لطنطا 35 جنيه."),
       [],
-      classifier,
+      undefined,
+      { planner: plannerFor({ helperCardIds: ["card_shipping_policy"] }) },
     );
     expect(result.helperCards).toContain("card_shipping_policy");
     expect(result.helperCards.length).toBeLessThanOrEqual(3);
   });
 
   it("rejects helper ids that are not available or duplicated", async () => {
-    const classifier = baseClassifier({
-      helperCardIds: ["card_shipping_policy", "card_shipping_policy", "card_purchase_intent"],
-    });
     const result = await run(
       "السيروم ده بكام؟",
       draftJson("answer_inquiry", "سعر السيروم 220 جنيه."),
       [],
-      classifier,
+      undefined,
+      { planner: plannerFor({ helperCardIds: ["card_shipping_policy", "card_shipping_policy", "card_purchase_intent"] }) },
     );
     expect(result.helperCards).toEqual(["card_shipping_policy"]);
   });
@@ -250,7 +273,8 @@ describe("Defined Cards live pipeline safety", () => {
       "وريني صور السيروم",
       draftJson("answer_inquiry", "دي صور السيروم."),
       [],
-      baseClassifier({ wantsProductImages: true }),
+      undefined,
+      { planner: plannerFor({ wantsProductImages: true }) },
     );
     expect(withImages.attachments.length).toBeGreaterThan(0);
 
@@ -258,7 +282,8 @@ describe("Defined Cards live pipeline safety", () => {
       "السيروم ده بكام؟",
       draftJson("answer_inquiry", "سعر السيروم 220 جنيه."),
       [],
-      baseClassifier({ wantsProductImages: false }),
+      undefined,
+      { planner: plannerFor({ wantsProductImages: false }) },
     );
     expect(withoutImages.attachments).toEqual([]);
   });
@@ -266,22 +291,16 @@ describe("Defined Cards live pipeline safety", () => {
   it("merges I01 extractedFields with prior history without overwriting valid values with null", async () => {
     const classifier = baseClassifier({
       primaryIntent: "order_creation",
-      extractedFields: {
-        recipientName: "أحمد محمد",
-        phoneNumber: "01012345678",
-        shippingAddress: "شارع البحر رقم 10",
-        governorate: "طنطا",
-        quantity: 2,
-        variantHint: null,
-        complaintDetails: null,
-        orderTrackingNumber: null,
-      },
     });
     const result = await run(
       "احجزلي سيروم",
       draftJson("commit_order_request", "تم تسجيل طلبك رقم TEST والإجمالي 475 جنيه."),
       [],
       classifier,
+      { planner: plannerFor({ extractedFields: {
+        recipientName: "أحمد محمد", phoneNumber: "01012345678", shippingAddress: "شارع البحر رقم 10",
+        governorate: "طنطا", quantity: 2, variantHint: null, complaintDetails: null, orderTrackingNumber: null,
+      } }), decision: "commit_order_request" },
     );
     expect(result.decision).toBe("commit_order_request");
     expect(result.orderCommitted).toBe(true);
@@ -292,6 +311,9 @@ describe("Defined Cards live pipeline safety", () => {
     const result = await run(
       "السيروم جالي مكسور وعايز اشتكيكم",
       draftJson("answer_inquiry", "سيتم حل المشكلة خلال يومين."),
+      [],
+      undefined,
+      { decision: "escalate_to_human" },
     );
     expect(result.decision).toBe("escalate_to_human");
     expect(result.outcome).toBe("human");
@@ -303,11 +325,10 @@ describe("Defined Cards live pipeline safety", () => {
   it("hands off to a human when R02 escalates", async () => {
     const result = await run(
       "السيروم ده بكام؟",
-      JSON.stringify({
-        decision: "escalate_to_human",
-        reply: "هحولك لفريق خدمة العملاء.",
-        escalationReason: "يحتاج مراجعة بشرية",
-      }),
+      JSON.stringify({ reply: "هحولك لفريق خدمة العملاء." }),
+      [],
+      undefined,
+      { decision: "escalate_to_human" },
     );
     expect(result.outcome).toBe("human");
     expect(result.decision).toBe("escalate_to_human");

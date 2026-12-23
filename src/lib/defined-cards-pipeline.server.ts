@@ -11,6 +11,9 @@ import {
   FALLBACK_REPLY as FALLBACK,
   HUMAN_REPLY,
   buildClassifierInstructions,
+  buildPlannerInstructions,
+  buildDecisionInstructions,
+  DECISION_PROMPT_TEMPLATE,
 } from "@/core/defined-cards/prompts";
 import { routeCustomerIntent, type IntentRoutingResult } from "@/core/defined-cards/intent-router";
 import {
@@ -22,7 +25,7 @@ import { analyzeAndExtractStageThree } from "@/core/defined-cards/extraction-ana
 import { consolidateEntities } from "@/core/defined-cards/entity-consolidator";
 import { extractUniversalEntities } from "@/core/defined-cards/entity-extractor";
 import { assembleCards } from "@/core/defined-cards/card-assembler";
-import { getAllowedHelperCards } from "@/core/defined-cards/registry";
+import { getAllowedHelperCards, getCardDefinition, isValidCardId } from "@/core/defined-cards/registry";
 import {
   DEFINED_CARD_IDS,
   INTENT_IDS,
@@ -90,8 +93,38 @@ export interface DraftRequest {
   prompt: string;
 }
 
+export interface PlannerInput {
+  messageText: string;
+  recentMessages: Array<{ direction: string; body: string }>;
+  primaryIntent: string;
+  primaryCardId: CardId;
+  primaryCardNameAr: string;
+  primaryCardInstructions: string;
+  matchedProduct: { id: string; name: string } | null;
+  helperCardCandidates: Array<{ id: CardId; nameAr: string; description: string }>;
+}
+
+export interface PlannerOutput {
+  requestedData: string[];
+  helperCardIds: CardId[];
+  wantsProductImages: boolean;
+  extractedFields: {
+    recipientName: string | null; phoneNumber: string | null; shippingAddress: string | null;
+    governorate: string | null; quantity: number | null; variantHint: string | null;
+    complaintDetails: string | null; orderTrackingNumber: string | null;
+  };
+  planningReason: string;
+}
+
+export type DecisionOutput = {
+  decision: "answer_inquiry" | "collect_order_data" | "commit_order_request" | "track_order_status" | "clarify_details" | "escalate_to_human";
+  requiredNextStep: string; missingDataFields: string[]; reason: string; escalationReason: string | null;
+};
+
 export interface PipelineDependencies {
   classifier?: IIntentClassifierModel;
+  planner?: { plan(input: PlannerInput): Promise<PlannerOutput> };
+  decider?: { decide(input: { instructions: string; prompt: string }): Promise<DecisionOutput> };
   drafter?: { draft(request: DraftRequest): Promise<{ text: string }> };
   orders?: IOrderExecutionService;
 }
@@ -121,50 +154,34 @@ const EMPTY_FACTS: FactPack = {
   deliveryPromise: null,
 };
 
-const extractedFieldsSchema = z
-  .object({
-    recipientName: z.string().max(160).nullable().optional(),
-    phoneNumber: z.string().max(40).nullable().optional(),
-    shippingAddress: z.string().max(320).nullable().optional(),
-    governorate: z.string().max(120).nullable().optional(),
-    quantity: z.number().int().min(1).max(999).nullable().optional(),
-    variantHint: z.string().max(160).nullable().optional(),
-    complaintDetails: z.string().max(500).nullable().optional(),
-    orderTrackingNumber: z.string().max(120).nullable().optional(),
-  })
-  .optional();
+const extractedFieldsSchema = z.object({
+  recipientName: z.string().max(160).nullable(), phoneNumber: z.string().max(40).nullable(),
+  shippingAddress: z.string().max(320).nullable(), governorate: z.string().max(120).nullable(),
+  quantity: z.number().int().min(1).max(999).nullable(), variantHint: z.string().max(160).nullable(),
+  complaintDetails: z.string().max(500).nullable(), orderTrackingNumber: z.string().max(120).nullable(),
+});
+
+const plannerOutputSchema = z.object({
+  requestedData: z.array(z.string()).max(7),
+  helperCardIds: z.array(z.string().max(80)).max(MAX_HELPER_CARDS),
+  wantsProductImages: z.boolean(), extractedFields: extractedFieldsSchema, planningReason: z.string().max(1000),
+});
+
+const decisionOutputSchema = z.object({
+  decision: z.enum(["answer_inquiry", "collect_order_data", "commit_order_request", "track_order_status", "clarify_details", "escalate_to_human"]),
+  requiredNextStep: z.string().max(500), missingDataFields: z.array(z.string().max(120)).max(20),
+  reason: z.string().max(1000), escalationReason: z.string().max(500).nullable(),
+});
 
 const classifierSchema = z.object({
-  primaryIntent: z.enum([...INTENT_IDS, "clarification_needed"] as [string, ...string[]]),
-  confidence: z.number().min(0).max(1),
-  productId: z.string().max(120).nullable(),
-  productConfidence: z.number().min(0).max(1),
-  routingDecision: z.enum(["route_to_intent", "route_to_inquiry"]),
-  inquiryType: z.enum(["clarify_product", "clarify_intent", "clarify_both"]).nullable(),
-  customerGoal: z.string().max(500),
-  sentiment: z.enum(["positive", "neutral", "frustrated", "urgent"]),
-  intendedProductHint: z.string().max(240).nullable().optional(),
-  matchedSignals: z.array(z.string().max(120)).max(20),
-  clarificationReason: z
-    .enum(["ambiguous_intent", "ambiguous_product", "conflicting_signals", "insufficient_context"])
-    .nullable()
-    .optional(),
-  helperCardIds: z.array(z.string().max(80)).max(MAX_HELPER_CARDS).optional().default([]),
-  wantsProductImages: z.boolean().optional().default(false),
-  extractedFields: extractedFieldsSchema,
+  primaryIntent: z.enum([...INTENT_IDS, "clarification_needed"] as [string, ...string[]]), confidence: z.number().min(0).max(1),
+  productId: z.string().max(120).nullable(), productConfidence: z.number().min(0).max(1),
+  routingDecision: z.enum(["route_to_intent", "route_to_inquiry"]), inquiryType: z.enum(["clarify_product", "clarify_intent", "clarify_both"]).nullable(),
+  customerGoal: z.string().max(500), sentiment: z.enum(["positive", "neutral", "frustrated", "urgent"]),
+  matchedSignals: z.array(z.string().max(120)).max(20), clarificationReason: z.enum(["ambiguous_intent", "ambiguous_product", "conflicting_signals", "insufficient_context"]).nullable().optional(),
 });
 
-const draftOutputSchema = z.object({
-  decision: z.enum([
-    "answer_inquiry",
-    "collect_order_data",
-    "commit_order_request",
-    "clarify_details",
-    "escalate_to_human",
-  ]),
-  reply: z.string().max(4000),
-  escalationReason: z.string().max(500).nullable().optional(),
-});
+const draftOutputSchema = z.object({ reply: z.string().max(4000) });
 
 const normalize = (value: string) =>
   normalizeEgyptianArabic(value)
@@ -236,15 +253,10 @@ function createAiClassifier(
   keyBase: string,
   catalogProducts: ClassifierProductCandidate[],
   receptionCardInstructions: string,
-  helperCards: Array<{ id: string; nameAr: string }>,
 ): IIntentClassifierModel {
   return {
     async classify(context) {
-      const instructions = buildClassifierInstructions(
-        catalogProducts,
-        receptionCardInstructions,
-        helperCards,
-      );
+      const instructions = buildClassifierInstructions(catalogProducts, receptionCardInstructions);
       const prompt = JSON.stringify(
         {
           currentMessage: context.text,
@@ -274,9 +286,6 @@ function createAiClassifier(
           intendedProductHint: null,
           matchedSignals: ["I01_UNAVAILABLE"],
           clarificationReason: "insufficient_context",
-          helperCardIds: [],
-          wantsProductImages: false,
-          extractedFields: {},
         };
       }
       let parsedJsonValue: unknown;
@@ -299,9 +308,6 @@ function createAiClassifier(
           intendedProductHint: null,
           matchedSignals: ["I01_INVALID_OUTPUT"],
           clarificationReason: "insufficient_context",
-          helperCardIds: [],
-          wantsProductImages: false,
-          extractedFields: {},
         };
       }
       const value = parsed.data;
@@ -315,10 +321,6 @@ function createAiClassifier(
         catalogProductIds: catalogProducts.map((product) => product.id),
       });
       const matchedProduct = catalogProducts.find((product) => product.id === value.productId);
-      const validHelperIds = new Set(helperCards.map((card) => card.id));
-      const helperCardIds = (value.helperCardIds ?? []).filter(
-        (id): id is CardId => validHelperIds.has(id) && DEFINED_CARD_IDS.includes(id as CardId),
-      );
       return {
         primaryIntent: value.primaryIntent as (typeof INTENT_IDS)[number] | "clarification_needed",
         confidence: value.confidence,
@@ -331,12 +333,28 @@ function createAiClassifier(
         intendedProductHint: matchedProduct?.name ?? null,
         matchedSignals: value.matchedSignals,
         ...(value.clarificationReason ? { clarificationReason: value.clarificationReason } : {}),
-        helperCardIds: [...new Set(helperCardIds)].slice(0, MAX_HELPER_CARDS),
-        wantsProductImages: value.wantsProductImages === true,
-        extractedFields: value.extractedFields ?? {},
       };
     },
   };
+}
+
+function createAiPlanner(scope: BillScope, keyBase: string): NonNullable<PipelineDependencies["planner"]> {
+  return { async plan(input) {
+    const instructions = buildPlannerInstructions({ primaryIntent: input.primaryIntent, primaryCardNameAr: input.primaryCardNameAr, primaryCardInstructions: input.primaryCardInstructions, helperCards: input.helperCardCandidates.map((card) => ({ id: card.id, nameAr: card.nameAr, description: card.description })) });
+    const raw = await aiText(scope, `${keyBase}:plan`, instructions, JSON.stringify(input), { input: 2400, output: 700 });
+    const parsed = plannerOutputSchema.parse(extractJson(raw));
+    return {
+      ...parsed,
+      helperCardIds: parsed.helperCardIds.filter(isValidCardId),
+    };
+  } };
+}
+
+function createAiDecider(scope: BillScope, keyBase: string): NonNullable<PipelineDependencies["decider"]> {
+  return { async decide(input) {
+    const raw = await aiText(scope, `${keyBase}:decide`, input.instructions, input.prompt, { input: 3000, output: 500 });
+    return decisionOutputSchema.parse(extractJson(raw));
+  } };
 }
 
 function createAiDrafter(
@@ -666,40 +684,22 @@ async function loadContext(
   const system =
     typeof workspaceResult.data?.system === "string" ? workspaceResult.data.system : null;
   if (!system) throw new Error("workspace_system_unavailable");
-  const [cards, productsResult, regionsResult] = await Promise.all([
+  const [cards, productsResult] = await Promise.all([
     getOrSeedStoreCards(db, workspaceId),
     db
       .from("catalog_items")
-      .select(
-        "id,name,price,description,image_url,image_urls,item_variants(id,name,price,stock,status,image_url)",
-      )
+      .select("id,name")
       .eq("workspace_id", workspaceId)
       .eq("system", system)
       .eq("status", "active")
       .limit(200),
-    db
-      .from("shipping_regions")
-      .select("id,name,price")
-      .eq("workspace_id", workspaceId)
-      .eq("system", system)
-      .order("name")
-      .limit(1000),
   ]);
-  for (const result of [productsResult, regionsResult]) {
-    if (result.error) throw new Error(result.error.message);
-  }
-  const regions = (
-    (regionsResult.data ?? []) as Array<{ id: string; name: string; price: number | string }>
-  ).map((region) => ({
-    id: region.id,
-    name: region.name,
-    price: asNumber(region.price) ?? 0,
-  }));
+  if (productsResult.error) throw new Error(productsResult.error.message);
   return {
     system,
     cards,
-    products: toCatalogProducts((productsResult.data ?? []) as CatalogRow[]),
-    regions,
+    products: (productsResult.data ?? []).map((row: { id: string; name: string }) => ({ id: row.id, name: row.name, price: null, variants: [], images: [], description: null })),
+    regions: [] as ShippingRegion[],
   };
 }
 
@@ -745,21 +745,14 @@ export async function runDefinedCardsPipeline(
       `dc:${messageKey}`,
       catalogProductCandidates,
       receptionCardInstructions,
-      helperCardCandidates,
     );
   let classifierProductHint: string | null = null;
   let classifierProductId: string | null = null;
-  let classifierHelperIds: CardId[] = [];
-  let classifierWantsImages = false;
-  let classifierExtracted: ReceptionOutput["extractedFields"] = undefined;
   const capturingClassifier: IIntentClassifierModel = {
     async classify(value) {
       const result = await classifier.classify(value);
       classifierProductHint = result.intendedProductHint;
       classifierProductId = result.productId;
-      classifierHelperIds = result.helperCardIds ?? [];
-      classifierWantsImages = result.wantsProductImages === true;
-      classifierExtracted = result.extractedFields;
       return result;
     },
   };
@@ -855,10 +848,26 @@ export async function runDefinedCardsPipeline(
     };
   }
 
-  const plan = planExecution(routing.reception, {
-    candidateHelpers: classifierHelperIds,
-    availableCards: activeCards,
-  });
+  const matchedProductForPlan = classifierProductId ? context.products.find((product) => product.id === classifierProductId) ?? null : null;
+  const planner = dependencies.planner ?? createAiPlanner(scope, `dc:${messageKey}`);
+  let planned: PlannerOutput;
+  try {
+    planned = await planner.plan({ messageText: params.messageText, recentMessages: recent, primaryIntent: intent, primaryCardId: primaryId, primaryCardNameAr: getCardDefinition(primaryId).nameAr, primaryCardInstructions: context.cards.find((card) => card.cardId === primaryId)?.instructions ?? "", matchedProduct: matchedProductForPlan ? { id: matchedProductForPlan.id, name: matchedProductForPlan.name } : null, helperCardCandidates: getAllowedHelperCards().filter((card) => card.id !== primaryId && helperCardCandidates.some((candidate) => candidate.id === card.id)).map((card) => ({ id: card.id, nameAr: card.nameAr, description: card.description })) });
+  } catch {
+    return { outcome: "human", reply: HUMAN_REPLY, intent, confidence, primaryCard, helperCards, decision: "escalate_to_human", factPack, attachments, issues, totalMs: Date.now() - started, orderCommitted };
+  }
+  const needsProductDetails = planned.requestedData.some((key) => ["product_details", "variants_and_price", "product_images"].includes(key));
+  if (needsProductDetails && matchedProductForPlan) {
+    const detailResult = await adminDb.from("catalog_items").select("id,name,price,description,image_url,image_urls,item_variants(id,name,price,stock,status,image_url)").eq("workspace_id", params.workspaceId).eq("system", context.system).eq("id", matchedProductForPlan.id).maybeSingle();
+    if (detailResult.error) throw new Error(detailResult.error.message);
+    if (detailResult.data) context.products = toCatalogProducts([detailResult.data as CatalogRow]);
+  }
+  if (planned.requestedData.includes("shipping_regions")) {
+    const regionsResult = await adminDb.from("shipping_regions").select("id,name,price").eq("workspace_id", params.workspaceId).eq("system", context.system).order("name").limit(1000);
+    if (regionsResult.error) throw new Error(regionsResult.error.message);
+    context.regions = (regionsResult.data ?? []).map((region: { id: string; name: string; price: number | string }) => ({ id: region.id, name: region.name, price: asNumber(region.price) ?? 0 }));
+  }
+  const plan = planExecution(routing.reception, { candidateHelpers: planned.helperCardIds, availableCards: activeCards });
   primaryCard = plan.primaryCardId;
   const helperCardIds = plan.contextualHelperCards.map((card) => card.cardId);
   helperCards = helperCardIds;
@@ -889,8 +898,8 @@ export async function runDefinedCardsPipeline(
     signals: { ...analysis.entities.signals },
   };
 
-  // دمج استخراج I01 للرسالة الحالية دون استبدال قيمة صالحة سابقة بـ null.
-  const ef = classifierExtracted ?? reception.extractedFields ?? {};
+  // دمج استخراج P00 للرسالة الحالية دون استبدال قيمة صالحة سابقة بـ null.
+  const ef = planned.extractedFields;
   if (ef.recipientName?.trim()) entities.contact.recipientName = ef.recipientName.trim();
   if (ef.phoneNumber?.trim()) {
     const rawPhone = ef.phoneNumber.trim();
@@ -1024,6 +1033,18 @@ export async function runDefinedCardsPipeline(
   let decision = baseDecision;
   decisionLabel = decision.actionType;
 
+  const decider = dependencies.decider ?? createAiDecider(scope, `dc:${messageKey}`);
+  let decisionOutput: DecisionOutput;
+  try {
+    decisionOutput = await decider.decide({ instructions: `${assembled.formattedSystemPromptBlock}\n\n${buildDecisionInstructions()}`, prompt: `${DECISION_PROMPT_TEMPLATE}\n\n${JSON.stringify({ intent, planned, missingOrderFields, orderDataComplete, recent: recent.slice(-10), message: params.messageText })}` });
+  } catch {
+    return { outcome: "human", reply: HUMAN_REPLY, intent, confidence, primaryCard, helperCards, decision: "escalate_to_human", factPack, attachments, issues, totalMs: Date.now() - started, orderCommitted };
+  }
+  if (decisionOutput.decision === "escalate_to_human") return { outcome: "human", reply: HUMAN_REPLY, intent, confidence, primaryCard, helperCards, decision: "escalate_to_human", factPack, attachments, issues, totalMs: Date.now() - started, orderCommitted };
+  const guardedAction = decisionOutput.decision === "commit_order_request" && !canCommitOrder ? "collect_order_data" : decisionOutput.decision;
+  decision = { ...baseDecision, actionType: guardedAction, requiredNextStep: decisionOutput.requiredNextStep, missingDataFields: decisionOutput.missingDataFields, decisionReason: decisionOutput.reason };
+  decisionLabel = decision.actionType;
+
   const shippingCardText =
     context.cards.find((c) => c.cardId === "card_shipping_policy" && c.isActive)?.instructions ?? "";
   const normalizedShippingText = normalizeDigits(shippingCardText);
@@ -1098,24 +1119,7 @@ export async function runDefinedCardsPipeline(
     orderResult: execution.orderResult,
   });
 
-  if (decision.actionType === "escalate_to_human") {
-    return {
-      outcome: "human",
-      reply: HUMAN_REPLY,
-      intent,
-      confidence,
-      primaryCard,
-      helperCards,
-      decision: decision.actionType,
-      factPack,
-      attachments,
-      issues,
-      totalMs: Date.now() - started,
-      orderCommitted,
-    };
-  }
-
-  if (classifierWantsImages && matchedProduct) {
+  if (planned.wantsProductImages && planned.requestedData.includes("product_images") && matchedProduct) {
     attachments = imageAttachments(
       pickImages(
         { images: matchedProduct.images ?? [] },
@@ -1145,11 +1149,7 @@ export async function runDefinedCardsPipeline(
   });
   const rawDraft = stripLinks((await drafter.draft(draftRequest)).text).trim();
   let draftJsonValue: unknown;
-  try {
-    draftJsonValue = extractJson(rawDraft);
-  } catch {
-    draftJsonValue = null;
-  }
+  try { draftJsonValue = extractJson(rawDraft); } catch { draftJsonValue = null; }
   const parsedDraft = draftOutputSchema.safeParse(draftJsonValue);
   if (!parsedDraft.success) {
     return {
@@ -1167,11 +1167,9 @@ export async function runDefinedCardsPipeline(
       orderCommitted,
     };
   }
-  const draftDecision = parsedDraft.data.decision;
-  decisionLabel = draftDecision;
   let candidate = stripLinks(parsedDraft.data.reply).trim();
 
-  if (draftDecision === "escalate_to_human") {
+  if (decision.actionType === "escalate_to_human") {
     const check = verifyClaims(candidate, factPack);
     issues = check.issues.map((issue) => ({
       kind: issue.kind,
@@ -1185,7 +1183,7 @@ export async function runDefinedCardsPipeline(
       confidence,
       primaryCard,
       helperCards,
-      decision: draftDecision,
+      decision: decision.actionType,
       factPack,
       attachments: [],
       issues,
@@ -1195,7 +1193,7 @@ export async function runDefinedCardsPipeline(
   }
 
   if (
-    draftDecision === "commit_order_request" &&
+    decision.actionType === "commit_order_request" &&
     matchedProduct &&
     region &&
     approvedUnitPrice !== null &&
@@ -1249,7 +1247,7 @@ export async function runDefinedCardsPipeline(
         confidence,
         primaryCard,
         helperCards,
-        decision: draftDecision,
+        decision: decision.actionType,
         factPack,
         attachments: [],
         issues,
@@ -1267,7 +1265,7 @@ export async function runDefinedCardsPipeline(
       confidence,
       primaryCard,
       helperCards,
-      decision: draftDecision,
+      decision: decision.actionType,
       factPack,
       attachments: [],
       issues,
@@ -1276,7 +1274,7 @@ export async function runDefinedCardsPipeline(
     };
   }
 
-  outcome = draftDecision === "clarify_details" ? "clarify" : "reply";
+  outcome = decision.actionType === "clarify_details" ? "clarify" : "reply";
   reply = verifiedText;
   if (execution.executionStatus === "failed" && decision.actionType === "commit_order_request") {
     outcome = "human";
@@ -1293,7 +1291,7 @@ export async function runDefinedCardsPipeline(
     confidence,
     primaryCard,
     helperCards,
-    decision: draftDecision,
+    decision: decision.actionType,
     factPack,
     attachments: outcome === "reply" ? attachments : [],
     issues,
