@@ -164,7 +164,7 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
     { to: "/app/operations", label: t.orders },
     { to: "/app/customers", label: "العملاء" },
     { to: "/app/policies", label: "أسعار الشحن" },
-    { to: "/app/guidance", label: "بطاقات الرد الـ 12" },
+    { to: "/app/guidance", label: "كتابة تعليمات الرد" },
     { to: "/app/architecture", label: "معمارية الرد الآلي" },
   ];
   const settingsNav = [
