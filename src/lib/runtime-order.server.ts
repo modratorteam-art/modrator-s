@@ -8,14 +8,14 @@ export async function loadRuntimeOrder(db: any, workspaceId: string, conversatio
   return { state: r.data?.order_id ? { ...state, active: false, completed: true } : state, revision: r.data?.revision ?? 0, orderId: r.data?.order_id ?? null };
 }
 
-export async function saveRuntimeOrder(db: any, a: { workspaceId: string; conversationId: string; versionId?: string; revision: number; state: OrderState; complete: boolean; regionId: string | null }) {
+export async function saveRuntimeOrder(db: any, a: { workspaceId: string; conversationId: string; revision: number; state: OrderState; complete: boolean; regionId: string | null }) {
   const key = await actionKey(a.workspaceId, a.conversationId, "create_order", a.state);
-  const result = await db.rpc("save_runtime_order", { _ws: a.workspaceId, _conversation: a.conversationId, _version: a.versionId ?? null, _revision: a.revision, _draft: a.state, _complete: a.complete, _region: a.regionId });
+  const result = await db.rpc("save_runtime_order", { _ws: a.workspaceId, _conversation: a.conversationId, _version: null, _revision: a.revision, _draft: a.state, _complete: a.complete, _region: a.regionId });
   if (result.error) throw new Error(result.error.message);
   const saved = result.data;
   if (saved.order && !saved.reused) {
     // The transactional draft/order pointer is the authoritative idempotency boundary.
-    await db.from("architecture_action_executions").insert({ workspace_id: a.workspaceId, conversation_id: a.conversationId, action_type: "create_order", idempotency_key: key, mode: "live", status: "done", result: { orderId: saved.order.id, reference: saved.order.reference } });
+    await db.from("auto_reply_executions").insert({ workspace_id: a.workspaceId, conversation_id: a.conversationId, action_type: "create_order", idempotency_key: key, mode: "live", status: "done", result: { orderId: saved.order.id, reference: saved.order.reference } });
     try { const { dispatchPixelEvents } = await import("./pixel.server"); await dispatchPixelEvents(db, { workspaceId: a.workspaceId }); } catch { /* Queued events are retried by maintenance. */ }
     // The order is already committed. Dafter runs independently so an outage cannot block the save.
     void import("./dafter-sync.server")

@@ -117,7 +117,6 @@ function run(
       workspaceId: "w1",
       conversationId: "c1",
       messageId: "m1",
-      versionId: "v1",
       messageText,
       recentMessages,
       mode: "live",

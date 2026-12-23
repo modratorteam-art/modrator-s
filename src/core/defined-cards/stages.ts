@@ -191,24 +191,7 @@ export interface CustomerInfo {
 }
 export type FieldStatus = "confirmed" | "missing" | "conflicting" | "ambiguous";
 
-const LegacyExtractionOutputSchema = z.object({
-  customerInfo: z.object({
-    name: z.string().optional(),
-    phone: z.string().optional(),
-    address: z.string().optional(),
-    region: z.string().optional(),
-  }),
-  fieldStatus: z.record(z.string(), z.enum(["confirmed", "missing", "conflicting", "ambiguous"])),
-  validationErrors: z.array(z.string()),
-  productQuery: z.string().optional(),
-  resolvedProductId: z.string().optional(),
-  resolvedVariantId: z.string().optional(),
-  quantity: z.number().positive().optional(),
-  trackingReference: z.string().optional(),
-});
-
 export const ExtractionOutputSchema = z.union([
-  LegacyExtractionOutputSchema,
   UniversalExtractedEntitiesSchema,
   StageThreeAnalysisSchema,
 ]);
@@ -226,14 +209,6 @@ export const DecisionInputSchema = z.object({
   planning: PlanningOutputSchema,
   extraction: ExtractionOutputSchema,
   cardContents: z.array(z.unknown()),
-});
-
-const LegacyDecisionOutputSchema = z.object({
-  decisionType: z.enum(["answer", "clarify", "execute_action", "handover_human"]),
-  actionType: z.enum(["none", "create_order", "track_order", "update_draft"]),
-  missingFields: z.array(z.string()),
-  actionPayload: z.record(z.string(), z.unknown()).nullable(),
-  reasoning: z.string(),
 });
 
 export const ActionDecisionSchema = z.object({
@@ -255,7 +230,7 @@ export const ActionDecisionSchema = z.object({
   contextualNotes: z.array(z.string()).optional(),
 });
 
-export const DecisionOutputSchema = z.union([LegacyDecisionOutputSchema, ActionDecisionSchema]);
+export const DecisionOutputSchema = ActionDecisionSchema;
 
 /** المرحلة 5: تنفيذ العمليات */
 export interface FactPack {

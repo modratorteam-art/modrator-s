@@ -109,7 +109,8 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
       !!match({ to: "/app/operations", fuzzy: true }) ||
       !!match({ to: "/app/customers", fuzzy: true }) ||
       !!match({ to: "/app/policies", fuzzy: true }) ||
-      !!match({ to: "/app/guidance", fuzzy: true }),
+      !!match({ to: "/app/guidance", fuzzy: true }) ||
+      !!match({ to: "/app/architecture", fuzzy: true }),
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { data, isLoading, error, refetch } = useQuery(accountQuery);
@@ -164,6 +165,7 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
     { to: "/app/customers", label: "العملاء" },
     { to: "/app/policies", label: "أسعار الشحن" },
     { to: "/app/guidance", label: "بطاقات الرد الـ 12" },
+    { to: "/app/architecture", label: "معمارية الرد الآلي" },
   ];
   const settingsNav = [
     { to: "/app/wallet", label: "المحفظة" },

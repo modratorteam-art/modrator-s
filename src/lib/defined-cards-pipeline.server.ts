@@ -2,6 +2,13 @@ import { streamText } from "ai";
 import { z } from "zod";
 import { extractJson } from "@/core/ai/json";
 import { normalizeEgyptianArabic } from "@/core/defined-cards/intent-context";
+import {
+  CLARIFY_REPLY,
+  DRAFT_RULES,
+  FALLBACK_REPLY as FALLBACK,
+  HUMAN_REPLY,
+  buildClassifierInstructions,
+} from "@/core/defined-cards/prompts";
 import { routeCustomerIntent, type IntentRoutingResult } from "@/core/defined-cards/intent-router";
 import {
   classifyCustomerIntent,
@@ -63,8 +70,6 @@ export interface PipelineParams {
   customerId?: string;
   /** Stable operation identity from the inbound webhook; used for billing idempotency. */
   messageId?: string;
-  /** Optional legacy compatibility value; the defined-cards runtime does not require it. */
-  versionId?: string;
 }
 
 export interface PipelineResult {
@@ -128,11 +133,6 @@ const EMPTY_FACTS: FactPack = {
   trustedStatements: [],
   deliveryPromise: null,
 };
-const FALLBACK = "شكرًا لتواصلك! سيرد عليك أحد أفراد فريقنا خلال وقت قصير.";
-const CLARIFY_REPLY = "معلش، ممكن توضح لي تقصد إيه بالضبط عشان أساعدك صح؟";
-const HUMAN_REPLY = "متأسفين على اللي حصل. حوّلت رسالتك لفريق خدمة العملاء لمراجعتها.";
-const DRAFT_RULES =
-  "اكتب ردًا واحدًا قصيرًا بالعامية المصرية. نفّذ القرار المحدد فقط. لا تضف سعرًا أو رقم هاتف أو وعدًا زمنيًا غير موجود حرفيًا في FactPack، ولا تكتب روابط. إذا كانت بيانات الطلب ناقصة فاسأل عن الناقص فقط. لا تنشئ طلبًا ولا تقل إنه تم تسجيله إلا إذا كان القرار commit_order_request ونجح الحفظ بالفعل.";
 const classifierSchema = z.object({
   primaryIntent: z.enum([...INTENT_IDS, "clarification_needed"] as [string, ...string[]]),
   confidence: z.number().min(0).max(1),
@@ -185,7 +185,7 @@ async function aiText(
   const result = await billedAiCall(
     scope,
     {
-      operation: "architecture_run",
+      operation: "defined_cards_run",
       key,
       estInputTokens: estimate.input,
       estOutputTokens: estimate.output,
@@ -223,7 +223,7 @@ function createAiClassifier(
   return {
     async classify(context) {
       const fallback = () => new DeterministicMockClassifierModel().classify(context);
-      const instructions = `أنت مصنف نوايا فقط. أعد JSON صالحًا فقط بالحقول primaryIntent, confidence, customerGoal, sentiment, intendedProductHint, matchedSignals, clarificationReason. النوايا المسموحة: ${[...INTENT_IDS, "clarification_needed"].join(", ")}. استخدم clarification_needed وثقة منخفضة عندما لا يتضح المقصود. لا تصنف الاستفسار عن السعر أو التوفر أو الشحن كطلب إنشاء أوردر. لا تصنف الشكوى كاستفسار عادي. intendedProductHint يجب أن يكون اسمًا حرفيًا من قائمة المنتجات التالية أو null. لا تستنتج منتجًا غير موجود. قائمة المنتجات: ${productNames.slice(0, 200).join(" | ")}`;
+      const instructions = buildClassifierInstructions(productNames);
       const prompt = JSON.stringify(
         { currentMessage: context.text, recentMessages: context.recentMessages.slice(-10) },
         null,
@@ -510,7 +510,6 @@ function createOrdersService(params: {
   db: any;
   mode: PipelineParams["mode"];
   system: string;
-  versionId?: string;
   product: CatalogProduct | null;
   variant: CatalogVariant | null;
   region: ShippingRegion | null;
@@ -590,7 +589,6 @@ function createOrdersService(params: {
       const saved = await saveRuntimeOrder(params.db, {
         workspaceId,
         conversationId,
-        ...(params.versionId ? { versionId: params.versionId } : {}),
         revision: loaded.revision,
         state,
         complete: true,
@@ -1125,7 +1123,6 @@ export async function runDefinedCardsPipeline(
     db: adminDb,
     mode: params.mode,
     system: context.system ?? "",
-    ...(params.versionId ? { versionId: params.versionId } : {}),
     product: matchedProduct,
     variant,
     region,

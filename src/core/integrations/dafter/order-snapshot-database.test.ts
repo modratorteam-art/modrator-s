@@ -33,8 +33,6 @@ beforeAll(async () => {
     CREATE TABLE public.oauth_connections(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid,provider text,status text);
     CREATE TABLE public.dafter_workspace_installations(id uuid PRIMARY KEY,workspace_id uuid UNIQUE,user_id uuid,status text);
     CREATE TABLE public.dafter_inbound_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),order_id uuid,workspace_id uuid,installation_id uuid,event_type text,status text,dafter_status text,collected_amount numeric,occurred_at timestamptz,payload_hash text UNIQUE,payload jsonb,received_at timestamptz DEFAULT now(),event_id uuid,idempotency_key text);
-    CREATE TABLE public.data_transfer_reference_items(workspace_id uuid,title text);
-    CREATE FUNCTION public.seed_data_transfer_reference(_workspace_id uuid) RETURNS void LANGUAGE sql SECURITY DEFINER AS $$ INSERT INTO public.data_transfer_reference_items VALUES(_workspace_id,'fixture') $$;
     CREATE FUNCTION public.capture_dafter_order_event() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$ BEGIN
       IF TG_OP='UPDATE' AND NEW.status_source='dafter' AND (to_jsonb(NEW)-ARRAY['status','status_source','status_updated_at','dafter_status','collected_amount','dafter_occurred_at']) IS NOT DISTINCT FROM (to_jsonb(OLD)-ARRAY['status','status_source','status_updated_at','dafter_status','collected_amount','dafter_occurred_at']) THEN RETURN NEW; END IF;
       PERFORM public.enqueue_dafter_order_event(NEW.id,CASE WHEN TG_OP='INSERT' THEN 'order.created' ELSE 'order.updated' END); RETURN NEW; END $$;
@@ -176,9 +174,8 @@ describe("items 6–10 real SQL acceptance", () => {
     await db.query("INSERT INTO public.dafter_item_mappings(workspace_id,modrator_item_id,dafter_product_id) VALUES($1,$2,'remote-product')",[WS,ITEM]); await createOrder();
     const result = await db.query<{ remote: string }>("SELECT payload->'order'->'order_items'->0->>'dafter_product_id' AS remote FROM public.dafter_outbox_events"); expect(result.rows[0]?.remote).toBe("remote-product");
   });
-  it("does not allow authenticated callers to seed reference data or write transport rows", async () => {
+  it("does not allow authenticated callers to write transport rows", async () => {
     await db.exec("SET ROLE authenticated");
-    await expect(db.query("SELECT public.seed_data_transfer_reference($1)",[OTHER])).rejects.toThrow("permission denied");
     await expect(db.query("INSERT INTO public.dafter_outbox_events(workspace_id,order_id,event_type,idempotency_key) VALUES($1,$2,'order.created','key')",[WS,ORDER])).rejects.toThrow("permission denied");
     await db.exec("RESET ROLE");
   });

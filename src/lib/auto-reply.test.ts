@@ -30,7 +30,7 @@ function fakeDb(t: Record<string, Row[]>) {
     const exec = () => {
       if (op === "insert") {
         if (
-          name === "architecture_action_executions" &&
+          name === "auto_reply_executions" &&
           rows.some((r) => r["idempotency_key"] === payload["idempotency_key"])
         )
           return { data: null, error: { code: "23505", message: "dup" } };
@@ -228,6 +228,6 @@ describe("automatic reply to real customers", () => {
     run.mockRejectedValue(new Error("رصيد غير كافٍ"));
     expect((await autoReply(fakeDb(t), input())).status).toBe("failed");
     expect(deliver).not.toHaveBeenCalled();
-    expect(t["architecture_action_executions"]![0]!["status"]).toBe("failed");
+    expect(t["auto_reply_executions"]![0]!["status"]).toBe("failed");
   });
 });

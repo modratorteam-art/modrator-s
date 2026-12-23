@@ -39,7 +39,7 @@ export async function autoReply(
   if (!gate.ok) return { status: "skipped", ...(gate.reason ? { reason: gate.reason } : {}) };
 
   const key = `auto-reply:${a.messageId}`;
-  const claim = await db.from("architecture_action_executions").insert({
+  const claim = await db.from("auto_reply_executions").insert({
     workspace_id: conv.workspace_id,
     conversation_id: conv.id,
     action_type: "auto_reply",
@@ -55,7 +55,7 @@ export async function autoReply(
 
   const finish = (status: "done" | "failed" | "skipped", result: Record<string, unknown>) =>
     db
-      .from("architecture_action_executions")
+      .from("auto_reply_executions")
       .update({ status, result, updated_at: new Date().toISOString() })
       .eq("workspace_id", conv.workspace_id)
       .eq("idempotency_key", key);

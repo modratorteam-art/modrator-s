@@ -28,15 +28,6 @@ export function useHandoverAlert() {
   });
 }
 
-export const walletQuery = (s: Scope) => queryOptions({
-  queryKey: ["wallet", s.workspaceId],
-  queryFn: async () => {
-    const w = must(await supabase.from("wallets").select("*").eq("workspace_id", s.workspaceId).maybeSingle());
-    const tx = must(await supabase.from("wallet_transactions").select("*").eq("workspace_id", s.workspaceId).order("created_at", { ascending: false }).limit(20));
-    return { wallet: w, transactions: tx };
-  },
-});
-
 export const usageQuery = (s: Scope) => queryOptions({
   queryKey: ["usage", ...scopeKey(s)],
   queryFn: async () => must(await supabase.from("usage_records").select("*").eq("workspace_id", s.workspaceId).eq("system", s.system).order("created_at", { ascending: false }).limit(30)),

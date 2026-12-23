@@ -26,6 +26,7 @@ import { Route as AuthenticatedAdminPaymentsRouteImport } from './routes/_authen
 import { Route as AuthenticatedAdminPricingRouteImport } from './routes/_authenticated/admin.pricing'
 import { Route as AuthenticatedAdminSupportCodesRouteImport } from './routes/_authenticated/admin.support-codes'
 import { Route as AuthenticatedAppIndexRouteImport } from './routes/_authenticated/app.index'
+import { Route as AuthenticatedAppArchitectureRouteImport } from './routes/_authenticated/app.architecture'
 import { Route as AuthenticatedAppGuidanceRouteImport } from './routes/_authenticated/app.guidance'
 import { Route as AuthenticatedAppHealthRouteImport } from './routes/_authenticated/app.health'
 import { Route as AuthenticatedAppIntegrationsRouteImport } from './routes/_authenticated/app.integrations'
@@ -145,6 +146,12 @@ const AuthenticatedAppIndexRoute = AuthenticatedAppIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AuthenticatedAppRoute,
 } as any)
+const AuthenticatedAppArchitectureRoute =
+  AuthenticatedAppArchitectureRouteImport.update({
+    id: '/architecture',
+    path: '/architecture',
+    getParentRoute: () => AuthenticatedAppRoute,
+  } as any)
 const AuthenticatedAppGuidanceRoute =
   AuthenticatedAppGuidanceRouteImport.update({
     id: '/guidance',
@@ -310,6 +317,7 @@ export interface FileRoutesByFullPath {
   '/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
+  '/app/architecture': typeof AuthenticatedAppArchitectureRoute
   '/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/app/health': typeof AuthenticatedAppHealthRoute
   '/app/integrations': typeof AuthenticatedAppIntegrationsRoute
@@ -352,6 +360,7 @@ export interface FileRoutesByTo {
   '/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
+  '/app/architecture': typeof AuthenticatedAppArchitectureRoute
   '/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/app/health': typeof AuthenticatedAppHealthRoute
   '/app/integrations': typeof AuthenticatedAppIntegrationsRoute
@@ -398,6 +407,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/payments': typeof AuthenticatedAdminPaymentsRoute
   '/_authenticated/admin/pricing': typeof AuthenticatedAdminPricingRoute
   '/_authenticated/admin/support-codes': typeof AuthenticatedAdminSupportCodesRoute
+  '/_authenticated/app/architecture': typeof AuthenticatedAppArchitectureRoute
   '/_authenticated/app/guidance': typeof AuthenticatedAppGuidanceRoute
   '/_authenticated/app/health': typeof AuthenticatedAppHealthRoute
   '/_authenticated/app/integrations': typeof AuthenticatedAppIntegrationsRoute
@@ -444,6 +454,7 @@ export interface FileRouteTypes {
     | '/admin/payments'
     | '/admin/pricing'
     | '/admin/support-codes'
+    | '/app/architecture'
     | '/app/guidance'
     | '/app/health'
     | '/app/integrations'
@@ -486,6 +497,7 @@ export interface FileRouteTypes {
     | '/admin/payments'
     | '/admin/pricing'
     | '/admin/support-codes'
+    | '/app/architecture'
     | '/app/guidance'
     | '/app/health'
     | '/app/integrations'
@@ -531,6 +543,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/payments'
     | '/_authenticated/admin/pricing'
     | '/_authenticated/admin/support-codes'
+    | '/_authenticated/app/architecture'
     | '/_authenticated/app/guidance'
     | '/_authenticated/app/health'
     | '/_authenticated/app/integrations'
@@ -700,6 +713,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/app/'
       preLoaderRoute: typeof AuthenticatedAppIndexRouteImport
+      parentRoute: typeof AuthenticatedAppRoute
+    }
+    '/_authenticated/app/architecture': {
+      id: '/_authenticated/app/architecture'
+      path: '/architecture'
+      fullPath: '/app/architecture'
+      preLoaderRoute: typeof AuthenticatedAppArchitectureRouteImport
       parentRoute: typeof AuthenticatedAppRoute
     }
     '/_authenticated/app/guidance': {
@@ -917,6 +937,7 @@ const AuthenticatedAdminRouteWithChildren =
   AuthenticatedAdminRoute._addFileChildren(AuthenticatedAdminRouteChildren)
 
 interface AuthenticatedAppRouteChildren {
+  AuthenticatedAppArchitectureRoute: typeof AuthenticatedAppArchitectureRoute
   AuthenticatedAppGuidanceRoute: typeof AuthenticatedAppGuidanceRoute
   AuthenticatedAppHealthRoute: typeof AuthenticatedAppHealthRoute
   AuthenticatedAppIntegrationsRoute: typeof AuthenticatedAppIntegrationsRoute
@@ -934,6 +955,7 @@ interface AuthenticatedAppRouteChildren {
 }
 
 const AuthenticatedAppRouteChildren: AuthenticatedAppRouteChildren = {
+  AuthenticatedAppArchitectureRoute: AuthenticatedAppArchitectureRoute,
   AuthenticatedAppGuidanceRoute: AuthenticatedAppGuidanceRoute,
   AuthenticatedAppHealthRoute: AuthenticatedAppHealthRoute,
   AuthenticatedAppIntegrationsRoute: AuthenticatedAppIntegrationsRoute,

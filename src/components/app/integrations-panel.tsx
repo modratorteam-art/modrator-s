@@ -6,7 +6,7 @@ import { useScope } from "@/lib/scope";
 import { useCompleteWhatsAppSignup, useConnectWhatsAppManual, useDisconnectWhatsApp, useWhatsAppSignupConfig, useConnectMessengerPage, useDisconnectMessenger, useMessengerPages, useStartMessengerConnect } from "@/lib/meta";
 import { META_ERROR_LABEL } from "@/core/channels/meta";
 import { signupOutcome, type SignupSession } from "@/core/channels/whatsapp";
-import { reviewDeliveriesQuery, usageQuery, useCheckChannel, useIntegrationStatus, useResolveDelivery, useRunRecovery, useSaveChannel, walletQuery } from "@/lib/integrations";
+import { reviewDeliveriesQuery, usageQuery, useCheckChannel, useIntegrationStatus, useResolveDelivery, useRunRecovery, useSaveChannel } from "@/lib/integrations";
 import { CONNECTION_LABEL, type ConnectionStatus } from "@/core/channels";
 import { fmtDate } from "@/lib/format";
 import { accountQuery } from "@/lib/account";
@@ -65,7 +65,6 @@ export function IntegrationSections() {
           </>
         )}
       </AccordionBox>
-      <Wallet />
       <Usage />
     </>
   );
@@ -113,26 +112,6 @@ function DeliveryReview() {
           </div>
         </div>
       ))}
-    </AccordionBox>
-  );
-}
-
-function Wallet() {
-  const s = useScope();
-  const q = useQuery(walletQuery(s));
-  return (
-    <AccordionBox title="الرصيد والمعاملات">
-      {q.isLoading ? <LoadingState rows={1} /> : q.error ? <ErrorState error={q.error} /> : (
-        <>
-          <p className="text-sm">الرصيد الحالي: <strong dir="ltr">{Number(q.data?.wallet?.balance ?? 0).toFixed(2)} {q.data?.wallet?.currency ?? "USD"}</strong></p>
-          {!q.data?.transactions?.length ? <p className="text-sm text-muted-foreground">لا توجد معاملات بعد.</p> : q.data.transactions.map((t) => (
-            <div key={t.id} className="flex justify-between text-sm">
-              <span>{t.kind === "credit" ? "إضافة" : "خصم"} · {t.source}</span>
-              <span className="text-muted-foreground" dir="ltr">{t.kind === "credit" ? "+" : "-"}{Number(t.amount).toFixed(2)} → {Number(t.balance_after).toFixed(2)} · {fmtDate(t.created_at)}</span>
-            </div>
-          ))}
-        </>
-      )}
     </AccordionBox>
   );
 }

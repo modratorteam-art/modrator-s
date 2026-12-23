@@ -23,9 +23,6 @@ export async function actionKey(workspaceId: string, conversationId: string, act
   return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Status of the one version that answers real customers (the DB allows draft | active | archived). */
-export const LIVE_STATUS = "active";
-
 /** Older inbound events (recovered after an outage) are never answered automatically: a late robot reply is worse than none. */
 export const AUTO_REPLY_MAX_AGE_MS = 10 * 60_000;
 
@@ -45,32 +42,4 @@ export function canStillSend(i: { status: ConvStatus | null | undefined; newerMe
   if (!s.ok) return s;
   if (i.newerMessages > 0) return { ok: false, reason: "وصلت رسالة أحدث أو رد موظف" };
   return { ok: true };
-}
-
-/** Blocker nodes stop the path on failure (→ safe fallback / human); others only log a warning. */
-export const BLOCKER_NODES = new Set(["A02", "G07", "K08", "K17"]);
-export const isBlocker = (code: string) => BLOCKER_NODES.has(code);
-
-export interface StepPlan { level: number; code: string; run: boolean; why: string }
-
-/** G-stage dependency DAG: level 1 always, level 2 conditional on level-1 findings, level 3 needs a resolved product. */
-export function planDataSteps(i: { hasCustomer: boolean; productQuery: boolean; productResolved: boolean; needsVariant: boolean }): StepPlan[] {
-  return [
-    { level: 1, code: "G01", run: true, why: "سياق آخر الرسائل" },
-    { level: 1, code: "G02", run: true, why: "هوية العميل" },
-    { level: 2, code: "G08", run: i.hasCustomer, why: i.hasCustomer ? "عميل معروف: طلباته" : "لا يوجد عميل مسجل" },
-    { level: 2, code: "G07", run: i.productQuery, why: i.productQuery ? "الرسالة تذكر منتجًا" : "لا يوجد منتج في الرسالة" },
-    { level: 3, code: "G05", run: i.productResolved && i.needsVariant, why: i.productResolved && i.needsVariant ? "مخزون المقاس/اللون" : "غير مطلوب" },
-  ];
-}
-
-/** Publish gate: a version may go live only when every blocker node exists and none of them is unreachable. */
-export function auditForPublish(nodes: { code: string }[], conns: { from: string; to: string }[]): string[] {
-  const codes = new Set(nodes.map((n) => n.code));
-  const problems: string[] = [];
-  for (const b of BLOCKER_NODES) if (!codes.has(b)) problems.push(`النقطة الحرجة ${b} غير موجودة`);
-  const targets = new Set(conns.map((c) => c.to));
-  for (const b of BLOCKER_NODES) if (codes.has(b) && b !== "A02" && !targets.has(b)) problems.push(`النقطة الحرجة ${b} لا يصل إليها أي مسار`);
-  for (const c of conns) if (!codes.has(c.from) || !codes.has(c.to)) problems.push(`رابط معطّل ${c.from} → ${c.to}`);
-  return problems;
 }

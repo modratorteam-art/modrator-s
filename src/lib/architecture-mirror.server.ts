@@ -1,0 +1,64 @@
+import { getCardDefinition } from "@/core/defined-cards/registry";
+import { ASSISTANT_EXTRACTION_PROMPT } from "@/core/defined-cards/assistant";
+import {
+  DRAFT_PROMPT_TEMPLATE,
+  DRAFT_RULES,
+  buildClassifierInstructions,
+  buildDraftBaseInstructions,
+} from "@/core/defined-cards/prompts";
+import { FACTS_GUARD } from "@/core/runtime/instructions";
+import { resolveAi } from "@/core/ai/lovable.server";
+import { getOrSeedStoreCards } from "./defined-cards.server";
+
+export async function getWorkspaceArchitectureSnapshot(db: any, workspaceId: string) {
+  const workspace = await db
+    .from("workspaces")
+    .select("auto_reply_enabled,system")
+    .eq("id", workspaceId)
+    .maybeSingle();
+  if (workspace.error) throw new Error(workspace.error.message);
+  if (!workspace.data) throw new Error("مساحة العمل غير موجودة");
+
+  const [cards, products, productCount, regions, policy, ai] = await Promise.all([
+    getOrSeedStoreCards(db, workspaceId),
+    db.from("catalog_items").select("name").eq("workspace_id", workspaceId).eq("status", "active").order("name").limit(200),
+    db.from("catalog_items").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId).eq("status", "active"),
+    db.from("shipping_regions").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId),
+    db.from("store_policies").select("tone").eq("workspace_id", workspaceId).maybeSingle(),
+    resolveAi().catch(() => null),
+  ]);
+  if (products.error) throw new Error(products.error.message);
+  if (productCount.error) throw new Error(productCount.error.message);
+  if (regions.error) throw new Error(regions.error.message);
+  if (policy.error) throw new Error(policy.error.message);
+
+  const productNames = (products.data ?? [])
+    .map((row: { name?: unknown }) => (typeof row.name === "string" ? row.name : ""))
+    .filter(Boolean);
+  const tone = typeof policy.data?.tone === "string" ? policy.data.tone : "";
+  return {
+    autoReplyEnabled: Boolean(workspace.data.auto_reply_enabled),
+    system: workspace.data.system as string,
+    productCount: productCount.count ?? productNames.length,
+    regionCount: regions.count ?? 0,
+    tone,
+    aiProvider: ai?.provider ?? null,
+    aiModel: ai?.model ?? null,
+    cards: cards.map((card) => ({
+      cardId: card.cardId,
+      nameAr: getCardDefinition(card.cardId).nameAr,
+      description: getCardDefinition(card.cardId).description,
+      isActive: card.isActive,
+      hasContent: Boolean(card.instructions.trim()),
+      instructionLength: card.instructions.length,
+    })),
+    livePrompts: {
+      classifier: buildClassifierInstructions(productNames),
+      drafterInstructions: buildDraftBaseInstructions(tone),
+      drafterPromptTemplate: DRAFT_PROMPT_TEMPLATE,
+      assistant: ASSISTANT_EXTRACTION_PROMPT,
+      factsGuard: FACTS_GUARD,
+      draftRules: DRAFT_RULES,
+    },
+  };
+}

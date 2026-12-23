@@ -415,7 +415,49 @@ export type Database = {
           },
         ]
       }
-      architecture_action_executions: {
+      audit_logs: {
+        Row: {
+          action: string
+          actor_id: string | null
+          created_at: string
+          details: NonNullable<Json>
+          id: string
+          system: Database["public"]["Enums"]["business_system"] | null
+          target: string | null
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          actor_id?: string | null
+          created_at?: string
+          details?: NonNullable<Json>
+          id?: string
+          system?: Database["public"]["Enums"]["business_system"] | null
+          target?: string | null
+          workspace_id: string
+        }
+        Update: {
+          action?: string
+          actor_id?: string | null
+          created_at?: string
+          details?: NonNullable<Json>
+          id?: string
+          system?: Database["public"]["Enums"]["business_system"] | null
+          target?: string | null
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "audit_logs_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      auto_reply_executions: {
         Row: {
           action_type: string
           conversation_id: string | null
@@ -455,867 +497,7 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "architecture_action_executions_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      architecture_change_logs: {
-        Row: {
-          architecture_version_id: string
-          changed_at: string
-          changed_by: string | null
-          entity_id: string | null
-          entity_type: string
-          id: string
-          new_value: Json | null
-          old_value: Json | null
-          operation: string
-        }
-        ComputedFields: never
-        Insert: {
-          architecture_version_id: string
-          changed_at?: string
-          changed_by?: string | null
-          entity_id?: string | null
-          entity_type: string
-          id?: string
-          new_value?: Json | null
-          old_value?: Json | null
-          operation: string
-        }
-        Update: {
-          architecture_version_id?: string
-          changed_at?: string
-          changed_by?: string | null
-          entity_id?: string | null
-          entity_type?: string
-          id?: string
-          new_value?: Json | null
-          old_value?: Json | null
-          operation?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "architecture_change_logs_architecture_version_id_fkey"
-            columns: ["architecture_version_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_versions"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      architecture_connections: {
-        Row: {
-          architecture_version_id: string
-          connection_label: string | null
-          connection_type: string
-          created_at: string
-          display_settings: NonNullable<Json>
-          id: string
-          order_index: number
-          source_node_id: string
-          target_node_id: string
-          transition_condition: string | null
-          updated_at: string
-          workspace_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          architecture_version_id: string
-          connection_label?: string | null
-          connection_type?: string
-          created_at?: string
-          display_settings?: NonNullable<Json>
-          id?: string
-          order_index?: number
-          source_node_id: string
-          target_node_id: string
-          transition_condition?: string | null
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          architecture_version_id?: string
-          connection_label?: string | null
-          connection_type?: string
-          created_at?: string
-          display_settings?: NonNullable<Json>
-          id?: string
-          order_index?: number
-          source_node_id?: string
-          target_node_id?: string
-          transition_condition?: string | null
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "architecture_connections_architecture_version_id_fkey"
-            columns: ["architecture_version_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_versions"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "architecture_connections_source_node_id_fkey"
-            columns: ["source_node_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_nodes"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "architecture_connections_target_node_id_fkey"
-            columns: ["target_node_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_nodes"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "architecture_connections_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      architecture_data_fields: {
-        Row: {
-          allowed_values: Json | null
-          architecture_version_id: string
-          created_at: string
-          data_type: string
-          description: string | null
-          field_category: string
-          field_code: string
-          field_name: string
-          id: string
-          is_required: boolean
-          line_id: string | null
-          order_index: number
-          primary_data_source_id: string | null
-          updated_at: string
-          workspace_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          allowed_values?: Json | null
-          architecture_version_id: string
-          created_at?: string
-          data_type?: string
-          description?: string | null
-          field_category: string
-          field_code: string
-          field_name: string
-          id?: string
-          is_required?: boolean
-          line_id?: string | null
-          order_index?: number
-          primary_data_source_id?: string | null
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          allowed_values?: Json | null
-          architecture_version_id?: string
-          created_at?: string
-          data_type?: string
-          description?: string | null
-          field_category?: string
-          field_code?: string
-          field_name?: string
-          id?: string
-          is_required?: boolean
-          line_id?: string | null
-          order_index?: number
-          primary_data_source_id?: string | null
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "architecture_data_fields_architecture_version_id_fkey"
-            columns: ["architecture_version_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_versions"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "architecture_data_fields_line_id_fkey"
-            columns: ["line_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_lines"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "architecture_data_fields_primary_data_source_id_fkey"
-            columns: ["primary_data_source_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_data_sources"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "architecture_data_fields_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      architecture_data_sources: {
-        Row: {
-          architecture_version_id: string
-          created_at: string
-          data_format: string | null
-          description: string | null
-          id: string
-          location_reference: string | null
-          source_code: string
-          source_name: string
-          source_type: string
-          status: string
-          updated_at: string
-          workspace_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          architecture_version_id: string
-          created_at?: string
-          data_format?: string | null
-          description?: string | null
-          id?: string
-          location_reference?: string | null
-          source_code: string
-          source_name: string
-          source_type?: string
-          status?: string
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          architecture_version_id?: string
-          created_at?: string
-          data_format?: string | null
-          description?: string | null
-          id?: string
-          location_reference?: string | null
-          source_code?: string
-          source_name?: string
-          source_type?: string
-          status?: string
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "architecture_data_sources_architecture_version_id_fkey"
-            columns: ["architecture_version_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_versions"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "architecture_data_sources_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      architecture_lines: {
-        Row: {
-          architecture_version_id: string
-          created_at: string
-          description: string | null
-          id: string
-          line_code: string
-          line_name: string
-          order_index: number
-          path_id: string | null
-          philosophy: string | null
-          stage_id: string
-          status: string
-          updated_at: string
-          workspace_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          architecture_version_id: string
-          created_at?: string
-          description?: string | null
-          id?: string
-          line_code: string
-          line_name: string
-          order_index?: number
-          path_id?: string | null
-          philosophy?: string | null
-          stage_id: string
-          status?: string
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          architecture_version_id?: string
-          created_at?: string
-          description?: string | null
-          id?: string
-          line_code?: string
-          line_name?: string
-          order_index?: number
-          path_id?: string | null
-          philosophy?: string | null
-          stage_id?: string
-          status?: string
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "architecture_lines_architecture_version_id_fkey"
-            columns: ["architecture_version_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_versions"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "architecture_lines_path_id_fkey"
-            columns: ["path_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_paths"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "architecture_lines_stage_id_fkey"
-            columns: ["stage_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_stages"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "architecture_lines_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      architecture_node_data_sources: {
-        Row: {
-          conditions: string | null
-          created_at: string
-          data_source_id: string
-          id: string
-          node_id: string
-          usage_description: string | null
-        }
-        ComputedFields: never
-        Insert: {
-          conditions?: string | null
-          created_at?: string
-          data_source_id: string
-          id?: string
-          node_id: string
-          usage_description?: string | null
-        }
-        Update: {
-          conditions?: string | null
-          created_at?: string
-          data_source_id?: string
-          id?: string
-          node_id?: string
-          usage_description?: string | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "architecture_node_data_sources_data_source_id_fkey"
-            columns: ["data_source_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_data_sources"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "architecture_node_data_sources_node_id_fkey"
-            columns: ["node_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_nodes"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      architecture_node_inputs: {
-        Row: {
-          conditions: string | null
-          created_at: string
-          data_format: string | null
-          data_type: string | null
-          description: string | null
-          example_value: string | null
-          id: string
-          input_code: string
-          input_name: string
-          node_id: string
-          order_index: number
-          processing_notes: string | null
-          required: boolean
-          source_reference: string | null
-          source_type: string
-          updated_at: string
-        }
-        ComputedFields: never
-        Insert: {
-          conditions?: string | null
-          created_at?: string
-          data_format?: string | null
-          data_type?: string | null
-          description?: string | null
-          example_value?: string | null
-          id?: string
-          input_code: string
-          input_name: string
-          node_id: string
-          order_index?: number
-          processing_notes?: string | null
-          required?: boolean
-          source_reference?: string | null
-          source_type?: string
-          updated_at?: string
-        }
-        Update: {
-          conditions?: string | null
-          created_at?: string
-          data_format?: string | null
-          data_type?: string | null
-          description?: string | null
-          example_value?: string | null
-          id?: string
-          input_code?: string
-          input_name?: string
-          node_id?: string
-          order_index?: number
-          processing_notes?: string | null
-          required?: boolean
-          source_reference?: string | null
-          source_type?: string
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "architecture_node_inputs_node_id_fkey"
-            columns: ["node_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_nodes"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      architecture_node_outputs: {
-        Row: {
-          conditions: string | null
-          created_at: string
-          data_format: string | null
-          data_type: string | null
-          description: string | null
-          destination_node_id: string | null
-          example_value: string | null
-          id: string
-          node_id: string
-          order_index: number
-          output_code: string
-          output_name: string
-          required: boolean
-          updated_at: string
-        }
-        ComputedFields: never
-        Insert: {
-          conditions?: string | null
-          created_at?: string
-          data_format?: string | null
-          data_type?: string | null
-          description?: string | null
-          destination_node_id?: string | null
-          example_value?: string | null
-          id?: string
-          node_id: string
-          order_index?: number
-          output_code: string
-          output_name: string
-          required?: boolean
-          updated_at?: string
-        }
-        Update: {
-          conditions?: string | null
-          created_at?: string
-          data_format?: string | null
-          data_type?: string | null
-          description?: string | null
-          destination_node_id?: string | null
-          example_value?: string | null
-          id?: string
-          node_id?: string
-          order_index?: number
-          output_code?: string
-          output_name?: string
-          required?: boolean
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "architecture_node_outputs_destination_node_id_fkey"
-            columns: ["destination_node_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_nodes"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "architecture_node_outputs_node_id_fkey"
-            columns: ["node_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_nodes"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      architecture_nodes: {
-        Row: {
-          ai_instructions: string | null
-          ai_objective: string | null
-          architecture_version_id: string
-          created_at: string
-          description: string | null
-          display_settings: NonNullable<Json>
-          execution_type: string
-          id: string
-          input_format: Json | null
-          line_id: string | null
-          node_code: string
-          node_name: string
-          node_type: string
-          order_index: number
-          output_format: Json | null
-          parent_node_id: string | null
-          path_id: string | null
-          philosophy: string | null
-          short_name: string | null
-          stage_id: string
-          status: string
-          updated_at: string
-          workspace_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          ai_instructions?: string | null
-          ai_objective?: string | null
-          architecture_version_id: string
-          created_at?: string
-          description?: string | null
-          display_settings?: NonNullable<Json>
-          execution_type?: string
-          id?: string
-          input_format?: Json | null
-          line_id?: string | null
-          node_code: string
-          node_name: string
-          node_type?: string
-          order_index?: number
-          output_format?: Json | null
-          parent_node_id?: string | null
-          path_id?: string | null
-          philosophy?: string | null
-          short_name?: string | null
-          stage_id: string
-          status?: string
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          ai_instructions?: string | null
-          ai_objective?: string | null
-          architecture_version_id?: string
-          created_at?: string
-          description?: string | null
-          display_settings?: NonNullable<Json>
-          execution_type?: string
-          id?: string
-          input_format?: Json | null
-          line_id?: string | null
-          node_code?: string
-          node_name?: string
-          node_type?: string
-          order_index?: number
-          output_format?: Json | null
-          parent_node_id?: string | null
-          path_id?: string | null
-          philosophy?: string | null
-          short_name?: string | null
-          stage_id?: string
-          status?: string
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "architecture_nodes_architecture_version_id_fkey"
-            columns: ["architecture_version_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_versions"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "architecture_nodes_line_id_fkey"
-            columns: ["line_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_lines"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "architecture_nodes_parent_node_id_fkey"
-            columns: ["parent_node_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_nodes"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "architecture_nodes_path_id_fkey"
-            columns: ["path_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_paths"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "architecture_nodes_stage_id_fkey"
-            columns: ["stage_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_stages"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "architecture_nodes_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      architecture_paths: {
-        Row: {
-          architecture_version_id: string
-          created_at: string
-          description: string | null
-          id: string
-          order_index: number
-          path_code: string
-          path_name: string
-          philosophy: string | null
-          stage_id: string
-          status: string
-          updated_at: string
-          workspace_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          architecture_version_id: string
-          created_at?: string
-          description?: string | null
-          id?: string
-          order_index?: number
-          path_code: string
-          path_name: string
-          philosophy?: string | null
-          stage_id: string
-          status?: string
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          architecture_version_id?: string
-          created_at?: string
-          description?: string | null
-          id?: string
-          order_index?: number
-          path_code?: string
-          path_name?: string
-          philosophy?: string | null
-          stage_id?: string
-          status?: string
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "architecture_paths_architecture_version_id_fkey"
-            columns: ["architecture_version_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_versions"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "architecture_paths_stage_id_fkey"
-            columns: ["stage_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_stages"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "architecture_paths_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      architecture_stages: {
-        Row: {
-          architecture_version_id: string
-          created_at: string
-          description: string | null
-          display_settings: NonNullable<Json>
-          id: string
-          order_index: number
-          philosophy: string | null
-          stage_code: string
-          stage_name: string
-          status: string
-          updated_at: string
-          workspace_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          architecture_version_id: string
-          created_at?: string
-          description?: string | null
-          display_settings?: NonNullable<Json>
-          id?: string
-          order_index?: number
-          philosophy?: string | null
-          stage_code: string
-          stage_name: string
-          status?: string
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          architecture_version_id?: string
-          created_at?: string
-          description?: string | null
-          display_settings?: NonNullable<Json>
-          id?: string
-          order_index?: number
-          philosophy?: string | null
-          stage_code?: string
-          stage_name?: string
-          status?: string
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "architecture_stages_architecture_version_id_fkey"
-            columns: ["architecture_version_id"]
-            isOneToOne: false
-            referencedRelation: "architecture_versions"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "architecture_stages_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      architecture_versions: {
-        Row: {
-          created_at: string
-          created_by: string | null
-          description: string | null
-          id: string
-          is_locked: boolean
-          name: string
-          status: string
-          updated_at: string
-          version_number: number
-          workspace_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          created_at?: string
-          created_by?: string | null
-          description?: string | null
-          id?: string
-          is_locked?: boolean
-          name: string
-          status?: string
-          updated_at?: string
-          version_number?: number
-          workspace_id: string
-        }
-        Update: {
-          created_at?: string
-          created_by?: string | null
-          description?: string | null
-          id?: string
-          is_locked?: boolean
-          name?: string
-          status?: string
-          updated_at?: string
-          version_number?: number
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "architecture_versions_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      audit_logs: {
-        Row: {
-          action: string
-          actor_id: string | null
-          created_at: string
-          details: NonNullable<Json>
-          id: string
-          system: Database["public"]["Enums"]["business_system"] | null
-          target: string | null
-          workspace_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          action: string
-          actor_id?: string | null
-          created_at?: string
-          details?: NonNullable<Json>
-          id?: string
-          system?: Database["public"]["Enums"]["business_system"] | null
-          target?: string | null
-          workspace_id: string
-        }
-        Update: {
-          action?: string
-          actor_id?: string | null
-          created_at?: string
-          details?: NonNullable<Json>
-          id?: string
-          system?: Database["public"]["Enums"]["business_system"] | null
-          target?: string | null
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "audit_logs_workspace_id_fkey"
+            foreignKeyName: "auto_reply_executions_workspace_id_fkey"
             columns: ["workspace_id"]
             isOneToOne: false
             referencedRelation: "workspaces"
@@ -2424,66 +1606,6 @@ export type Database = {
           },
         ]
       }
-      data_transfer_reference_items: {
-        Row: {
-          created_at: string
-          external_requirements: string
-          id: string
-          item_number: number
-          other: string
-          other_app_requests: string
-          ours: string
-          section: string
-          status:
-            | Database["public"]["Enums"]["data_transfer_reference_status"]
-            | null
-          title: string
-          updated_at: string
-          workspace_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          created_at?: string
-          external_requirements?: string
-          id?: string
-          item_number: number
-          other?: string
-          other_app_requests?: string
-          ours?: string
-          section: string
-          status?:
-            | Database["public"]["Enums"]["data_transfer_reference_status"]
-            | null
-          title: string
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          created_at?: string
-          external_requirements?: string
-          id?: string
-          item_number?: number
-          other?: string
-          other_app_requests?: string
-          ours?: string
-          section?: string
-          status?:
-            | Database["public"]["Enums"]["data_transfer_reference_status"]
-            | null
-          title?: string
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "data_transfer_reference_items_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       delivery_attempts: {
         Row: {
           attempt: number
@@ -2692,142 +1814,6 @@ export type Database = {
           },
           {
             foreignKeyName: "facebook_comment_events_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      guidance_cards: {
-        Row: {
-          activation: NonNullable<Json>
-          active: boolean
-          card_type: string
-          content: string
-          created_at: string
-          created_by: string | null
-          id: string
-          priority: number
-          product_id: string | null
-          prompt_id: string | null
-          scope: string
-          section: string | null
-          source_reference: string | null
-          target_capability: string
-          title: string
-          updated_at: string
-          workspace_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          activation?: NonNullable<Json>
-          active?: boolean
-          card_type: string
-          content: string
-          created_at?: string
-          created_by?: string | null
-          id?: string
-          priority?: number
-          product_id?: string | null
-          prompt_id?: string | null
-          scope: string
-          section?: string | null
-          source_reference?: string | null
-          target_capability: string
-          title: string
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          activation?: NonNullable<Json>
-          active?: boolean
-          card_type?: string
-          content?: string
-          created_at?: string
-          created_by?: string | null
-          id?: string
-          priority?: number
-          product_id?: string | null
-          prompt_id?: string | null
-          scope?: string
-          section?: string | null
-          source_reference?: string | null
-          target_capability?: string
-          title?: string
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "guidance_cards_created_by_fkey"
-            columns: ["created_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "guidance_cards_product_id_fkey"
-            columns: ["product_id"]
-            isOneToOne: false
-            referencedRelation: "catalog_items"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "guidance_cards_prompt_id_fkey"
-            columns: ["prompt_id"]
-            isOneToOne: false
-            referencedRelation: "guidance_prompts"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "guidance_cards_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      guidance_prompts: {
-        Row: {
-          created_at: string
-          created_by: string | null
-          error_message: string | null
-          id: string
-          source_text: string
-          status: string
-          workspace_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          created_at?: string
-          created_by?: string | null
-          error_message?: string | null
-          id?: string
-          source_text: string
-          status?: string
-          workspace_id: string
-        }
-        Update: {
-          created_at?: string
-          created_by?: string | null
-          error_message?: string | null
-          id?: string
-          source_text?: string
-          status?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "guidance_prompts_created_by_fkey"
-            columns: ["created_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "guidance_prompts_workspace_id_fkey"
             columns: ["workspace_id"]
             isOneToOne: false
             referencedRelation: "workspaces"
@@ -4357,51 +3343,6 @@ export type Database = {
           },
         ]
       }
-      sales_offers: {
-        Row: {
-          active: boolean
-          created_at: string
-          details: string
-          discount_percent: number | null
-          id: string
-          system: Database["public"]["Enums"]["business_system"]
-          title: string
-          updated_at: string
-          workspace_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          active?: boolean
-          created_at?: string
-          details?: string
-          discount_percent?: number | null
-          id?: string
-          system: Database["public"]["Enums"]["business_system"]
-          title: string
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          active?: boolean
-          created_at?: string
-          details?: string
-          discount_percent?: number | null
-          id?: string
-          system?: Database["public"]["Enums"]["business_system"]
-          title?: string
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "sales_offers_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       shipping_regions: {
         Row: {
           created_at: string
@@ -4444,6 +3385,48 @@ export type Database = {
           },
           {
             foreignKeyName: "shipping_regions_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      store_defined_cards: {
+        Row: {
+          card_id: string
+          created_at: string
+          examples: NonNullable<Json>
+          id: string
+          instructions: string
+          is_active: boolean
+          updated_at: string
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          card_id: string
+          created_at?: string
+          examples?: NonNullable<Json>
+          id?: string
+          instructions?: string
+          is_active?: boolean
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          card_id?: string
+          created_at?: string
+          examples?: NonNullable<Json>
+          id?: string
+          instructions?: string
+          is_active?: boolean
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "store_defined_cards_workspace_id_fkey"
             columns: ["workspace_id"]
             isOneToOne: false
             referencedRelation: "workspaces"
@@ -4631,90 +3614,6 @@ export type Database = {
           },
         ]
       }
-      wallet_transactions: {
-        Row: {
-          actor_id: string | null
-          amount: number
-          balance_after: number
-          created_at: string
-          id: string
-          idempotency_key: string
-          kind: string
-          reference: string | null
-          source: string
-          status: string
-          system: Database["public"]["Enums"]["business_system"] | null
-          workspace_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          actor_id?: string | null
-          amount: number
-          balance_after: number
-          created_at?: string
-          id?: string
-          idempotency_key: string
-          kind: string
-          reference?: string | null
-          source: string
-          status?: string
-          system?: Database["public"]["Enums"]["business_system"] | null
-          workspace_id: string
-        }
-        Update: {
-          actor_id?: string | null
-          amount?: number
-          balance_after?: number
-          created_at?: string
-          id?: string
-          idempotency_key?: string
-          kind?: string
-          reference?: string | null
-          source?: string
-          status?: string
-          system?: Database["public"]["Enums"]["business_system"] | null
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "wallet_transactions_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      wallets: {
-        Row: {
-          balance: number
-          currency: string
-          updated_at: string
-          workspace_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          balance?: number
-          currency?: string
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          balance?: number
-          currency?: string
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "wallets_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: true
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       workspace_members: {
         Row: {
           created_at: string
@@ -4814,6 +3713,7 @@ export type Database = {
       }
       workspaces: {
         Row: {
+          auto_reply_enabled: boolean
           created_at: string
           dafter_merchant_id: string | null
           dafter_merchant_name: string | null
@@ -4827,6 +3727,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          auto_reply_enabled?: boolean
           created_at?: string
           dafter_merchant_id?: string | null
           dafter_merchant_name?: string | null
@@ -4839,6 +3740,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          auto_reply_enabled?: boolean
           created_at?: string
           dafter_merchant_id?: string | null
           dafter_merchant_name?: string | null
@@ -5522,14 +4424,6 @@ export type Database = {
         }
         Returns: Json
       }
-      seed_data_transfer_reference: {
-        Args: { _workspace_id: string }
-        Returns: undefined
-      }
-      seed_data_transfer_reference_internal: {
-        Args: { _workspace_id: string }
-        Returns: undefined
-      }
       set_active_workspace: { Args: { _ws: string }; Returns: undefined }
       set_dafter_oauth_credentials: {
         Args: { p_client_id: string; p_client_secret: string }
@@ -5581,38 +4475,6 @@ export type Database = {
         Returns: boolean
       }
       verify_pricing_cron_token: { Args: { _token: string }; Returns: boolean }
-      wallet_post: {
-        Args: {
-          _actor?: string
-          _amount: number
-          _key: string
-          _kind: string
-          _reference?: string
-          _source: string
-          _system?: Database["public"]["Enums"]["business_system"]
-          _ws: string
-        }
-        Returns: {
-          actor_id: string | null
-          amount: number
-          balance_after: number
-          created_at: string
-          id: string
-          idempotency_key: string
-          kind: string
-          reference: string | null
-          source: string
-          status: string
-          system: Database["public"]["Enums"]["business_system"] | null
-          workspace_id: string
-        }
-        SetofOptions: {
-          from: "*"
-          to: "wallet_transactions"
-          isOneToOne: true
-          isSetofReturn: false
-        }
-      }
     }
     Enums: {
       app_role: "platform_admin"
@@ -5625,13 +4487,6 @@ export type Database = {
       business_system: "services" | "ecommerce"
       channel_kind: "messenger" | "whatsapp" | "other"
       conversation_status: "open" | "needs_human" | "closed"
-      data_transfer_reference_status:
-        | "complete_ready_for_testing"
-        | "incomplete"
-        | "errors"
-        | "external_information_needed"
-        | "tested_ready_for_work"
-      flow_status: "draft" | "active" | "archived"
       item_status: "draft" | "active" | "archived"
       knowledge_kind: "policy" | "faq" | "rule"
       message_direction: "inbound" | "outbound" | "note"
@@ -5787,14 +4642,6 @@ export const Constants = {
       business_system: ["services", "ecommerce"],
       channel_kind: ["messenger", "whatsapp", "other"],
       conversation_status: ["open", "needs_human", "closed"],
-      data_transfer_reference_status: [
-        "complete_ready_for_testing",
-        "incomplete",
-        "errors",
-        "external_information_needed",
-        "tested_ready_for_work",
-      ],
-      flow_status: ["draft", "active", "archived"],
       item_status: ["draft", "active", "archived"],
       knowledge_kind: ["policy", "faq", "rule"],
       message_direction: ["inbound", "outbound", "note"],
