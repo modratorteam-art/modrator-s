@@ -65,9 +65,9 @@ function fakeDb(initial: Row[] = []) {
   return { db: { from }, rows };
 }
 
-const customGreeting = {
+const customReception = {
   workspace_id: "w1",
-  card_id: "card_greeting",
+  card_id: "card_customer_reception",
   instructions: "تعليمات كتبها صاحب المتجر",
   examples: ["مثال مخصص"],
   is_active: true,
@@ -75,13 +75,13 @@ const customGreeting = {
 };
 
 describe("defined-card store persistence", () => {
-  it("seeds all twelve defaults and does not overwrite a store customization", async () => {
-    const { db, rows } = fakeDb([customGreeting]);
+  it("seeds all ten defaults and does not overwrite a store customization", async () => {
+    const { db, rows } = fakeDb([customReception]);
     const result = await getOrSeedStoreCards(db, "w1");
-    expect(result).toHaveLength(12);
+    expect(result).toHaveLength(10);
     expect(result.map((card) => card.cardId)).toEqual([...DEFINED_CARD_IDS]);
-    expect(rows).toHaveLength(12);
-    expect(result.find((card) => card.cardId === "card_greeting")?.instructions).toBe(
+    expect(rows).toHaveLength(10);
+    expect(result.find((card) => card.cardId === "card_customer_reception")?.instructions).toBe(
       "تعليمات كتبها صاحب المتجر",
     );
     expect(result.find((card) => card.cardId === "card_order_creation")?.instructions).toBe(
@@ -90,16 +90,16 @@ describe("defined-card store persistence", () => {
   });
 
   it("seeds a second workspace independently", async () => {
-    const { db, rows } = fakeDb([customGreeting]);
+    const { db, rows } = fakeDb([customReception]);
     const result = await getOrSeedStoreCards(db, "w2");
-    expect(result).toHaveLength(12);
-    expect(rows).toHaveLength(13);
+    expect(result).toHaveLength(10);
+    expect(rows).toHaveLength(11);
     expect(result.every((card) => card.workspaceId === "w2")).toBe(true);
   });
 
   it("updates only the selected workspace and card", async () => {
-    const { db, rows } = fakeDb([customGreeting, { ...customGreeting, workspace_id: "w2" }]);
-    const updated = await updateStoreCard(db, "w1", "card_greeting", {
+    const { db, rows } = fakeDb([customReception, { ...customReception, workspace_id: "w2" }]);
+    const updated = await updateStoreCard(db, "w1", "card_customer_reception", {
       instructions: "تعليمات جديدة",
     });
     expect(updated.instructions).toBe("تعليمات جديدة");

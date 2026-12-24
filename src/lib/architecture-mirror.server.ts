@@ -29,7 +29,7 @@ export async function getWorkspaceArchitectureSnapshot(db: any, workspaceId: str
   if (regions.error) throw new Error(regions.error.message);
   const catalogProducts = (products.data ?? []).map((row: { id?: unknown; name?: unknown }) => ({ id: typeof row.id === "string" ? row.id : "", name: typeof row.name === "string" ? row.name : "" })).filter((product: { id: string; name: string }) => product.id && product.name);
   const receptionCardInstructions = cards.find((card) => card.cardId === "card_customer_reception" && card.isActive)?.instructions ?? "";
-  const primary = cards.find((card) => card.cardId === "card_general_topics" && card.isActive) ?? cards.find((card) => card.isActive);
+  const primary = cards.find((card) => card.cardId === "card_customer_reception" && card.isActive) ?? cards.find((card) => card.isActive);
   const helperCards = cards.filter((card) => card.isActive && card.cardId !== primary?.cardId).slice(0, 3).map((card) => ({ id: card.cardId, nameAr: getCardDefinition(card.cardId).nameAr, description: getCardDefinition(card.cardId).description }));
   return {
     autoReplyEnabled: Boolean(workspace.data.auto_reply_enabled), system: workspace.data.system as string,

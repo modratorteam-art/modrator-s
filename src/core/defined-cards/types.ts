@@ -1,5 +1,4 @@
 export const DEFINED_CARD_IDS = [
-  "card_greeting",
   "card_product_inquiry",
   "card_purchase_intent",
   "card_order_creation",
@@ -7,7 +6,6 @@ export const DEFINED_CARD_IDS = [
   "card_complaints",
   "card_shipping_policy",
   "card_warranty_policy",
-  "card_general_topics",
   "card_customer_reception",
   "card_response_voice",
   "card_offers_discounts",
@@ -24,7 +22,6 @@ export const INTENT_IDS = [
   "complaints",
   "shipping_policy",
   "warranty_policy",
-  "general_topics",
 ] as const;
 
 export type IntentId = (typeof INTENT_IDS)[number];

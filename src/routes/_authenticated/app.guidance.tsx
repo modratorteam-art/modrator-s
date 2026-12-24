@@ -20,7 +20,7 @@ import { ErrorState, PageHeader } from "@/components/app/states";
 export const Route = createFileRoute("/_authenticated/app/guidance")({
   head: () => ({
     meta: [
-      { title: "بطاقات الرد الـ 12 — Modrator" },
+      { title: "بطاقات الرد الـ 10 — Modrator" },
       { name: "description", content: "إدارة أسلوب وقواعد الحوار لمحرك الردود الحية." },
     ],
   }),
@@ -79,7 +79,7 @@ function GuidancePage() {
       className="max-w-full space-y-6 overflow-hidden break-words [overflow-wrap:anywhere]"
     >
       <PageHeader
-        title="بطاقات الرد الـ 12 (أسلوب وقواعد الحوار)"
+        title="بطاقات الرد الـ 10 (أسلوب وقواعد الحوار)"
         subtitle="المقابل الحواري لبيانات الكتالوج والسياسات؛ يقرأ محرك الردود هذه البطاقات فقط."
       />
       {canEdit && (
@@ -90,7 +90,7 @@ function GuidancePage() {
               <h2 className="min-w-0 text-sm font-semibold sm:text-base">إضافة توجيه ذكي للمتجر</h2>
             </div>
             <p className="text-xs leading-5 text-muted-foreground">
-              اكتب تعليماتك هنا لتطبيقها مباشرة على البطاقات الـ12 وأسعار ومناطق الشحن والمنتجات
+              اكتب تعليماتك هنا لتطبيقها مباشرة على البطاقات الـ10 وأسعار ومناطق الشحن والمنتجات
               الموجودة (الوصف والسعر والمتغيرات)، مع الحفاظ على التعليمات السابقة ودون إنشاء منتجات
               جديدة.
             </p>

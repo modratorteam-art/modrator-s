@@ -5,11 +5,10 @@ import { getPrimaryCardForIntent, INTENT_TO_PRIMARY_CARD, resolveHelperCards, re
 import { ReceptionInputSchema, ReceptionOutputSchema, PlanningInputSchema, PlanningOutputSchema, ExtractionInputSchema, ExtractionOutputSchema, DecisionInputSchema, DecisionOutputSchema, ExecutionInputSchema, ExecutionOutputSchema, DraftingInputSchema, DraftingOutputSchema, VerificationInputSchema, VerificationOutputSchema, DispatchInputSchema, DispatchOutputSchema } from "./stages";
 
 describe("defined card contracts", () => {
-  it("registers exactly the 12 canonical cards with purified names and descriptions", () => {
-    expect(DEFINED_CARD_IDS).toHaveLength(12);
-    expect(DEFINED_CARDS_REGISTRY).toHaveLength(12);
+  it("registers exactly the 10 canonical cards with purified names and descriptions", () => {
+    expect(DEFINED_CARD_IDS).toHaveLength(10);
+    expect(DEFINED_CARDS_REGISTRY).toHaveLength(10);
     const canonicalDetails = {
-      card_greeting: ["التحية والترحيب", "رسائل التحية والترحيب وبدء المحادثة والسلام والسؤال عن الحال الخالية من أي طلب تجاري."],
       card_product_inquiry: ["الاستفسار عن المنتجات", "الأسئلة عن مواصفات المنتجات ومميزاتها وتوافرها وأسعارها المعلنة في الكتالوج."],
       card_purchase_intent: ["الرغبة في الشراء", "استفسارات إبداء الرغبة الشرائية والاستفسار عن الشراء دون طلب تنفيذ طلب فعلي."],
       card_order_creation: ["إنشاء الطلب", "رسائل طلب الشراء الصريح وتقديم تفاصيل الشحن واعتماد الطلب بعد اكتمال البيانات."],
@@ -17,8 +16,7 @@ describe("defined card contracts", () => {
       card_complaints: ["الشكاوى والاعتراضات", "رسائل استياء العميل، مشاكل الشحنات والمنتجات، والاعتراض على الخدمة."],
       card_shipping_policy: ["سياسة الشحن والتوصيل", "استفسارات مناطق التوصيل، التكاليف المعتمدة، مواعيد الشحن العامة."],
       card_warranty_policy: ["سياسة الضمان والاستبدال", "استفسارات شروط الاسترجاع والاستبدال وسياسات عيوب التصنيع المعتمدة."],
-      card_general_topics: ["المواضيع العامة والأخرى", "الأسئلة والحوارات العامة الخارجة عن التصنيفات المحددة لمنتجات وخدمات المتجر."],
-      card_customer_reception: ["استقبال العميل وتحليل السياق الأولي", "إرشادات الاستقبال وتحديد السياق الأولي للعميل عند مدخل خط المعالجة."],
+      card_customer_reception: ["استقبال العميل وتحليل السياق الأولي", "رسائل التحية والترحيب وبدء المحادثة، وإرشادات الاستقبال وتحديد السياق الأولي للعميل عند مدخل خط المعالجة."],
       card_response_voice: ["طريقة وصوت الرد", "إرشادات النبرة والأسلوب المعتمد واللغة التعبيرية لصياغة الرد النهائي."],
       card_offers_discounts: ["العروض والخصومات", "مرجع سياقي لإرشادات الخصومات والعروض يرافق بطاقة النية الملائمة."],
     } as const;
@@ -29,18 +27,18 @@ describe("defined card contracts", () => {
       expect(card.description).toBe(expected[1]);
       expect(isCardAllowedAsHelper(id)).toBe(true);
     }
-    expect(getCardDefinition("card_greeting").category).toBe("intent");
+    expect(getCardDefinition("card_product_inquiry").category).toBe("intent");
     expect(getCardDefinition("card_customer_reception").category).toBe("phase");
     expect(getCardDefinition("card_offers_discounts").category).toBe("flexible");
     expect(isValidCardId("card_offers_discounts")).toBe(true);
     expect(isValidCardId("card_unknown")).toBe(false);
-    expect(getAllowedHelperCards()).toHaveLength(12);
+    expect(getAllowedHelperCards()).toHaveLength(10);
   });
 
-  it("maps all nine intents to their primary cards", () => {
-    expect(INTENT_IDS).toHaveLength(9);
-    expect(Object.keys(INTENT_TO_PRIMARY_CARD)).toHaveLength(9);
-    expect(getPrimaryCardForIntent("greeting")).toBe("card_greeting");
+  it("maps all eight intents to their primary cards", () => {
+    expect(INTENT_IDS).toHaveLength(8);
+    expect(Object.keys(INTENT_TO_PRIMARY_CARD)).toHaveLength(8);
+    expect(getPrimaryCardForIntent("greeting")).toBe("card_customer_reception");
     expect(getPrimaryCardForIntent("product_inquiry")).toBe("card_product_inquiry");
     expect(getPrimaryCardForIntent("purchase_intent")).toBe("card_purchase_intent");
     expect(getPrimaryCardForIntent("order_creation")).toBe("card_order_creation");
@@ -48,7 +46,6 @@ describe("defined card contracts", () => {
     expect(getPrimaryCardForIntent("complaints")).toBe("card_complaints");
     expect(getPrimaryCardForIntent("shipping_policy")).toBe("card_shipping_policy");
     expect(getPrimaryCardForIntent("warranty_policy")).toBe("card_warranty_policy");
-    expect(getPrimaryCardForIntent("general_topics")).toBe("card_general_topics");
   });
 
   it("allows any defined card as a helper, removes self and limits to three", () => {
@@ -76,9 +73,9 @@ describe("defined card contracts", () => {
       evidence: { matchedSignals: ["مرحبا"], sentiment: "positive" as const },
     };
     expect(ReceptionOutputSchema.safeParse(reception).success).toBe(true);
-    expect(PlanningInputSchema.safeParse({ reception, availableCards: ["card_greeting"] }).success).toBe(true);
-    expect(PlanningOutputSchema.safeParse({ primaryCard: "card_greeting", helperCards: [], requiredEntities: [], extractionDirectives: [] }).success).toBe(true);
-    const planning = { primaryCard: "card_greeting" as const, helperCards: [], requiredEntities: [], extractionDirectives: [] };
+    expect(PlanningInputSchema.safeParse({ reception, availableCards: ["card_customer_reception"] }).success).toBe(true);
+    expect(PlanningOutputSchema.safeParse({ primaryCard: "card_customer_reception", helperCards: [], requiredEntities: [], extractionDirectives: [] }).success).toBe(true);
+    const planning = { primaryCard: "card_customer_reception" as const, helperCards: [], requiredEntities: [], extractionDirectives: [] };
     const extraction = { customerInfo: {}, fieldStatus: { address: "missing" as const }, validationErrors: [] };
     expect(ExtractionInputSchema.safeParse({ reception, planning, text: "مرحبا" }).success).toBe(true);
     expect(ExtractionOutputSchema.safeParse({ customerInfo: {}, fieldStatus: { address: "missing" }, validationErrors: [] }).success).toBe(true);

@@ -2,7 +2,7 @@ import { DEFINED_CARD_IDS, type CardId, type IntentId } from "./types";
 import { isCardAllowedAsHelper } from "./registry";
 
 export const INTENT_TO_PRIMARY_CARD: Record<IntentId, CardId> = {
-  greeting: "card_greeting",
+  greeting: "card_customer_reception",
   product_inquiry: "card_product_inquiry",
   purchase_intent: "card_purchase_intent",
   order_creation: "card_order_creation",
@@ -10,7 +10,6 @@ export const INTENT_TO_PRIMARY_CARD: Record<IntentId, CardId> = {
   complaints: "card_complaints",
   shipping_policy: "card_shipping_policy",
   warranty_policy: "card_warranty_policy",
-  general_topics: "card_general_topics",
 };
 
 export function getPrimaryCardForIntent(intent: IntentId): CardId {

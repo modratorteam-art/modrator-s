@@ -276,7 +276,7 @@ describe("Defined Cards live pipeline safety", () => {
       "وريني صور السيروم",
       draftJson("answer_inquiry", "دي صور السيروم."),
       [],
-      undefined,
+      baseClassifier({ primaryIntent: "product_inquiry" }),
       { planner: plannerFor({ wantsProductImages: true }) },
     );
     expect(withImages.attachments.length).toBeGreaterThan(0);
@@ -394,7 +394,7 @@ describe("Defined Cards live pipeline safety", () => {
   it("asks for both product and intent when both confidences are low", async () => {
     const classifier: IIntentClassifierModel = {
       classify: async () => ({
-        primaryIntent: "general_topics",
+        primaryIntent: "product_inquiry",
         confidence: 0.5,
         productId: null,
         productConfidence: 0,
@@ -611,12 +611,12 @@ describe("Defined Cards live pipeline safety", () => {
   it("filters planner helper cards before capping them", () => {
     const result = normalizeAndParsePlanner(JSON.stringify({
       requestedData: ["product_details", "invalid_key", "product_details"],
-      helperCardIds: ["card_fake", "card_shipping_policy", "card_warranty_policy", "card_general_topics", "card_complaints"],
+      helperCardIds: ["card_fake", "card_shipping_policy", "card_warranty_policy", "card_offers_discounts", "card_complaints"],
       extractedFields: { quantity: "2" },
     }));
     expect(result.requestedData).toEqual(["product_details"]);
     expect(result.helperCardIds).toHaveLength(3);
-    expect(result.helperCardIds).toEqual(["card_shipping_policy", "card_warranty_policy", "card_general_topics"]);
+    expect(result.helperCardIds).toEqual(["card_shipping_policy", "card_warranty_policy", "card_offers_discounts"]);
     expect(result.extractedFields.quantity).toBe(2);
     expect(Object.values(result.extractedFields).filter((value) => value === null)).toHaveLength(7);
   });

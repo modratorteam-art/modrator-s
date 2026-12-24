@@ -24,7 +24,6 @@ const scenarios: Scenario[] = [
   { name: "سياسة الشحن", intent: "shipping_policy", text: "هل يوجد شحن لطنطا؟", expected: "answer_inquiry" },
   { name: "رسالة تحية", intent: "greeting", text: "السلام عليكم", expected: "answer_inquiry" },
   { name: "سياسة الضمان", intent: "warranty_policy", text: "ما سياسة الاستبدال؟", expected: "answer_inquiry" },
-  { name: "موضوع عام", intent: "general_topics", text: "ممكن معلومات؟", expected: "answer_inquiry" },
   { name: "شكوى منتج", intent: "complaints", text: "عندي مشكلة في المنتج", expected: "escalate_to_human" },
   { name: "تتبع دون رقم", intent: "order_tracking", text: "أريد متابعة الطلب", expected: "track_order_status" },
   { name: "تتبع مع رقم", intent: "order_tracking", text: "طلب رقم AB123456", expected: "track_order_status" },
@@ -54,7 +53,7 @@ function reception(intent: IntentId): ResolvedIntentOutput {
 
 const emptyEntities = (): UniversalExtractedEntities => ({ contact: {}, shipping: {}, order: {}, signals: {}, supersededHistory: [], confidenceScore: 1 });
 
-describe("محاكاة تكاملية للمرحلة الخامسة — 24 سيناريو", () => {
+describe("محاكاة تكاملية للمرحلة الخامسة — 23 سيناريو", () => {
   it.each(scenarios)("$name", (scenario) => {
     const rawText = scenario.text;
     const plan = planExecution(reception(scenario.intent), { text: rawText });

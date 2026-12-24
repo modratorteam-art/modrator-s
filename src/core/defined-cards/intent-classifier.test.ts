@@ -36,7 +36,7 @@ describe("intent classification rules", () => {
   });
 
   it("routes non-product intents without requiring a product", () => {
-    for (const primaryIntent of ["greeting", "general_topics", "shipping_policy", "warranty_policy", "complaints", "order_tracking"] as const) {
+    for (const primaryIntent of ["greeting", "shipping_policy", "warranty_policy", "complaints", "order_tracking"] as const) {
       expect(evaluateRoutingGate({ primaryIntent, intentConfidence: 0.8, productId: null, productConfidence: 0 })).toEqual({ routingDecision: "route_to_intent", inquiryType: null });
     }
   });

@@ -805,7 +805,7 @@ export async function runDefinedCardsPipeline(
   let outcome: PipelineResult["outcome"] = "fallback";
   let intent = "clarification_needed";
   let confidence = 0;
-  let primaryCard = "card_general_topics";
+  let primaryCard = "card_customer_reception";
   let helperCards: string[] = [];
   let decisionLabel = "clarify_details";
   let factPack: FactPack = { ...EMPTY_FACTS };
@@ -926,7 +926,7 @@ export async function runDefinedCardsPipeline(
       reply: HUMAN_REPLY,
       intent,
       confidence,
-      primaryCard: primaryId ?? "card_general_topics",
+      primaryCard: primaryId ?? "card_customer_reception",
       helperCards,
       decision: "escalate_to_human",
       factPack,

@@ -92,7 +92,7 @@ export class DeterministicMockClassifierModel implements IIntentClassifierModel 
     if (norm.length < 4 || ["تمام", "ماشي", "ايوه"].includes(norm)) {
       return result("clarification_needed", 0.35, "رد مقتضب غير كافٍ لتحديد نية محددة", "neutral", ["نقص السياق الدلالي"], "insufficient_context");
     }
-    return result("general_topics", 0.8, "سؤال أو استفسار عام", "neutral", ["حوار عام"]);
+    return result("clarification_needed", 0.35, "رسالة خارج النوايا المحددة وتحتاج توضيحًا", "neutral", ["خارج النوايا المحددة"], "insufficient_context");
   }
 }
 

@@ -18,9 +18,9 @@ export const Route = createFileRoute("/_authenticated/app/architecture")({
   head: () => ({
     meta: [
       { title: "معمارية الرد الآلي — Modrator" },
-      { name: "description", content: "مرآة حية لكل خطوة في نظام بطاقات الرد الـ 12." },
+      { name: "description", content: "مرآة حية لكل خطوة في نظام بطاقات الرد الـ 10." },
       { property: "og:title", content: "معمارية الرد الآلي — Modrator" },
-      { property: "og:description", content: "مرآة حية لكل خطوة في نظام بطاقات الرد الـ 12." },
+      { property: "og:description", content: "مرآة حية لكل خطوة في نظام بطاقات الرد الـ 10." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -55,12 +55,12 @@ function ArchitecturePage() {
 
   return (
     <div dir="rtl" className="min-w-0 max-w-full space-y-5 overflow-hidden break-words [overflow-wrap:anywhere]">
-      <PageHeader title="معمارية الرد الآلي" subtitle="مرآة حية لكل خطوة في نظام بطاقات الرد الـ 12 — تتحدث تلقائياً مع أي تعديل في النظام أو بيانات متجرك." />
+      <PageHeader title="معمارية الرد الآلي" subtitle="مرآة حية لكل خطوة في نظام بطاقات الرد الـ 10 — تتحدث تلقائياً مع أي تعديل في النظام أو بيانات متجرك." />
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Stat label="إجمالي العقد" value={ARCHITECTURE_NODES.length.toLocaleString("ar-EG")} />
         <Stat label="ذكاء اصطناعي / برمجية" value={`${aiCount} / ${codeCount}`} />
         <Stat label="حالة الرد الآلي" value={data.autoReplyEnabled ? "مفعّل" : "متوقف"} tone={data.autoReplyEnabled ? "ok" : "muted"} />
-        <Stat label="البطاقات المفعّلة" value={`${activeCards} / 12`} />
+        <Stat label="البطاقات المفعّلة" value={`${activeCards} / 10`} />
       </div>
 
       <Card className="space-y-3 p-3 sm:p-4">
@@ -99,7 +99,7 @@ function ArchitecturePage() {
       </div>
 
       <Card className="space-y-3 p-4">
-        <div className="flex min-w-0 items-center gap-2"><Sparkles className="size-4 shrink-0 text-primary" /><h2 className="min-w-0 text-base font-bold">البطاقات الـ 12 المرتبطة حالياً بمتجرك</h2></div>
+        <div className="flex min-w-0 items-center gap-2"><Sparkles className="size-4 shrink-0 text-primary" /><h2 className="min-w-0 text-base font-bold">البطاقات الـ 10 المرتبطة حالياً بمتجرك</h2></div>
         <div className="grid min-w-0 gap-2 sm:grid-cols-2">
           {data.cards.map((card) => <div key={card.cardId} className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 p-3 text-sm"><span className="min-w-0">{card.nameAr}</span><div className="flex shrink-0 flex-wrap justify-end gap-1"><Badge variant={card.isActive ? "default" : "secondary"}>{card.isActive ? "مفعّلة" : "معطّلة"}</Badge><Badge variant="outline">{card.hasContent ? "بها محتوى" : "فارغة"}</Badge></div></div>)}
         </div>

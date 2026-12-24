@@ -32,7 +32,7 @@ describe("defined cards assistant", () => {
     ).toBe(false);
   });
 
-  it("rejects identifiers outside the twelve-card registry", () => {
+  it("rejects identifiers outside the ten-card registry", () => {
     const parsed = assistantDistributionPlanSchema.safeParse({
       rules: [{ cardId: "card_13", rule: "قاعدة جديدة واضحة", reason: "غير صالح" }],
     });
@@ -60,7 +60,7 @@ describe("defined cards assistant", () => {
           reason: "سياسة الشحن",
         },
         { cardId: "card_unknown", rule: "قاعدة صحيحة بما يكفي" },
-        { cardId: "card_general_topics", rule: "قص" },
+        { cardId: "card_customer_reception", rule: "قص" },
       ],
     });
     expect(result.rules).toHaveLength(1);
@@ -70,7 +70,7 @@ describe("defined cards assistant", () => {
 
   it("accepts a direct array and supplies the default reason", () => {
     const result = parseAssistantPlanFlexible([
-      { cardId: "card_general_topics", rule: "استخدم أسلوبًا عامًا واضحًا" },
+      { cardId: "card_offers_discounts", rule: "استخدم أسلوبًا عامًا واضحًا" },
     ]);
     expect(result.rules[0]?.reason).toBe("توجيه مضاف من نص التاجر");
   });
@@ -78,7 +78,7 @@ describe("defined cards assistant", () => {
   it("keeps legacy rules and parses Arabic-indic digits in action prices", () => {
     const legacy = parseExtendedAssistantPlanFlexible({
       rules: [
-        { cardId: "card_general_topics", rule: "استخدم أسلوبًا عامًا واضحًا", reason: "توجيه عام" },
+        { cardId: "card_offers_discounts", rule: "استخدم أسلوبًا عامًا واضحًا", reason: "توجيه عام" },
       ],
     });
     expect(legacy.rules).toHaveLength(1);

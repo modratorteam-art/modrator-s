@@ -36,7 +36,7 @@ async function readWorkspaceCards(db: any, workspaceId: string): Promise<StoreCa
   return (result.data ?? []) as StoreCardRow[];
 }
 
-/** Loads the twelve store cards and inserts defaults only for cards that do not yet exist. */
+/** Loads the ten store cards and inserts defaults only for cards that do not yet exist. */
 export async function getOrSeedStoreCards(
   db: any,
   workspaceId: string,

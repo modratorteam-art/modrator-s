@@ -4,9 +4,9 @@ import { getDefaultCardInstructions } from "@/core/defined-cards/defaults";
 import { isValidCardId } from "@/core/defined-cards/registry";
 
 describe("defined cards contracts", () => {
-  it("contains exactly the twelve closed card identifiers", () => {
-    expect(DEFINED_CARD_IDS).toHaveLength(12);
-    expect(new Set(DEFINED_CARD_IDS).size).toBe(12);
+  it("contains exactly the ten closed card identifiers", () => {
+    expect(DEFINED_CARD_IDS).toHaveLength(10);
+    expect(new Set(DEFINED_CARD_IDS).size).toBe(10);
   });
 
   it("provides defaults for every defined card", () => {
@@ -26,7 +26,7 @@ describe("defined cards server seams", () => {
   it("uses the server collaborators for load and update", async () => {
     vi.resetModules();
     const getOrSeedStoreCards = vi.fn().mockResolvedValue([]);
-    const updateStoreCard = vi.fn().mockResolvedValue({ cardId: "card_greeting" });
+    const updateStoreCard = vi.fn().mockResolvedValue({ cardId: "card_customer_reception" });
     vi.doMock("./defined-cards.server", () => ({ getOrSeedStoreCards, updateStoreCard }));
     const module = await import("./defined-cards.functions");
     expect(module.getDefinedCards).toBeDefined();

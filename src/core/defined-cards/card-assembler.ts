@@ -117,7 +117,7 @@ export function assembleCards(input: AssembleCardsInput): AssembledCardsOutput {
 
   const phaseCards: AssembledCardsOutput["phaseCards"] = {};
   const receptionId = input.phaseCards?.receptionCardId ?? "card_customer_reception";
-  if (isValidCardId(receptionId)) {
+  if (isValidCardId(receptionId) && receptionId !== input.primaryCardId) {
     phaseCards.reception = assembleCardEntry({
       cardId: receptionId,
       role: "phase",
