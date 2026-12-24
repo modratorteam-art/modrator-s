@@ -67,7 +67,7 @@ function GuidancePage() {
       onSuccess: (result) => {
         setMerchantText("");
         setLastSummary(result.summaryMessage);
-        toast.success("تم توزيع التوجيه وحفظه في البطاقات المعنية");
+        toast.success("تم تطبيق التوجيه بنجاح");
       },
       onError: (error) => toast.error(error.message),
     });
@@ -90,8 +90,9 @@ function GuidancePage() {
               <h2 className="min-w-0 text-sm font-semibold sm:text-base">إضافة توجيه ذكي للمتجر</h2>
             </div>
             <p className="text-xs leading-5 text-muted-foreground">
-              اكتب تعليماتك العامة هنا وسيقوم المساعد بتفكيكها وإسقاطها فوراً كتوجيهات إضافية على
-              البطاقات المختصة دون المساس بتعليماتك السابقة.
+              اكتب تعليماتك هنا لتطبيقها مباشرة على البطاقات الـ12 وأسعار ومناطق الشحن والمنتجات
+              الموجودة (الوصف والسعر والمتغيرات)، مع الحفاظ على التعليمات السابقة ودون إنشاء منتجات
+              جديدة.
             </p>
             <Textarea
               value={merchantText}

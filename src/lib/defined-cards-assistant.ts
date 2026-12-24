@@ -19,8 +19,11 @@ export interface AssistantPreviewItem {
 
 export function useAssistantActions(workspaceId: string) {
   const queryClient = useQueryClient();
-  const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: ["defined-cards", workspaceId] });
+  const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: ["defined-cards", workspaceId] });
+    void queryClient.invalidateQueries({ queryKey: ["store-policies", workspaceId] });
+    void queryClient.invalidateQueries({ queryKey: ["catalog", workspaceId] });
+  };
   return {
     distributeAndApply: useMutation({
       mutationFn: (merchantText: string) =>
