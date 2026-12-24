@@ -2,16 +2,18 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { ArrowRight, Bot, BotOff, Lock, PanelLeft, Unlock } from "lucide-react";
+import { ArrowRight, Bot, BotOff, Lock, PanelLeft, ShoppingBag, Unlock } from "lucide-react";
 import { useScope } from "@/lib/scope";
 import { conversationQuery, useAddNote, useManualReply, useUpdateConversation } from "@/lib/crm";
+import { useCreateOrderFromConversation } from "@/lib/conversation-order";
 import { useSendDraft } from "@/lib/integrations";
 import { SYSTEMS } from "@/lib/systems";
-import { CHANNEL, CONV_STATUS, fmtDate } from "@/lib/format";
+import { CHANNEL, CONV_STATUS, fmtDate, fmtMoney, ORDER_STATUS } from "@/lib/format";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ChatScreen, Composer, MessageMedia } from "@/components/app/chat";
 import { LoadingState, ErrorState, EmptyState, Confirm } from "@/components/app/states";
@@ -34,6 +36,15 @@ const EVENT: Record<string, string> = {
   status_changed: "تغيير الحالة",
 };
 
+type DuplicateOrder = {
+  reference: string | null;
+  status: string;
+  total: number | null;
+  currency: string | null;
+  createdAt: string;
+  matchReason: "conversation" | "customer" | "phone";
+};
+
 function ConversationPage() {
   const { id } = Route.useParams();
   const s = useScope();
@@ -42,8 +53,11 @@ function ConversationPage() {
   const manual = useManualReply(s, id);
   const sendDraft = useSendDraft(s);
   const addNote = useAddNote(s, id);
+  const canCreateOrder = s.role === "owner" || s.role === "admin";
+  const createOrder = useCreateOrderFromConversation(s, id);
   const [note, setNote] = useState("");
   const [details, setDetails] = useState(false);
+  const [duplicateOrder, setDuplicateOrder] = useState<DuplicateOrder | null>(null);
 
   if (isLoading) return <div className="fixed inset-0 bg-background p-4"><LoadingState /></div>;
   if (error || !data) return <div className="fixed inset-0 bg-background p-4"><ErrorState error={error} onRetry={() => refetch()} /></div>;
@@ -52,6 +66,19 @@ function ConversationPage() {
 
   const run = (v: Parameters<typeof update.mutate>[0], msg: string) =>
     update.mutate(v, { onSuccess: () => toast.success(msg), onError: (e) => toast.error(`فشل الحفظ: ${e.message}`) });
+  const submitOrder = (allowDuplicate: boolean) =>
+    createOrder.mutate({ allowDuplicate }, {
+      onSuccess: (result) => {
+        if (result?.status === "created") {
+          setDuplicateOrder(null);
+          toast.success(result.summaryMessage);
+          void refetch();
+        } else if (result?.status === "duplicate_found") {
+          setDuplicateOrder(result.existingOrder);
+        }
+      },
+      onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
+    });
   const messages = data.messages ?? [];
 
   return (
@@ -65,6 +92,23 @@ function ConversationPage() {
             <p className="truncate text-xs text-muted-foreground">{CHANNEL[c.channel]} · {CONV_STATUS[c.status]}</p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            {canCreateOrder && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 gap-1 px-2 text-xs whitespace-nowrap"
+                aria-label="إنشاء طلب"
+                title="إنشاء طلب من هذه المحادثة"
+                disabled={createOrder.isPending}
+                onClick={() => submitOrder(false)}
+              >
+                <ShoppingBag className="size-3.5" />
+                <span className="hidden sm:inline">
+                  {createOrder.isPending ? "جاري الإنشاء..." : "إنشاء طلب"}
+                </span>
+              </Button>
+            )}
             <Button
               size="sm"
               variant={c.status === "closed" ? "default" : "outline"}
@@ -167,6 +211,29 @@ function ConversationPage() {
           </Card>
         </SheetContent>
       </Sheet>
+      <Dialog open={duplicateOrder !== null} onOpenChange={(open) => { if (!open) setDuplicateOrder(null); }}>
+        <DialogContent dir="rtl">
+          <DialogHeader><DialogTitle>يوجد طلب سابق</DialogTitle></DialogHeader>
+          {duplicateOrder && (
+            <div className="space-y-2 text-sm">
+              <p><span className="text-muted-foreground">المرجع:</span> {duplicateOrder.reference ?? "—"}</p>
+              <p><span className="text-muted-foreground">الحالة:</span> {ORDER_STATUS[duplicateOrder.status] ?? duplicateOrder.status}</p>
+              <p><span className="text-muted-foreground">الإجمالي:</span> {fmtMoney(duplicateOrder.total, duplicateOrder.currency ?? undefined)}</p>
+              <p><span className="text-muted-foreground">التاريخ:</span> {fmtDate(duplicateOrder.createdAt)}</p>
+              <p><span className="text-muted-foreground">سبب التطابق:</span> {
+                duplicateOrder.matchReason === "conversation" ? "نفس المحادثة" :
+                  duplicateOrder.matchReason === "customer" ? "نفس العميل" : "نفس رقم الهاتف"
+              }</p>
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setDuplicateOrder(null)}>إلغاء</Button>
+            <Button type="button" disabled={createOrder.isPending} onClick={() => submitOrder(true)}>
+              إنشاء طلب جديد رغم ذلك
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </ChatScreen>
   );
 }

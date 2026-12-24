@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useScope } from "@/lib/scope";
 import { conversationsQuery } from "@/lib/crm";
+import { useConversationContentSearch } from "@/lib/conversation-order";
 import { CHANNEL, CONV_STATUS, fmtDate } from "@/lib/format";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -31,16 +32,22 @@ function Conversations() {
   const { data, isLoading, error, refetch } = useQuery(conversationsQuery(s));
   const [q, setQ] = useState("");
   const [f, setF] = useState<(typeof FILTERS)[number]>("open");
+  const trimmedQ = q.trim();
+  const searchQuery = useConversationContentSearch(s, q);
+  const matchedByMessageIds = new Set(searchQuery.data?.matchedByMessageIds ?? []);
   const list = (data ?? []).filter(
     (c) =>
       (f === "all" || c.status === f) &&
-      (!q || `${c.subject ?? ""} ${c.customers?.name ?? ""}`.toLowerCase().includes(q.toLowerCase())),
+      (!trimmedQ ||
+        `${c.subject ?? ""} ${c.customers?.name ?? ""}`.toLowerCase().includes(trimmedQ.toLowerCase()) ||
+        searchQuery.data?.conversationIds.includes(c.id)),
   );
   return (
     <>
       <PageHeader title="المحادثات" />
       <div className="mb-4 space-y-2">
-        <Input placeholder="بحث باسم العميل أو الموضوع" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Input placeholder="بحث باسم العميل أو الهاتف أو الموضوع أو أي كلمة داخل المحادثة" value={q} onChange={(e) => setQ(e.target.value)} />
+        {trimmedQ && searchQuery.isLoading && <p className="text-sm text-muted-foreground">جاري البحث داخل المحادثات...</p>}
         <div className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-2 [scrollbar-width:thin] touch-pan-x">
           {FILTERS.map((k) => (
             <Button type="button" size="sm" variant="outline" key={k} onClick={() => setF(k)}
@@ -58,7 +65,10 @@ function Conversations() {
             <Link key={c.id} to="/app/conversations/$id" params={{ id: c.id }}>
               <Card className="flex items-center justify-between gap-3 p-4 shadow-sm hover:bg-muted/50">
                 <div className="min-w-0">
-                  <p className="truncate font-semibold">{c.customers?.name ?? "عميل غير معروف"}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="truncate font-semibold">{c.customers?.name ?? "عميل غير معروف"}</p>
+                    {trimmedQ && matchedByMessageIds.has(c.id) && <Badge variant="secondary" className="text-xs font-normal">تطابق في المحادثة</Badge>}
+                  </div>
                   <p className="truncate text-sm text-muted-foreground">{c.subject ?? "بدون موضوع"} · {CHANNEL[c.channel]}</p>
                   <p className="text-xs text-muted-foreground">{fmtDate(c.last_message_at)}</p>
                 </div>
