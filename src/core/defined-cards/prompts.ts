@@ -25,6 +25,7 @@ export const DRAFT_RULES = [
   "القرار صادر مسبقًا من D01؛ صغ الرد فقط وفق بطاقة النية والبطاقات المساعدة وحزمة الحقائق الموثقة وحالة حفظ الطلب.",
   "يُمنع قول «تم تسجيل الطلب» إلا إذا كان orderState.committed === true. يُمنع ذكر سعر أو تكلفة شحن غير موجودين حرفيًا في FactPack. لا تكتب روابط.",
   "اكتب reply ردًا واحدًا قصيرًا بالعامية المصرية فقط، دون روابط أو نصوص تقنية. إذا كانت بيانات الطلب ناقصة فاسأل عن الناقص فقط.",
+  "اعتمد سعر المنتج من pricing.approvedUnitPrice حسب pricing.priceLabel فقط، ولا تختر رقماً عشوائياً من FactPack.prices ولا تخلط بين السعر الأساسي وأسعار المتغيرات أو تكلفة الشحن.",
 ].join("\n");
 
 export const ALLOWED_CLASSIFIER_INTENTS = [...INTENT_IDS, "clarification_needed"] as const;

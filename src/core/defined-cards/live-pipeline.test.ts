@@ -753,3 +753,168 @@ describe("Defined Cards live pipeline safety", () => {
     expect(orderService.createOrder).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Defined Cards pricing isolation (C03/C09/C08)", () => {
+  const pricingDb = (
+    price: number | null,
+    variants: Array<{ name: string; price: number }>,
+  ) =>
+    fakeDb({
+      workspaces: [{ id: "w1", system: "ecommerce", default_shipping_fee: 70 }],
+      catalog_items: [
+        {
+          id: "product-1",
+          workspace_id: "w1",
+          system: "ecommerce",
+          name: "سيروم",
+          price,
+          status: "active",
+          description: "سيروم عناية بالبشرة",
+          image_url: null,
+          image_urls: [],
+          item_variants: variants.map((variant, index) => ({
+            id: `variant-${index + 1}`,
+            ...variant,
+            status: "active",
+          })),
+        },
+      ],
+      shipping_regions: [
+        { id: "region-tanta", workspace_id: "w1", system: "ecommerce", name: "طنطا", price: 35 },
+      ],
+      store_defined_cards: [],
+    });
+
+  const runPricingInquiry = async (
+    db: ReturnType<typeof fixtureDb>,
+    variantHint: string | null,
+    reply: string,
+  ) => {
+    let draftedPrompt = "";
+    const result = await runDefinedCardsPipeline(
+      db,
+      {
+        workspaceId: "w1",
+        conversationId: "c1",
+        messageId: "pricing-message",
+        messageText: "السيروم ده بكام؟",
+        recentMessages: [],
+        mode: "live",
+      },
+      {
+        classifier: baseClassifier({ primaryIntent: "purchase_intent" }),
+        planner: plannerFor({
+          requestedData: ["product_details", "variants_and_price"],
+          extractedFields: { ...emptyFields, variantHint },
+        }),
+        decider: deciderFor("answer_inquiry"),
+        drafter: {
+          draft: async (request) => {
+            draftedPrompt = request.prompt;
+            return { text: draftJson("answer_inquiry", reply) };
+          },
+        },
+        orders: orderService,
+      },
+    );
+    return { result, draftedPrompt };
+  };
+
+  it("C03 exposes only the base price and blocks an unselected variant price", async () => {
+    const { result, draftedPrompt } = await runPricingInquiry(
+      pricingDb(145, [{ name: "بالقطعة أو عينة", price: 249 }]),
+      null,
+      "سعره 249 جنيه",
+    );
+
+    expect(result.factPack.prices).toContain(145);
+    expect(result.factPack.prices).not.toContain(249);
+    expect(draftedPrompt).toContain('"path":"C03"');
+    expect(draftedPrompt).toContain('"approvedUnitPrice":145');
+    expect(draftedPrompt).toContain('"priceLabel":"السعر الأساسي للمنتج"');
+    expect(result.reply).not.toContain("249");
+  });
+
+  it("C09 exposes only the selected variant price", async () => {
+    const { result, draftedPrompt } = await runPricingInquiry(
+      pricingDb(145, [{ name: "بالقطعة أو عينة", price: 249 }]),
+      "بالقطعة",
+      "سعره 249 جنيه",
+    );
+
+    expect(result.factPack.prices).toContain(249);
+    expect(result.factPack.prices).not.toContain(145);
+    expect(draftedPrompt).toContain('"path":"C09"');
+    expect(draftedPrompt).toContain('"approvedUnitPrice":249');
+    expect(draftedPrompt).toContain('"priceLabel":"سعر المتغير: بالقطعة أو عينة"');
+  });
+
+  it("C08 keeps unselected variant prices out of the facts and prompt pricing", async () => {
+    const { result, draftedPrompt } = await runPricingInquiry(
+      pricingDb(null, [
+        { name: "بالقطعة", price: 100 },
+        { name: "بالعلبة", price: 200 },
+      ]),
+      null,
+      "اختاري المتغير المناسب لك.",
+    );
+
+    expect(result.factPack.prices).not.toContain(100);
+    expect(result.factPack.prices).not.toContain(200);
+    expect(draftedPrompt).toContain('"path":"C08"');
+    expect(draftedPrompt).toContain('"approvedUnitPrice":null');
+  });
+
+  it("preserves C03 price isolation through prepare and finalize, including shipping and total", async () => {
+    const db = pricingDb(145, [{ name: "بالقطعة أو عينة", price: 249 }]);
+    const orders: IOrderExecutionService = {
+      saveDraft: vi.fn(async ({ conversationId }) => ({ draftId: conversationId })),
+      createOrder: vi.fn(async () => ({ orderId: "order-325", reference: "PRICE-325", total: 325 })),
+      trackOrder: vi.fn(async () => null),
+    };
+    const params = {
+      workspaceId: "w1",
+      conversationId: "c1",
+      messageId: "pricing-finalize",
+      messageText: "احجزلي سيروم عدد 2",
+      recentMessages: [],
+      mode: "live" as const,
+    };
+    const dependencies = {
+      classifier: baseClassifier({ primaryIntent: "order_creation" }),
+      planner: plannerFor({
+        requestedData: ["product_details", "variants_and_price", "shipping_regions"],
+        extractedFields: {
+          recipientName: "أحمد محمد",
+          phoneNumber: "01012345678",
+          shippingAddress: "شارع البحر رقم 10",
+          governorate: "طنطا",
+          quantity: 2,
+          variantHint: null,
+          complaintDetails: null,
+          orderTrackingNumber: null,
+        },
+      }),
+      decider: deciderFor("commit_order_request"),
+      drafter: { draft: async () => ({ text: draftJson("commit_order_request", "تم تسجيل الطلب.") }) },
+      orders,
+    };
+    const prepared = await prepareDefinedCardsDraft(db, params, dependencies);
+    const result = await finalizeDefinedCardsDraft(
+      db,
+      [prepared],
+      { workspaceId: "w1", conversationId: "c1", mode: "live", messageId: "pricing-finalize" },
+      {
+        orders,
+        drafter: { draft: async () => ({ text: draftJson("commit_order_request", "تم تسجيل الطلب.") }) },
+      },
+    );
+
+    expect(prepared.pricingPath).toBe("C03");
+    expect(result.factPack.prices).toContain(145);
+    expect(result.factPack.prices).not.toContain(249);
+    expect(result.factPack.prices).toContain(35);
+    expect(result.factPack.prices).toContain(325);
+    expect(orders.createOrder).toHaveBeenCalledTimes(1);
+  });
+});

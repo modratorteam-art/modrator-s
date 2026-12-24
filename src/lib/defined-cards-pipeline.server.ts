@@ -90,6 +90,8 @@ export interface PipelineResult {
   orderCommitted: boolean;
 }
 
+type PricingPath = "C03" | "C09" | "C08" | "K11";
+
 export interface PreparedDraftStage {
   kind: "ready" | "early";
   messageId?: string;
@@ -113,6 +115,7 @@ export interface PreparedDraftStage {
   variant: CatalogVariant | null;
   region: ShippingRegion | null;
   approvedUnitPrice: number | null;
+  pricingPath: PricingPath | null;
   priceOptions: string[];
   pricingNeedsHuman: boolean;
   missingOrderFields: string[];
@@ -532,18 +535,48 @@ function toSnapshots(
   products: CatalogProduct[],
   matched: CatalogProduct | null,
   approvedUnitPrice: number | null,
+  selectedVariant: CatalogVariant | null,
+  pricingPath: PricingPath | null,
 ): CatalogProductSnapshot[] {
-  return products.map((product) => ({
-    productId: product.id,
-    productName: product.name,
-    basePrice:
-      matched?.id === product.id && approvedUnitPrice !== null ? approvedUnitPrice : product.price,
-    variants: product.variants.map((variant) => ({
-      id: variant.id ?? "",
-      name: variant.name,
-      price: variant.price,
-    })),
-  }));
+  return products.map((product) => {
+    if (matched?.id === product.id) {
+      if (pricingPath === "C03") {
+        return {
+          productId: product.id,
+          productName: product.name,
+          basePrice: approvedUnitPrice,
+          variants: [],
+        };
+      }
+      if (pricingPath === "C09") {
+        return {
+          productId: product.id,
+          productName: product.name,
+          basePrice: approvedUnitPrice,
+          variants: selectedVariant
+            ? [{ id: selectedVariant.id ?? "", name: selectedVariant.name, price: selectedVariant.price }]
+            : [],
+        };
+      }
+      // C08 / K11 / null: لا سعر منتج معتمد بعد
+      return {
+        productId: product.id,
+        productName: product.name,
+        basePrice: null,
+        variants: [],
+      };
+    }
+    return {
+      productId: product.id,
+      productName: product.name,
+      basePrice: product.price,
+      variants: product.variants.map((variant) => ({
+        id: variant.id ?? "",
+        name: variant.name,
+        price: variant.price,
+      })),
+    };
+  });
 }
 
 function normalizeAssistantMessages(
@@ -581,23 +614,20 @@ function sanitizeFacts(
   facts: FactPack,
   params: {
     databaseFacts: FactPack;
-    products: CatalogProduct[];
-    regions: ShippingRegion[];
+    approvedUnitPrice?: number | null;
     regionPrice?: number;
     quantity?: number;
     expectedTotal?: number;
     orderResult?: OrderResult | null;
   },
 ): FactPack {
-  const knownPrices = new Set<number>([
-    ...params.databaseFacts.prices,
-    ...params.products.flatMap((product) =>
-      [product.price, ...product.variants.map((variant) => variant.price)].filter(
-        (value): value is number => typeof value === "number",
-      ),
-    ),
-    ...params.regions.map((region) => region.price),
-  ]);
+  const knownPrices = new Set<number>([...params.databaseFacts.prices]);
+  if (typeof params.approvedUnitPrice === "number" && params.approvedUnitPrice > 0) {
+    knownPrices.add(params.approvedUnitPrice);
+  }
+  if (typeof params.regionPrice === "number") {
+    knownPrices.add(params.regionPrice);
+  }
   if (params.expectedTotal !== undefined) knownPrices.add(params.expectedTotal);
   if (params.orderResult) knownPrices.add(params.orderResult.total);
   const trustedNumbers = new Set<number>(params.databaseFacts.numbers);
@@ -752,6 +782,10 @@ function buildDraftRequest(params: {
   recent: Array<{ role: string; text: string }>;
   entities: UniversalExtractedEntities;
   matchedProduct: CatalogProduct | null;
+  pricingPath: PricingPath | null;
+  approvedUnitPrice: number | null;
+  selectedVariant: CatalogVariant | null;
+  regionPrice: number | null;
   orderState: {
     committed: boolean;
     missingFields: string[];
@@ -768,6 +802,22 @@ function buildDraftRequest(params: {
         description: params.matchedProduct.description ?? null,
       }
     : null;
+  const priceLabel =
+    params.pricingPath === "C03"
+      ? "السعر الأساسي للمنتج"
+      : params.pricingPath === "C09" && params.selectedVariant
+        ? `سعر المتغير: ${params.selectedVariant.name}`
+        : null;
+  const pricing = {
+    path: params.pricingPath,
+    approvedUnitPrice: params.approvedUnitPrice,
+    priceLabel,
+    selectedVariant:
+      params.pricingPath === "C09" && params.selectedVariant
+        ? { name: params.selectedVariant.name, price: params.selectedVariant.price }
+        : null,
+    shippingFee: params.regionPrice,
+  };
   const prompt = [
     `القرار المطلوب: ${params.decision.actionType}`,
     `الهدف: ${params.decision.requiredNextStep}`,
@@ -777,6 +827,8 @@ function buildDraftRequest(params: {
     `FactPack المسموح: ${JSON.stringify(params.factPack)}`,
     `orderState: ${JSON.stringify(params.orderState)}`,
     `المنتج المطابق من الكتالوج: ${JSON.stringify(productInfo)}`,
+    `pricing المعتمد: ${JSON.stringify(pricing)}`,
+    `تمييز الأرقام: سعر المنتج المعتمد هو pricing.approvedUnitPrice فقط (${priceLabel ?? "غير محدد"})، وتكلفة الشحن هي pricing.shippingFee منفصلة عن سعر المنتج، ولا تخلط بينهما أو مع الإجمالي.`,
     `بيانات الطلب التي ذكرها العميل (استخدمها فقط عند تلخيص الطلب): ${JSON.stringify(params.entities)}`,
     `آخر الرسائل: ${params.recent
       .slice(-10)
@@ -1078,19 +1130,24 @@ async function legacyDefinedCardsPipeline(
     ? findVariant(matchedProduct, entities.order.variantHint)
     : null;
   let approvedUnitPrice: number | null = null;
+  let pricingPath: PricingPath | null = null;
   let priceOptions: string[] = [];
   let pricingNeedsHuman = false;
   if (matchedProduct) {
     if (entities.order.variantHint && matchedProduct.variants.length > 0 && !variant) {
+      pricingPath = "C08";
       priceOptions = matchedProduct.variants.map((item) => item.name);
     } else {
       const pricing = decidePricing(matchedProduct, variant);
       if (pricing.path === "C03" || pricing.path === "C09") {
+        pricingPath = pricing.path;
         approvedUnitPrice = pricing.price;
         if (pricing.path === "C09") variant = pricing.variant;
       } else if (pricing.path === "C08") {
+        pricingPath = "C08";
         priceOptions = pricing.options;
       } else {
+        pricingPath = "K11";
         pricingNeedsHuman = true;
       }
     }
@@ -1216,7 +1273,7 @@ async function legacyDefinedCardsPipeline(
     permitCommit: !dependencies.prepareOnly && isOrderCommitAuthorized,
     ...(!dependencies.prepareOnly && dependencies.orders ? { injected: dependencies.orders } : {}),
   });
-  const snapshots = toSnapshots(context.products, matchedProduct, approvedUnitPrice);
+  const snapshots = toSnapshots(context.products, matchedProduct, approvedUnitPrice, variant, pricingPath);
   const execution = await (
     await import("@/core/defined-cards/execution-engine")
   ).executeStageFive(
@@ -1241,8 +1298,7 @@ async function legacyDefinedCardsPipeline(
       : undefined;
   factPack = sanitizeFacts(execution.factPack, {
     databaseFacts: shippingFacts,
-    products: context.products,
-    regions: context.regions,
+    approvedUnitPrice,
     ...(region ? { regionPrice: region.price } : {}),
     ...(quantity !== undefined ? { quantity } : {}),
     ...(expectedTotal !== undefined ? { expectedTotal } : {}),
@@ -1259,7 +1315,7 @@ async function legacyDefinedCardsPipeline(
   }
 
   if (dependencies.prepareOnly) {
-    return { kind: "ready", ...(params.messageId !== undefined ? { messageId: params.messageId } : {}), messageText: params.messageText, ...(params.messageCreatedAt !== undefined ? { messageCreatedAt: params.messageCreatedAt } : {}), mode: params.mode, startedAt: started, intent, confidence, primaryCard, helperCards, decision, factPack, attachments, issues, entities, recentForModel, systemBlock: assembled.formattedSystemPromptBlock, system: context.system, matchedProduct, variant, region, approvedUnitPrice, priceOptions, pricingNeedsHuman, missingOrderFields, missingFieldsForDraft, needsVariantSelection, orderDataComplete, canCommitOrder, databaseFacts: shippingFacts, products: context.products, regions: context.regions, servicesStorePolicies };
+    return { kind: "ready", ...(params.messageId !== undefined ? { messageId: params.messageId } : {}), messageText: params.messageText, ...(params.messageCreatedAt !== undefined ? { messageCreatedAt: params.messageCreatedAt } : {}), mode: params.mode, startedAt: started, intent, confidence, primaryCard, helperCards, decision, factPack, attachments, issues, entities, recentForModel, systemBlock: assembled.formattedSystemPromptBlock, system: context.system, matchedProduct, variant, region, approvedUnitPrice, pricingPath, priceOptions, pricingNeedsHuman, missingOrderFields, missingFieldsForDraft, needsVariantSelection, orderDataComplete, canCommitOrder, databaseFacts: shippingFacts, products: context.products, regions: context.regions, servicesStorePolicies };
   }
 
   const orderState = {
@@ -1279,6 +1335,10 @@ async function legacyDefinedCardsPipeline(
     recent: recentForModel,
     entities,
     matchedProduct,
+    pricingPath,
+    approvedUnitPrice,
+    selectedVariant: variant,
+    regionPrice: region ? region.price : null,
     orderState,
   });
   const rawDraft = (await drafter.draft(draftRequest)).text;
@@ -1436,7 +1496,7 @@ async function legacyDefinedCardsPipeline(
 function earlyStage(params: PipelineParams, result: PipelineResult): PreparedDraftStage {
   const emptyEntities = extractUniversalEntities("");
   const decision: ActionDecision = { actionType: result.decision as ActionDecision["actionType"], requiredNextStep: "", missingDataFields: [], isOrderDataComplete: false, isExplicitConfirmationReceived: false, entitiesSnapshot: emptyEntities, decisionReason: "early" };
-  return { kind: "early", ...(params.messageId !== undefined ? { messageId: params.messageId } : {}), messageText: params.messageText, ...(params.messageCreatedAt !== undefined ? { messageCreatedAt: params.messageCreatedAt } : {}), mode: params.mode, startedAt: Date.now(), intent: result.intent, confidence: result.confidence, primaryCard: result.primaryCard, helperCards: result.helperCards, decision, factPack: result.factPack, attachments: [], issues: result.issues, entities: emptyEntities, recentForModel: normalizeAssistantMessages(params.recentMessages), systemBlock: "", system: null, matchedProduct: null, variant: null, region: null, approvedUnitPrice: null, priceOptions: [], pricingNeedsHuman: false, missingOrderFields: [], missingFieldsForDraft: [], needsVariantSelection: false, orderDataComplete: false, canCommitOrder: false, databaseFacts: result.factPack, products: [], regions: [], servicesStorePolicies: { storePhones: [], defaultDeliveryPromise: null, shippingFeeByGovernorate: {}, defaultShippingFee: 0, returnWindowDays: 0, trustedStatements: [] }, earlyResult: result };
+  return { kind: "early", ...(params.messageId !== undefined ? { messageId: params.messageId } : {}), messageText: params.messageText, ...(params.messageCreatedAt !== undefined ? { messageCreatedAt: params.messageCreatedAt } : {}), mode: params.mode, startedAt: Date.now(), intent: result.intent, confidence: result.confidence, primaryCard: result.primaryCard, helperCards: result.helperCards, decision, factPack: result.factPack, attachments: [], issues: result.issues, entities: emptyEntities, recentForModel: normalizeAssistantMessages(params.recentMessages), systemBlock: "", system: null, matchedProduct: null, variant: null, region: null, approvedUnitPrice: null, pricingPath: null, priceOptions: [], pricingNeedsHuman: false, missingOrderFields: [], missingFieldsForDraft: [], needsVariantSelection: false, orderDataComplete: false, canCommitOrder: false, databaseFacts: result.factPack, products: [], regions: [], servicesStorePolicies: { storePhones: [], defaultDeliveryPromise: null, shippingFeeByGovernorate: {}, defaultShippingFee: 0, returnWindowDays: 0, trustedStatements: [] }, earlyResult: result };
 }
 
 export async function prepareDefinedCardsDraft(adminDb: any, params: PipelineParams, dependencies: PipelineDependencies = {}): Promise<PreparedDraftStage> {
@@ -1523,6 +1583,18 @@ function mergePreparedStages(stages: PreparedDraftStage[]): PreparedDraftStage {
     ? [...ready].reverse().find((stage) => stage.matchedProduct?.id === base.matchedProduct?.id)
     : undefined;
   base.pricingNeedsHuman = lastProductStage?.pricingNeedsHuman ?? false;
+  base.pricingPath =
+    base.variant && base.approvedUnitPrice !== null
+      ? "C09"
+      : base.matchedProduct
+        ? [...ready]
+            .reverse()
+            .find(
+              (stage) =>
+                stage.matchedProduct?.id === base.matchedProduct?.id &&
+                stage.pricingPath !== null,
+            )?.pricingPath ?? null
+        : null;
   base.priceOptions = readyLatest.priceOptions.length
     ? readyLatest.priceOptions
     : base.variant
@@ -1577,16 +1649,16 @@ export async function finalizeDefinedCardsDraft(adminDb: any, stages: PreparedDr
   let orderCommitted = false;
   if (merged.decision.actionType === "commit_order_request" && merged.canCommitOrder && params.mode === "live") {
     const orders = createOrdersService({ db: adminDb, mode: params.mode, system: merged.system ?? "", product: merged.matchedProduct, variant: merged.variant, region: merged.region, unitPrice: merged.approvedUnitPrice, permitCommit: true, ...(dependencies.orders ? { injected: dependencies.orders } : {}) });
-    const snapshots = toSnapshots(merged.products, merged.matchedProduct, merged.approvedUnitPrice);
+    const snapshots = toSnapshots(merged.products, merged.matchedProduct, merged.approvedUnitPrice, merged.variant, merged.pricingPath);
     execution = await (await import("@/core/defined-cards/execution-engine")).executeStageFive({ decision: merged.decision, workspaceId: params.workspaceId, conversationId: params.conversationId, ...(params.customerId ? { customerId: params.customerId } : {}), intendedProductHint: merged.matchedProduct?.name ?? null }, { orders, storePolicies: merged.servicesStorePolicies, catalogProducts: snapshots });
     orderCommitted = execution.orderResult !== null;
   }
   const quantity = merged.entities.order.quantity && merged.entities.order.quantity > 0 ? merged.entities.order.quantity : undefined;
   const expectedTotal = merged.matchedProduct && merged.approvedUnitPrice !== null && merged.region && quantity ? orderAmounts(merged.approvedUnitPrice, quantity, merged.region.price).total : undefined;
-  const factPack = sanitizeFacts(execution.factPack, { databaseFacts: merged.databaseFacts, products: merged.products, regions: merged.regions, ...(merged.region ? { regionPrice: merged.region.price } : {}), ...(quantity !== undefined ? { quantity } : {}), ...(expectedTotal !== undefined ? { expectedTotal } : {}), orderResult: execution.orderResult });
+  const factPack = sanitizeFacts(execution.factPack, { databaseFacts: merged.databaseFacts, approvedUnitPrice: merged.approvedUnitPrice, ...(merged.region ? { regionPrice: merged.region.price } : {}), ...(quantity !== undefined ? { quantity } : {}), ...(expectedTotal !== undefined ? { expectedTotal } : {}), orderResult: execution.orderResult });
   const orderState = { committed: orderCommitted, missingFields: merged.missingFieldsForDraft, needsVariantSelection: merged.needsVariantSelection, variantOptions: merged.priceOptions, needsShippingRegion: !merged.region, priceMissing: merged.approvedUnitPrice === null };
   const drafter = dependencies.drafter ?? createAiDrafter({ workspace_id: params.workspaceId, system: merged.system as BillScope["system"] }, `dc:${params.messageId ?? params.conversationId}`);
-  const raw = (await drafter.draft(buildDraftRequest({ systemBlock: merged.systemBlock, decision: merged.decision, factPack, messageText: merged.messageText, recent: merged.recentForModel, entities: merged.entities, matchedProduct: merged.matchedProduct, orderState }))).text;
+  const raw = (await drafter.draft(buildDraftRequest({ systemBlock: merged.systemBlock, decision: merged.decision, factPack, messageText: merged.messageText, recent: merged.recentForModel, entities: merged.entities, matchedProduct: merged.matchedProduct, pricingPath: merged.pricingPath, approvedUnitPrice: merged.approvedUnitPrice, selectedVariant: merged.variant, regionPrice: merged.region ? merged.region.price : null, orderState }))).text;
   const parsed = parseDraftReply(raw);
   if (!parsed) return { outcome: "fallback", reply: FALLBACK, intent: merged.intent, confidence: merged.confidence, primaryCard: merged.primaryCard, helperCards: merged.helperCards, decision: merged.decision.actionType, factPack, attachments: [], issues: merged.issues, totalMs: Date.now() - started, orderCommitted };
   let candidate = stripLinks(parsed).trim();
