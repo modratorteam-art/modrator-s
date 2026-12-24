@@ -7,7 +7,7 @@ export const extractedInstructionRuleSchema = z.object({
     .string()
     .refine(isValidCardId, "معرّف البطاقة غير صالح")
     .transform((value) => value as CardId),
-  rule: z.string().trim().min(5).max(1000),
+  rule: z.string().trim().min(5).max(4000),
   reason: z.string().trim().min(1).max(500),
 });
 
@@ -33,9 +33,12 @@ export interface InstructionDistributionPreview {
 export const ASSISTANT_EXTRACTION_PROMPT = `
 أنت مساعد تفكيك تعليمات التاجر في Modrator. حوّل نص التاجر إلى قواعد ذرية صريحة، كل قاعدة مستقلة وقابلة للإضافة كما هي.
 لا تعِد كتابة تعليمات البطاقات ولا تلخصها ولا تدمج قواعد متعددة في قاعدة واحدة.
+دورك حصراً هو فهم نص التاجر، وإعادة صياغته بشكل منظم وواضح ومفهوم، وتقسيمه إلى قواعد مستقلة قابلة للتنفيذ والتوزيع.
+ممنوع منعاً باتاً اختصار النص أو تلخيصه تلخيصاً مخلاً أو دمج عدة نقاط في سطر عام أو تجاهل أو حذف أي عنصر أو شرط أو استثناء أو رقم أو مثال أو نبرة أو أسلوب أو تنسيق ذكره التاجر.
+إذا كان النص طويلاً أو متعدد الأفكار، فقسّمه إلى عدة عناصر مستقلة داخل rules بحيث يحفظ كل عنصر تفصيل فكرته كاملاً دون إسقاط أي جزء.
 استخدم أحد معرفات البطاقات الـ10 التالية فقط:
 ${DEFINED_CARD_IDS.map((id) => `- ${id}: ${getCardDefinition(id).nameAr} — ${getCardDefinition(id).description}`).join("\n")}
-إذا لم ينطبق التوجيه بوضوح على إحدى البطاقات الـ10 التالية، تجاهله ولا تُدرجه في rules.
+لا تتجاهل أو تحذف أي عنصر قابل للتنفيذ؛ أدرجه في أقرب بطاقة مناسبة من البطاقات الـ10 التالية مع الحفاظ على كامل تفاصيله.
 ممنوع اختراع معرفات أو بطاقات جديدة. كل عنصر يجب أن يحتوي cardId وrule وreason، دون نصوص خارج JSON. أخرج JSON فقط بهذا الشكل:
 {"rules":[{"cardId":"card_shipping_policy","rule":"قاعدة ذرية واضحة","reason":"سبب الربط"}]}
 `;
@@ -194,7 +197,7 @@ export const catalogActionSchema = z
     z.object({
       type: z.literal("append_product_description"),
       itemId: z.string().trim().min(1),
-      text: z.string().trim().min(2).max(1000),
+      text: z.string().trim().min(2).max(4000),
       reason: assistantReason,
     }),
     z.object({
@@ -208,7 +211,7 @@ export const catalogActionSchema = z
       itemId: z.string().trim().min(1),
       name: z.string().trim().min(1).max(120),
       price: assistantPrice(Number.MAX_VALUE).nullable(),
-      notes: z.string().max(1000).nullable(),
+      notes: z.string().max(4000).nullable(),
       reason: assistantReason,
     }),
     z.object({
@@ -217,7 +220,7 @@ export const catalogActionSchema = z
       variantId: z.string().trim().min(1),
       name: z.string().trim().max(120).nullable(),
       price: assistantPrice(Number.MAX_VALUE).nullable(),
-      notes: z.string().max(1000).nullable(),
+      notes: z.string().max(4000).nullable(),
       reason: assistantReason,
     }),
   ])
@@ -367,7 +370,7 @@ export function buildAssistantExtractionPrompt(context: AssistantStoreContext): 
         )
         .join("\n")
     : "لا توجد منتجات مسجلة";
-  return `أنت مساعد تفكيك تعليمات التاجر في Modrator. حوّل نص التاجر إلى عمليات واضحة وذرية، وأعد JSON صالحاً فقط دون أي نص خارجه.\n\nالبطاقات الـ10 المتاحة:\n${cards}\n\nسياق المتجر الحالي:\nسعر الشحن الافتراضي: ${context.defaultShippingFee ?? "غير محدد"}\nمناطق الشحن المسجلة:\n${regions}\nالمنتجات الموجودة ومتغيراتها:\n${products}\n\nقواعد إلزامية:\n- ممنوع اختراع معرّفات cardId أو regionId أو itemId أو variantId.\n- ممنوع إنشاء منتج جديد نهائياً؛ إن طلب التاجر إنشاء منتج جديد أدرجه في rejectedRequests بـ { "kind": "create_product_forbidden", "detail": "..." }.\n- إذا ذكر التاجر منطقة شحن جديدة بسعرها وليست موجودة في القائمة أعلاه: استخدم create_region. إذا كانت موجودة بالفعل: استخدم update_region_price بالـ regionId الخاص بها.\n- إذا ذكر التاجر سعر الشحن الافتراضي أو سعر «باقي المحافظات»: استخدم set_default_fee.\n- أي قاعدة شحن عامة غير رقمية مثل مدة التوصيل أو طريقة الدفع تذهب إلى rules ببطاقة card_shipping_policy.\n- أي قاعدة تخص منتجاً موجوداً: وصف نصي ← append_product_description، سعر المنتج ← update_product_price، متغير جديد غير موجود لنفس المنتج ← create_variant، تعديل سعر/اسم/ملاحظات متغير موجود ← update_variant.\n- أي توجيه لا يخص منتجاً محدداً ولا سعر/منطقة شحن يذهب إلى rules في البطاقة المناسبة من البطاقات الـ10 فقط؛ إذا لم يناسب أياً منها فتجاهله ولا تُدرجه في rules. أضف القواعد تراكمياً ولا تطلب مسح التعليمات السابقة.\n- يجب أن يتبع كل عنصر صيغة المخطط المماثلة للمثال، وأن تذكر reason موجزاً. إذا لم يوجد إجراء في فئة ما فأرسل مصفوفة فارغة.\n\nمثال JSON الوحيد:\n${JSON.stringify(
+  return `أنت مساعد تفكيك تعليمات التاجر في Modrator. حوّل نص التاجر إلى عمليات واضحة وذرية، وأعد JSON صالحاً فقط دون أي نص خارجه.\n\nالبطاقات الـ10 المتاحة:\n${cards}\n\nسياق المتجر الحالي:\nسعر الشحن الافتراضي: ${context.defaultShippingFee ?? "غير محدد"}\nمناطق الشحن المسجلة:\n${regions}\nالمنتجات الموجودة ومتغيراتها:\n${products}\n\nقواعد الحفاظ الكامل على تفاصيل التاجر:\n- دورك فقط فهم كلام التاجر، وإعادة صياغته بشكل واضح ومنظم ومفهوم، وتقسيمه إلى عناصر وقواعد مستقلة قابلة للتطبيق كما وردت.\n- ممنوع الاختصار أو التلخيص المخل أو التجاهل: لا تحذف أي تفصيل أو شرط أو استثناء أو مثال أو رقم أو نبرة أو أسلوب أو تنسيق طلبه التاجر، ولا تختزل فقرة متعددة العناصر في جملة عامة واحدة.\n- إذا احتوى كلام التاجر على عدة أفكار أو شروط لنفس البطاقة، فوزّعها إلى عدة عناصر مستقلة في rules، كل عنصر لفكرة أو شرط واضح وكامل، أو أدرجها بصياغة واضحة تحفظ جميع التفاصيل والأمثلة والترتيب المقصود دون فقدان أي عنصر.\n- ينطبق منع الحذف والاختصار نفسه على append_product_description.text وcreate_variant.notes وupdate_variant.notes؛ أعد صياغة الكلام بوضوح دون حذف أي تفصيل أو مثال.\n- يجب أن يغطي الناتج 100% من عناصر كلام التاجر القابلة للتنفيذ، سواء كقواعد للبطاقات الـ10 أو عمليات شحن أو عمليات كتالوج أو طلبات مرفوضة لإنشاء منتج جديد.\n\nقواعد إلزامية:\n- ممنوع اختراع معرّفات cardId أو regionId أو itemId أو variantId.\n- ممنوع إنشاء منتج جديد نهائياً؛ إن طلب التاجر إنشاء منتج جديد أدرجه في rejectedRequests بـ { "kind": "create_product_forbidden", "detail": "..." }.\n- إذا ذكر التاجر منطقة شحن جديدة بسعرها وليست موجودة في القائمة أعلاه: استخدم create_region. إذا كانت موجودة بالفعل: استخدم update_region_price بالـ regionId الخاص بها.\n- إذا ذكر التاجر سعر الشحن الافتراضي أو سعر «باقي المحافظات»: استخدم set_default_fee.\n- أي قاعدة شحن عامة غير رقمية مثل مدة التوصيل أو طريقة الدفع تذهب إلى rules ببطاقة card_shipping_policy.\n- أي قاعدة تخص منتجاً موجوداً: وصف نصي ← append_product_description، سعر المنتج ← update_product_price، متغير جديد غير موجود لنفس المنتج ← create_variant، تعديل سعر/اسم/ملاحظات متغير موجود ← update_variant.\n- أي توجيه لا يخص منتجاً محدداً ولا سعر/منطقة شحن يذهب إلى rules في البطاقة المناسبة من البطاقات الـ10 فقط؛ لا تتجاهل أي عنصر قابل للتنفيذ، واستخدم أقرب بطاقة مناسبة إذا لم تنطبق فئة بوضوح. أضف القواعد تراكمياً ولا تطلب مسح التعليمات السابقة.\n- يجب أن يتبع كل عنصر صيغة المخطط المماثلة للمثال، وأن تذكر reason موجزاً. إذا لم يوجد إجراء في فئة ما فأرسل مصفوفة فارغة.\n\nمثال JSON الوحيد:\n${JSON.stringify(
     {
       rules: [{ cardId: "card_shipping_policy", rule: "...", reason: "..." }],
       shippingActions: [

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  ASSISTANT_EXTRACTION_PROMPT,
   assistantDistributionPlanSchema,
   buildAssistantExtractionPrompt,
   findMatchingShippingRegion,
@@ -177,5 +178,92 @@ describe("defined cards assistant", () => {
     expect(prompt).toContain("[variant-1] أسود (السعر: 420)");
     expect(prompt).toContain("ممنوع إنشاء منتج جديد نهائياً");
     expect(prompt).toContain("إذا كانت موجودة بالفعل");
+  });
+
+  it("requires complete understanding, clear rewriting, and no omission in both extraction prompts", () => {
+    const prompt = buildAssistantExtractionPrompt({
+      defaultShippingFee: null,
+      regions: [],
+      products: [],
+    });
+    for (const value of [ASSISTANT_EXTRACTION_PROMPT, prompt]) {
+      expect(value).toContain("فهم");
+      expect(value).toContain("إعادة صياغته");
+      expect(value).toContain("واضح");
+      expect(value).toContain("تقسيمه");
+      expect(value).toContain("ممنوع");
+      expect(value).toContain("تلخيص");
+      expect(value).toContain("حذف");
+      expect(value).toContain("أي عنصر");
+      expect(value).toContain("مثال");
+      expect(value).toContain("شرط");
+    }
+  });
+
+  it("preserves detailed rules, descriptions, and variant notes up to 4000 characters", () => {
+    const longText = "تفصيل تاجر".repeat(180);
+    const ruleResult = parseAssistantPlanFlexible({
+      rules: [{ cardId: "card_shipping_policy", rule: longText, reason: "توجيه مفصل" }],
+    });
+    expect(ruleResult.droppedCount).toBe(0);
+    expect(ruleResult.rules[0]?.rule).toBe(longText);
+
+    const extended = parseExtendedAssistantPlanFlexible({
+      catalogActions: [
+        { type: "append_product_description", itemId: "item-1", text: longText, reason: "وصف" },
+        {
+          type: "create_variant",
+          itemId: "item-1",
+          name: "أسود كبير",
+          price: null,
+          notes: longText,
+          reason: "ملاحظات متغير",
+        },
+        {
+          type: "update_variant",
+          itemId: "item-1",
+          variantId: "variant-1",
+          name: null,
+          price: null,
+          notes: longText,
+          reason: "تحديث ملاحظات",
+        },
+      ],
+    });
+    expect(extended.droppedCount).toBe(0);
+    expect(extended.catalogActions).toHaveLength(3);
+    expect(extended.catalogActions[0]).toMatchObject({ text: longText });
+    expect(extended.catalogActions[1]).toMatchObject({ notes: longText });
+    expect(extended.catalogActions[2]).toMatchObject({ notes: longText });
+
+    const overLimit = `${"x".repeat(4000)}x`;
+    expect(
+      parseAssistantPlanFlexible({
+        rules: [{ cardId: "card_shipping_policy", rule: overLimit, reason: "طويل" }],
+      }).droppedCount,
+    ).toBe(1);
+    const rejected = parseExtendedAssistantPlanFlexible({
+      catalogActions: [
+        { type: "append_product_description", itemId: "item-1", text: overLimit, reason: "طويل" },
+        {
+          type: "create_variant",
+          itemId: "item-1",
+          name: "أسود",
+          price: null,
+          notes: overLimit,
+          reason: "طويل",
+        },
+        {
+          type: "update_variant",
+          itemId: "item-1",
+          variantId: "variant-1",
+          name: null,
+          price: null,
+          notes: overLimit,
+          reason: "طويل",
+        },
+      ],
+    });
+    expect(rejected.droppedCount).toBe(3);
   });
 });
