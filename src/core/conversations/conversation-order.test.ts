@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildConversationOrderPrompt,
+  buildCustomerOrderSummaryMessage,
   extractPhonesFromConversationMessages,
   findDuplicateOrderMatch,
   matchesConversationSearchQuery,
@@ -224,5 +225,55 @@ describe("conversation order pure helpers", () => {
     expect(prompt).toContain("75");
     expect(prompt).toContain("سجل المحادثة");
     expect(prompt).toContain("لا تخترع أي معرّفات");
+  });
+});
+
+describe("customer order summary message", () => {
+  it("includes customer, order, items, total, and address while omitting empty values", () => {
+    const message = buildCustomerOrderSummaryMessage({
+      reference: "ORD-123",
+      recipientName: "منى",
+      phone: null,
+      shippingCity: "القاهرة",
+      shippingAddress: "شارع 10",
+      lines: [{ itemName: "شنطة", quantity: 2, unitPrice: 220, totalPrice: 440 }],
+      subtotal: 440,
+      shippingAmount: 50,
+      discountAmount: 0,
+      total: 490,
+      currency: "EGP",
+      notes: null,
+    });
+    expect(message).toContain("أهلاً منى");
+    expect(message).toContain("رقم الطلب: ORD-123");
+    expect(message).toContain("- شنطة × 2 — 440 EGP");
+    expect(message).toContain("الإجمالي: 490 EGP");
+    expect(message).toContain("العنوان: شارع 10");
+    expect(message).not.toContain("الخصم:");
+    expect(message).not.toContain("null");
+    expect(message).not.toContain("undefined");
+  });
+
+  it("works when recipient name, lines, or total are missing", () => {
+    const message = buildCustomerOrderSummaryMessage({
+      reference: "ORD-456",
+      recipientName: null,
+      phone: null,
+      shippingCity: null,
+      shippingAddress: null,
+      lines: [],
+      subtotal: null,
+      shippingAmount: null,
+      discountAmount: 0,
+      total: null,
+      currency: "EGP",
+      notes: null,
+    });
+    expect(message).toContain("تم تسجيل طلبك بنجاح");
+    expect(message).toContain("رقم الطلب: ORD-456");
+    expect(message).not.toContain("المنتجات:");
+    expect(message).not.toContain("الإجمالي:");
+    expect(message).not.toContain("null");
+    expect(message).not.toContain("undefined");
   });
 });

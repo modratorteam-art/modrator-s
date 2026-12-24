@@ -20,7 +20,7 @@ export function orderToText(order: CopyOrder, fields: { label: string; value: st
   })?.value;
   const lines = [
     `رقم الطلب: ${text(order.reference)}`,
-    `اسم العميل: ${text(order.customers?.name?.trim() || order.recipient_name)}`,
+    `اسم العميل: ${text(order.recipient_name?.trim() || order.customers?.name)}`,
     `الهاتف: ${text(order.phone)}`,
     `الهاتف البديل: ${text(alternatePhone?.trim() || order.customers?.alternate_phone)}`,
     `العنوان: ${text(order.shipping_address)}`,

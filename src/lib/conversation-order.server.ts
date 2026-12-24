@@ -2,6 +2,7 @@ import { streamText } from "ai";
 import { extractJson } from "@/core/ai/json";
 import {
   buildConversationOrderPrompt,
+  buildCustomerOrderSummaryMessage,
   extractPhonesFromConversationMessages,
   findDuplicateOrderMatch,
   matchesConversationSearchQuery,
@@ -58,6 +59,8 @@ type ConversationOrderResult =
   | {
       status: "created";
       summaryMessage: string;
+      replySent: boolean;
+      replyWarning: string | null;
       createdOrder: {
         id: string;
         reference: string;
@@ -193,6 +196,7 @@ export async function createOrderFromConversationById(params: {
   workspaceId: string;
   conversationId: string;
   allowDuplicate?: boolean;
+  actorId?: string | null;
 }): Promise<ConversationOrderResult> {
   const { userDb, adminDb, workspaceId, conversationId, allowDuplicate } = params;
   const { system, defaultShippingFee } = await workspaceScope(userDb, workspaceId);
@@ -372,6 +376,13 @@ export async function createOrderFromConversationById(params: {
     priced && subtotal !== null && shipping !== null
       ? Math.round(Math.max(0, subtotal + shipping - discount) * 100) / 100
       : (extracted.total ?? null);
+  const recipientName = text(extracted.recipientName) || customer?.name || null;
+  const phone =
+    text(extracted.phone) || customer?.phone || customer?.alternate_phone || phones[0] || null;
+  const shippingAddress = text(extracted.shippingAddress) || customer?.address || null;
+  const shippingCity =
+    text(extracted.shippingCity) || customer?.city || customer?.governorate || null;
+  const notes = text(extracted.notes) || null;
   const orderId = crypto.randomUUID();
   const reference = orderId.replace(/-/g, "").slice(0, 8).toUpperCase();
   const orderResult = await adminDb
@@ -391,13 +402,11 @@ export async function createOrderFromConversationById(params: {
       status: "pending",
       status_source: "manual",
       is_active: true,
-      recipient_name: text(extracted.recipientName) || customer?.name || null,
-      phone:
-        text(extracted.phone) || customer?.phone || customer?.alternate_phone || phones[0] || null,
-      shipping_address: text(extracted.shippingAddress) || customer?.address || null,
-      shipping_city:
-        text(extracted.shippingCity) || customer?.city || customer?.governorate || null,
-      notes: text(extracted.notes) || null,
+      recipient_name: recipientName,
+      phone,
+      shipping_address: shippingAddress,
+      shipping_city: shippingCity,
+      notes,
     })
     .select("id,reference,customer_id,conversation_id,total")
     .single();
@@ -431,10 +440,66 @@ export async function createOrderFromConversationById(params: {
     .eq("id", conversationId)
     .eq("workspace_id", workspaceId)
     .eq("system", system);
-  const summaryMessage = `تم إنشاء الطلب بنجاح. المرجع: ${reference}${total !== null ? `، الإجمالي: ${total} EGP` : ""}.${link.error ? " تعذر ربط المحادثة بالطلب تلقائياً." : ""}`;
+  const lastInboundMessageId =
+    [...messages].reverse().find((message) => message.direction === "inbound")?.id ?? null;
+  const customerSummaryBody = buildCustomerOrderSummaryMessage({
+    reference,
+    recipientName,
+    phone,
+    shippingCity,
+    shippingAddress,
+    lines: lines.map((line) => ({
+      itemName: line.item_name,
+      quantity: line.quantity,
+      unitPrice: line.unit_price,
+      totalPrice: line.total_price,
+    })),
+    subtotal,
+    shippingAmount: shipping,
+    discountAmount: discount,
+    total,
+    currency: "EGP",
+    notes,
+  });
+  let replySent = false;
+  let replyWarning: string | null = null;
+  try {
+    const outbox = await adminDb
+      .from("manual_outbox")
+      .insert({
+        workspace_id: workspaceId,
+        system,
+        conversation_id: conversationId,
+        message_id: lastInboundMessageId,
+        body: customerSummaryBody,
+        status: "approved",
+        created_by: params.actorId ?? null,
+        attachments: [],
+      })
+      .select("id")
+      .single();
+    if (outbox.error || !outbox.data) {
+      replyWarning = outbox.error?.message ?? "تعذر حفظ رسالة ملخص الطلب للإرسال";
+    } else {
+      const { deliverDraft } = await import("./channels.server");
+      const delivery = await deliverDraft(adminDb, outbox.data.id, {
+        actorId: params.actorId ?? null,
+      });
+      if (delivery.status === "accepted" || delivery.status === "sent") {
+        replySent = true;
+      } else {
+        replyWarning = `لم تُرسل رسالة الملخص للعميل (${delivery.status})`;
+      }
+    }
+  } catch (error) {
+    replyWarning = error instanceof Error ? error.message : "تعذر إرسال رسالة الملخص للعميل";
+  }
+  const summaryMessage = `تم إنشاء الطلب بنجاح. المرجع: ${reference}${total !== null ? `، الإجمالي: ${total} EGP` : ""}.${replySent ? " وتم إرسال ملخص الطلب للعميل." : replyWarning ? ` (${replyWarning})` : ""}${link.error ? " تعذر ربط المحادثة بالطلب تلقائياً." : ""}`;
   return {
     status: "created",
     summaryMessage,
+    replySent,
+    replyWarning,
     createdOrder: {
       id: orderId,
       reference,

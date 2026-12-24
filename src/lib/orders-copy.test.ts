@@ -21,7 +21,7 @@ describe("simple order copying", () => {
       { label: "بيانات أخرى", value: "لا تنسخ" },
     ])).toBe([
       "رقم الطلب: ORD-123",
-      "اسم العميل: منى أحمد",
+      "اسم العميل: منى",
       "الهاتف: 01012345678",
       "الهاتف البديل: 01198765432",
       "العنوان: شارع 10",
@@ -47,6 +47,8 @@ describe("simple order copying", () => {
   it("uses the customer's saved alternate phone and recipient name as fallback", () => {
     const text = orderToText({ ...order, customers: { name: "", alternate_phone: "01112345678" } });
     expect(text).toContain("اسم العميل: منى\n");
+    expect(orderToText({ ...order, recipient_name: null })).toContain("اسم العميل: منى أحمد\n");
+    expect(orderToText({ ...order, recipient_name: "   " })).toContain("اسم العميل: منى أحمد\n");
     expect(text).toContain("الهاتف البديل: 01112345678\n");
     expect(orderToText({ ...order, customers: null })).toContain("الهاتف البديل: —\n");
   });

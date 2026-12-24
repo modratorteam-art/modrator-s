@@ -8,7 +8,6 @@ import {
   distributeAndApplyMerchantInstructions,
   extractMerchantInstructions,
   listAssistantCatalogProducts,
-  listAssistantCustomersWithPhones,
   previewInstructionDistribution,
 } from "./defined-cards-assistant.server";
 
@@ -22,14 +21,6 @@ async function verifyManageRole(db: any, workspaceId: string, userId: string) {
   });
   if (role.error || !role.data) throw new Error("التعديل متاح للمالك والمدير فقط");
 }
-
-export const searchAssistantCustomers = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator(manageInput.extend({ search: z.string().max(120).optional() }))
-  .handler(async ({ data, context }) => {
-    await verifyManageRole(context.supabase, data.workspaceId, context.userId);
-    return listAssistantCustomersWithPhones(context.supabase, data.workspaceId, data.search);
-  });
 
 export const listAssistantProducts = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -75,19 +66,18 @@ export const distributeAndApplyInstructions = createServerFn({ method: "POST" })
   .inputValidator(
     manageInput.extend({
       merchantText: z.string().trim().min(1).max(20000),
-      customerId: z.string().uuid().nullable().optional(),
+      mode: z.enum(["guidance", "external_order"]).default("guidance"),
       targetProductId: z.string().uuid().nullable().optional(),
     }),
   )
   .handler(async ({ data, context }) => {
     await verifyManageRole(context.supabase, data.workspaceId, context.userId);
-    if (data.customerId) {
+    if (data.mode === "external_order") {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const result = await createAiManualOrderFromText({
         userDb: context.supabase,
         adminDb: supabaseAdmin,
         scope: { workspace_id: data.workspaceId, system: null },
-        customerId: data.customerId,
         merchantText: data.merchantText,
         targetProductId: data.targetProductId ?? null,
       });

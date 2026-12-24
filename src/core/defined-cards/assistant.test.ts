@@ -3,8 +3,7 @@ import {
   ASSISTANT_EXTRACTION_PROMPT,
   assistantDistributionPlanSchema,
   buildAssistantExtractionPrompt,
-  matchesCustomerSearch,
-  normalizePhoneDigits,
+  buildManualOrderExtractionPrompt,
   parseExtractedManualOrderFlexible,
   findMatchingShippingRegion,
   findMatchingVariantByName,
@@ -272,37 +271,22 @@ describe("defined cards assistant", () => {
   });
 });
 
-describe("defined cards assistant - customer order & product scope", () => {
-  it("normalizes Eastern Arabic digits, separators, and the Egyptian +20 prefix", () => {
-    expect(normalizePhoneDigits("٠١٠-١٢٣٤-٥٦٧٨")).toBe("01012345678");
-    expect(normalizePhoneDigits("٠١٢٠٢١٥٦٢٠٥")).toBe("01202156205");
-    expect(normalizePhoneDigits("+20 10-1234-5678")).toBe("01012345678");
-  });
-
-  it("finds a customer from conversation phones alone", () => {
-    expect(
-      matchesCustomerSearch(
-        {
-          name: "عميل",
-          phone: null,
-          alternatePhone: null,
-          conversationPhones: ["01012345678"],
-        },
-        "01012345678",
-      ),
-    ).toBe(true);
-  });
-
-  it("matches national and international phone formats and normalized Arabic names", () => {
-    const customer = {
-      name: "أحمد علي",
-      phone: "01012345678",
-      alternatePhone: null,
-      conversationPhones: [],
-    };
-    expect(matchesCustomerSearch(customer, "+20 10-1234-5678")).toBe(true);
-    expect(matchesCustomerSearch(customer, "احمد على")).toBe(true);
-    expect(matchesCustomerSearch(customer, "5678")).toBe(true);
+describe("defined cards assistant - external order & product scope", () => {
+  it("builds an external-order prompt without customer or conversation details", () => {
+    const context = { products: [], regions: [], defaultShippingFee: null };
+    const prompt = buildManualOrderExtractionPrompt({ targetProduct: null, ...context });
+    expect(prompt).toContain(
+      "هذا طلب خارجي غير مربوط بعميل مسجّل أو محادثة؛ استخرج اسم المستلم والهاتف من نص التاجر فقط إن وردا.",
+    );
+    expect(prompt).not.toContain("معلومات العميل");
+    expect(prompt).not.toContain("أرقام محادثته");
+    expect(prompt).not.toContain("الاسم «");
+    const scopedPrompt = buildManualOrderExtractionPrompt({
+      targetProduct: { id: "product-1", name: "قميص" },
+      ...context,
+    });
+    expect(scopedPrompt).toContain("[product-1] قميص");
+    expect(prompt).not.toContain("[product-1]");
   });
 
   it("parses incomplete extractions safely, drops invalid items, and normalizes numeric text", () => {

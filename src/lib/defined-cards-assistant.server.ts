@@ -5,8 +5,6 @@ import {
   buildManualOrderExtractionPrompt,
   findMatchingShippingRegion,
   findMatchingVariantByName,
-  matchesCustomerSearch,
-  normalizePhoneDigits,
   parseAssistantPlanFlexible,
   parseExtractedManualOrderFlexible,
   parseExtendedAssistantPlanFlexible,
@@ -43,126 +41,6 @@ type AssistantVariantRow = {
   price: number | null;
   notes: string | null;
 };
-
-function normalizeArabicDigitsInText(value: string): string {
-  const digits = "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹";
-  return value.replace(/[٠-٩۰-۹]/g, (digit) => String(digits.indexOf(digit) % 10));
-}
-
-function extractPhonesFromMessages(messages: Array<{ body: string | null }>): string[] {
-  const phones = new Set<string>();
-  const phonePattern = /(?<!\d)(?:\+?20[\s-]?|0)?1[0125](?:[\s-]?\d){8}(?!\d)/g;
-  for (const message of messages) {
-    const body = normalizeArabicDigitsInText(message.body ?? "");
-    for (const match of body.matchAll(phonePattern)) {
-      const phone = normalizePhoneDigits(match[0]);
-      if (phone) phones.add(phone);
-    }
-  }
-  return [...phones];
-}
-
-export async function listAssistantCustomersWithPhones(
-  db: AssistantDb,
-  workspaceId: string,
-  search?: string,
-): Promise<
-  Array<{
-    id: string;
-    name: string;
-    phone: string | null;
-    alternatePhone: string | null;
-    latestConversationId: string | null;
-    conversationPhones: string[];
-  }>
-> {
-  const workspaceResult = await db
-    .from("workspaces")
-    .select("system")
-    .eq("id", workspaceId)
-    .single();
-  if (workspaceResult.error || !workspaceResult.data)
-    throw new Error(workspaceResult.error?.message ?? "تعذر العثور على مساحة العمل");
-  const system = workspaceResult.data.system as string;
-  const customersResult = await db
-    .from("customers")
-    .select("id, name, phone, alternate_phone, updated_at")
-    .eq("workspace_id", workspaceId)
-    .eq("system", system)
-    .order("updated_at", { ascending: false })
-    .limit(500);
-  if (customersResult.error) throw new Error(customersResult.error.message);
-  const customers = (customersResult.data ?? []) as Array<{
-    id: string;
-    name: string;
-    phone: string | null;
-    alternate_phone: string | null;
-  }>;
-  if (customers.length === 0) return [];
-
-  const customerIds = customers.map((customer) => customer.id);
-  const conversationsResult = await db
-    .from("conversations")
-    .select("id, customer_id, updated_at")
-    .eq("workspace_id", workspaceId)
-    .eq("system", system)
-    .in("customer_id", customerIds)
-    .order("updated_at", { ascending: false })
-    .limit(5000);
-  if (conversationsResult.error) throw new Error(conversationsResult.error.message);
-  const conversations = (conversationsResult.data ?? []) as Array<{
-    id: string;
-    customer_id: string | null;
-  }>;
-  const latestConversationByCustomer = new Map<string, string>();
-  const customerByConversation = new Map<string, string>();
-  for (const conversation of conversations) {
-    if (!conversation.customer_id) continue;
-    customerByConversation.set(conversation.id, conversation.customer_id);
-    if (!latestConversationByCustomer.has(conversation.customer_id)) {
-      latestConversationByCustomer.set(conversation.customer_id, conversation.id);
-    }
-  }
-
-  const conversationPhonesByCustomer = new Map<string, Set<string>>();
-  const conversationIds = conversations.map((conversation) => conversation.id);
-  if (conversationIds.length > 0) {
-    const messagesResult = await db
-      .from("messages")
-      .select("conversation_id, body")
-      .eq("workspace_id", workspaceId)
-      .eq("system", system)
-      .eq("direction", "inbound")
-      .in("conversation_id", conversationIds)
-      .order("created_at", { ascending: false })
-      .limit(2000);
-    if (messagesResult.error) throw new Error(messagesResult.error.message);
-    for (const message of (messagesResult.data ?? []) as Array<{
-      conversation_id: string | null;
-      body: string | null;
-    }>) {
-      if (!message.conversation_id) continue;
-      const customerId = customerByConversation.get(message.conversation_id);
-      if (!customerId) continue;
-      const customerPhones = conversationPhonesByCustomer.get(customerId) ?? new Set<string>();
-      for (const phone of extractPhonesFromMessages([{ body: message.body }])) {
-        customerPhones.add(phone);
-      }
-      conversationPhonesByCustomer.set(customerId, customerPhones);
-    }
-  }
-
-  return customers
-    .map((customer) => ({
-      id: customer.id,
-      name: customer.name,
-      phone: customer.phone,
-      alternatePhone: customer.alternate_phone,
-      latestConversationId: latestConversationByCustomer.get(customer.id) ?? null,
-      conversationPhones: [...(conversationPhonesByCustomer.get(customer.id) ?? [])],
-    }))
-    .filter((customer) => matchesCustomerSearch(customer, search ?? ""));
-}
 
 export async function listAssistantCatalogProducts(
   db: AssistantDb,
@@ -427,7 +305,6 @@ export async function createAiManualOrderFromText(params: {
   userDb: AssistantDb;
   adminDb: any;
   scope: AiScope;
-  customerId: string;
   merchantText: string;
   targetProductId: string | null;
 }): Promise<{
@@ -435,8 +312,8 @@ export async function createAiManualOrderFromText(params: {
   createdOrder: {
     id: string;
     reference: string;
-    customerId: string;
-    conversationId: string | null;
+    customerId: null;
+    conversationId: null;
     total: number | null;
   };
 }> {
@@ -450,50 +327,6 @@ export async function createAiManualOrderFromText(params: {
   if (workspaceResult.error || !workspaceResult.data)
     throw new Error(workspaceResult.error?.message ?? "تعذر العثور على مساحة العمل");
   const system = workspaceResult.data.system as string;
-  const customerResult = await params.userDb
-    .from("customers")
-    .select("id, name, phone, alternate_phone")
-    .eq("id", params.customerId)
-    .eq("workspace_id", params.scope.workspace_id)
-    .eq("system", system)
-    .maybeSingle();
-  if (customerResult.error) throw new Error(customerResult.error.message);
-  if (!customerResult.data) throw new Error("العميل المحدد غير موجود في هذا المتجر");
-  const customer = customerResult.data as {
-    id: string;
-    name: string;
-    phone: string | null;
-    alternate_phone: string | null;
-  };
-
-  const conversationResult = await params.userDb
-    .from("conversations")
-    .select("id")
-    .eq("workspace_id", params.scope.workspace_id)
-    .eq("system", system)
-    .eq("customer_id", customer.id)
-    .order("updated_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (conversationResult.error) throw new Error(conversationResult.error.message);
-  const latestConversationId = (conversationResult.data?.id as string | undefined) ?? null;
-  let conversationPhones: string[] = [];
-  if (latestConversationId) {
-    const messagesResult = await params.userDb
-      .from("messages")
-      .select("body")
-      .eq("workspace_id", params.scope.workspace_id)
-      .eq("system", system)
-      .eq("conversation_id", latestConversationId)
-      .eq("direction", "inbound")
-      .order("created_at", { ascending: false })
-      .limit(2000);
-    if (messagesResult.error) throw new Error(messagesResult.error.message);
-    conversationPhones = extractPhonesFromMessages(
-      (messagesResult.data ?? []) as Array<{ body: string | null }>,
-    );
-  }
-
   const { context: storeContext } = await loadAssistantStoreContext(
     params.userDb,
     params.scope.workspace_id,
@@ -520,7 +353,7 @@ export async function createAiManualOrderFromText(params: {
     params.scope,
     {
       operation: "defined_cards_instructions_distribution",
-      key: `assistant_order:${params.scope.workspace_id}:${customer.id}:${params.targetProductId ?? "all"}:${hashOfText(source)}`,
+      key: `assistant_ext_order:${params.scope.workspace_id}:${params.targetProductId ?? "all"}:${hashOfText(source)}`,
       estInputTokens: 5000,
       estOutputTokens: 1800,
       target: { provider: provider.provider, model: provider.model },
@@ -529,9 +362,6 @@ export async function createAiManualOrderFromText(params: {
       const response = streamText({
         model: provider.client.responses(provider.model),
         instructions: buildManualOrderExtractionPrompt({
-          customerName: customer.name,
-          customerPhone: customer.phone,
-          conversationPhones,
           targetProduct,
           products: storeContext.products,
           regions: storeContext.regions,
@@ -560,9 +390,8 @@ ${source}`,
   );
   const extracted = parseExtractedManualOrderFlexible(extractJson(result.text));
   const extractedItems = extracted.items ?? [];
-  const recipientName = extracted.recipientName || customer.name || null;
-  const phone =
-    extracted.phone || customer.phone || customer.alternate_phone || conversationPhones[0] || null;
+  const recipientName = extracted.recipientName || null;
+  const phone = extracted.phone || null;
   const shippingAmount = extracted.shippingAmount ?? null;
   const discountAmount = extracted.discountAmount ?? 0;
   const notes =
@@ -621,8 +450,8 @@ ${source}`,
       id: orderId,
       workspace_id: params.scope.workspace_id,
       system,
-      customer_id: customer.id,
-      conversation_id: latestConversationId,
+      customer_id: null,
+      conversation_id: null,
       reference,
       total,
       subtotal,
@@ -659,21 +488,6 @@ ${source}`,
     }
   }
 
-  const firstMatchedItemId = validatedItems.find((item) => item.item_id !== null)?.item_id ?? null;
-  let conversationLinkWarning = false;
-  if (latestConversationId) {
-    const conversationUpdate = await params.adminDb
-      .from("conversations")
-      .update({
-        order_id: orderId,
-        ...(firstMatchedItemId ? { item_id: firstMatchedItemId } : {}),
-      })
-      .eq("id", latestConversationId)
-      .eq("workspace_id", params.scope.workspace_id)
-      .eq("system", system);
-    conversationLinkWarning = Boolean(conversationUpdate.error);
-  }
-
   const savedFields = [
     recipientName ? `اسم المستلم: ${recipientName}` : null,
     phone ? `الهاتف: ${phone}` : null,
@@ -696,14 +510,14 @@ ${source}`,
     shippingAmount === null ? "أجرة الشحن" : null,
     total === null ? "الإجمالي" : null,
   ].filter((value): value is string => value !== null);
-  const summaryMessage = `تم إنشاء الطلب ${reference} للعميل ${customer.name}. الحقول المحفوظة: ${savedFields.join("، ")}. الحقول المتروكة فارغة: ${emptyFields.length ? emptyFields.join("، ") : "لا توجد"}.${conversationLinkWarning ? " تعذر تحديث ربط المحادثة تلقائياً." : ""}`;
+  const summaryMessage = `تم إنشاء الطلب الخارجي ${reference} (بدون عميل). الحقول المحفوظة: ${savedFields.join("، ")}. الحقول المتروكة فارغة: ${emptyFields.length ? emptyFields.join("، ") : "لا توجد"}.`;
   return {
     summaryMessage,
     createdOrder: {
       id: orderId,
       reference,
-      customerId: customer.id,
-      conversationId: latestConversationId,
+      customerId: null,
+      conversationId: null,
       total,
     },
   };

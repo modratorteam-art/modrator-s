@@ -44,5 +44,6 @@ export const createOrderFromConversation = createServerFn({ method: "POST" })
       workspaceId: data.workspaceId,
       conversationId: data.conversationId,
       allowDuplicate: data.allowDuplicate,
+      actorId: context.userId,
     });
   });

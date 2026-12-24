@@ -1,16 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { Check, CheckCircle2, ChevronDown, ChevronUp, Save, Sparkles } from "lucide-react";
+import * as React from "react";
+import { useState } from "react";
+import { CheckCircle2, ChevronUp, Save, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { useScope } from "@/lib/scope";
 import { accountQuery } from "@/lib/account";
 import { definedCardsQuery, useDefinedCardActions } from "@/lib/defined-cards";
-import {
-  assistantCustomersQuery,
-  assistantProductsQuery,
-  useAssistantActions,
-} from "@/lib/defined-cards-assistant";
+import { assistantProductsQuery, useAssistantActions } from "@/lib/defined-cards-assistant";
 import { getCardDefinition } from "@/core/defined-cards/registry";
 import type { CardCategory, StoreCardContent } from "@/core/defined-cards/types";
 import { Button } from "@/components/ui/button";
@@ -19,14 +16,6 @@ import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import {
-  Command,
-  CommandEmpty,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -55,15 +44,6 @@ export const Route = createFileRoute("/_authenticated/app/guidance")({
 
 type Filter = "all" | CardCategory;
 
-type AssistantCustomerOption = {
-  id: string;
-  name: string;
-  phone: string | null;
-  alternatePhone: string | null;
-  latestConversationId: string | null;
-  conversationPhones: string[];
-};
-
 const categoryLabels: Record<CardCategory, string> = {
   intent: "نوايا الشراء والعملاء",
   phase: "نبرة وسياق الحوار",
@@ -76,29 +56,17 @@ function GuidancePage() {
   const assistant = useAssistantActions(scope.workspaceId);
   const [merchantText, setMerchantText] = useState("");
   const [lastSummary, setLastSummary] = useState<string | null>(null);
-  const [customerSearch, setCustomerSearch] = useState("");
-  const [debouncedCustomerSearch, setDebouncedCustomerSearch] = useState("");
-  const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
-  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
-  const [selectedCustomer, setSelectedCustomer] = useState<AssistantCustomerOption | null>(null);
+  const [mode, setMode] = useState<"guidance" | "external_order">("guidance");
+  const isExternalOrder = mode === "external_order";
   const [targetProductId, setTargetProductId] = useState("__all__");
   const [filter, setFilter] = useState<Filter>("all");
   const cards = data as StoreCardContent[];
   const canEdit = scope.role === "owner" || scope.role === "admin";
-  const customersQuery = useQuery({
-    ...assistantCustomersQuery(scope.workspaceId, debouncedCustomerSearch),
-    enabled: canEdit,
-  });
   const productsQuery = useQuery({
     ...assistantProductsQuery(scope.workspaceId),
     enabled: canEdit,
   });
-  const customers = customersQuery.data ?? [];
   const products = productsQuery.data ?? [];
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedCustomerSearch(customerSearch.trim()), 250);
-    return () => window.clearTimeout(timer);
-  }, [customerSearch]);
   const visible = cards.filter(
     (card) => filter === "all" || getCardDefinition(card.cardId).category === filter,
   );
@@ -114,7 +82,7 @@ function GuidancePage() {
     assistant.distributeAndApply.mutate(
       {
         merchantText,
-        customerId: selectedCustomerId,
+        mode,
         targetProductId: targetProductId === "__all__" ? null : targetProductId,
       },
       {
@@ -123,7 +91,7 @@ function GuidancePage() {
           setLastSummary(result.summaryMessage);
           toast.success(
             "createdOrder" in result && result.createdOrder
-              ? "تم إنشاء الطلب الذكي بنجاح"
+              ? "تم إنشاء الطلب الخارجي بنجاح"
               : "تم تطبيق التوجيه بنجاح",
           );
         },
@@ -149,97 +117,41 @@ function GuidancePage() {
               <h2 className="min-w-0 text-sm font-semibold sm:text-base">إضافة توجيه ذكي للمتجر</h2>
             </div>
             <p className="text-xs leading-5 text-muted-foreground">
-              {selectedCustomer
-                ? `اكتب طلب العميل كما ورد؛ سيُنشأ الطلب حتى إن كانت بعض بياناته ناقصة، مع ربطه بالعميل ${selectedCustomer.name}.`
+              {isExternalOrder
+                ? "اكتب بيانات طلب خارجي غير مربوط بعميل أو محادثة؛ سيُنشأ الطلب بالذكاء الاصطناعي بأي بيانات متوفرة دون تعطيل بسبب نقص أي خانة."
                 : targetProductId !== "__all__"
                   ? "اكتب تعليمات تخص المنتج المحدد فقط؛ سيُفرض نطاق المنتج على القواعد والإجراءات في الخادم."
                   : "اكتب تعليماتك هنا لتطبيقها مباشرة على البطاقات الـ10 وأسعار ومناطق الشحن والمنتجات الموجودة (الوصف والسعر والمتغيرات)، مع الحفاظ على التعليمات السابقة ودون إنشاء منتجات جديدة."}
             </p>
-            <div className="grid min-w-0 w-full grid-cols-1 gap-2 sm:grid-cols-2">
-              <Popover open={customerPickerOpen} onOpenChange={setCustomerPickerOpen}>
-                <PopoverTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="min-w-0 w-full justify-between gap-2 font-normal"
-                    aria-expanded={customerPickerOpen}
-                  >
-                    <span className="min-w-0 truncate text-right">
-                      {selectedCustomer
-                        ? `${selectedCustomer.name} — عميل محدد`
-                        : "بدون عميل (توجيه تعليمات فقط)"}
-                    </span>
-                    <ChevronDown className="size-4 shrink-0 opacity-50" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent
-                  align="start"
-                  dir="rtl"
-                  className="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] p-0"
+            <div className="flex min-w-0 w-full flex-wrap items-center justify-between gap-2">
+              <div
+                className="flex min-w-0 flex-wrap gap-1.5"
+                role="radiogroup"
+                aria-label="وضع الإدخال"
+              >
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={mode === "guidance" ? "default" : "outline"}
+                  role="radio"
+                  aria-checked={mode === "guidance"}
+                  onClick={() => setMode("guidance")}
                 >
-                  <Command shouldFilter={false}>
-                    <CommandInput
-                      value={customerSearch}
-                      onValueChange={setCustomerSearch}
-                      placeholder="ابحث بالاسم أو رقم الهاتف (بما في ذلك أرقام المحادثة)..."
-                    />
-                    <div className="border-b p-1">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        className="min-w-0 w-full justify-start text-sm"
-                        onClick={() => {
-                          setSelectedCustomerId(null);
-                          setSelectedCustomer(null);
-                          setCustomerSearch("");
-                          setDebouncedCustomerSearch("");
-                          setCustomerPickerOpen(false);
-                        }}
-                      >
-                        بدون عميل (توجيه تعليمات فقط)
-                      </Button>
-                    </div>
-                    <CommandList>
-                      <CommandEmpty>
-                        {customersQuery.isError
-                          ? "تعذر تحميل العملاء. تحقق من الاتصال ثم أعد المحاولة."
-                          : customersQuery.isFetching
-                            ? "جارٍ البحث عن العملاء…"
-                            : "لا توجد نتائج مطابقة."}
-                      </CommandEmpty>
-                      {customers.map((customer) => (
-                        <CommandItem
-                          key={customer.id}
-                          value={`${customer.name} ${customer.phone ?? ""} ${customer.alternatePhone ?? ""} ${customer.conversationPhones.join(" ")}`}
-                          onSelect={() => {
-                            setSelectedCustomerId(customer.id);
-                            setSelectedCustomer(customer);
-                            setCustomerSearch("");
-                            setDebouncedCustomerSearch("");
-                            setCustomerPickerOpen(false);
-                          }}
-                          className="min-w-0"
-                        >
-                          <Check
-                            className={`size-4 shrink-0 ${selectedCustomerId === customer.id ? "opacity-100" : "opacity-0"}`}
-                          />
-                          <span className="flex min-w-0 flex-col">
-                            <span className="truncate">{customer.name}</span>
-                            <span className="truncate text-xs text-muted-foreground" dir="ltr">
-                              {customer.phone ||
-                                customer.alternatePhone ||
-                                customer.conversationPhones[0] ||
-                                "بدون رقم مسجل"}
-                            </span>
-                          </span>
-                        </CommandItem>
-                      ))}
-                    </CommandList>
-                  </Command>
-                </PopoverContent>
-              </Popover>
+                  توجيه رد
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={mode === "external_order" ? "default" : "outline"}
+                  role="radio"
+                  aria-checked={mode === "external_order"}
+                  onClick={() => setMode("external_order")}
+                >
+                  طلب خارجي (بدون عميل)
+                </Button>
+              </div>
               <Select value={targetProductId} onValueChange={setTargetProductId}>
-                <SelectTrigger className="min-w-0 w-full">
+                <SelectTrigger className="min-w-0 w-full sm:w-auto sm:flex-1">
                   <SelectValue placeholder="اختر نطاق المنتج" />
                 </SelectTrigger>
                 <SelectContent dir="rtl" className="max-w-[calc(100vw-2rem)]">
@@ -268,8 +180,8 @@ function GuidancePage() {
               rows={3}
               className="min-w-0 w-full max-w-full resize-y bg-background text-sm"
               placeholder={
-                selectedCustomer
-                  ? "اكتب بيانات الطلب بأي شكل (حتى لو ناقصة): مثال اسم المنتج أو الكمية أو السعر أو العنوان أو ملاحظات..."
+                isExternalOrder
+                  ? "اكتب بيانات الطلب الخارجي بأي شكل (الاسم، الهاتف، المحافظة، العنوان، المنتج، الكمية، السعر أو ملاحظات)..."
                   : targetProductId !== "__all__"
                     ? "اكتب تعليمات خاصة بالمنتج المحدد فقط..."
                     : "مثال: رحب بالعملاء بذوق واسألهم عن طلبهم، والشحن للقاهرة والجيزة يستغرق يومين عمل..."
@@ -288,11 +200,11 @@ function GuidancePage() {
               >
                 <Sparkles className="size-3.5" />
                 {assistant.distributeAndApply.isPending
-                  ? selectedCustomer
-                    ? "جارٍ إنشاء الطلب…"
+                  ? isExternalOrder
+                    ? "جارٍ إنشاء الطلب الخارجي…"
                     : "جارٍ الحفظ والتوزيع…"
-                  : selectedCustomer
-                    ? "إنشاء طلب بالذكاء الاصطناعي"
+                  : isExternalOrder
+                    ? "إنشاء طلب خارجي بالذكاء الاصطناعي"
                     : "حفظ وتوزيع التوجيه"}
               </Button>
             </div>
@@ -354,7 +266,7 @@ function DefinedCardEditor({
   const [instructions, setInstructions] = useState(card.instructions);
   const [isActive, setIsActive] = useState(card.isActive);
 
-  useEffect(() => {
+  React.useEffect(() => {
     setInstructions(card.instructions);
     setIsActive(card.isActive);
   }, [card.instructions, card.isActive]);
@@ -381,11 +293,9 @@ function DefinedCardEditor({
               className="flex min-w-0 flex-1 items-center gap-2.5 text-right transition-opacity hover:opacity-80"
               aria-label={`تبديل عرض ${definition.nameAr}`}
             >
-              {isOpen ? (
-                <ChevronUp className="size-4 shrink-0 text-muted-foreground" />
-              ) : (
-                <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
-              )}
+              <ChevronUp
+                className={`size-4 shrink-0 text-muted-foreground ${isOpen ? "" : "rotate-180"}`}
+              />
               <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
                   <h3 className="min-w-0 max-w-full truncate text-sm font-semibold sm:text-base">

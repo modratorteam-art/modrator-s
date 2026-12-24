@@ -25,7 +25,7 @@ export const Route = createFileRoute("/_authenticated/app/conversations/")({
   component: Conversations,
 });
 
-const FILTERS = ["open", "needs_human", "closed", "all"] as const;
+const FILTERS = ["open", "all", "needs_human", "closed"] as const;
 
 function Conversations() {
   const s = useScope();

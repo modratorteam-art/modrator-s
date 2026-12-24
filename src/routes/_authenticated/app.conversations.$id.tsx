@@ -72,6 +72,7 @@ function ConversationPage() {
         if (result?.status === "created") {
           setDuplicateOrder(null);
           toast.success(result.summaryMessage);
+          if (result.replyWarning) toast.warning(result.replyWarning);
           void refetch();
         } else if (result?.status === "duplicate_found") {
           setDuplicateOrder(result.existingOrder);
@@ -97,7 +98,7 @@ function ConversationPage() {
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-8 gap-1 px-2 text-xs whitespace-nowrap"
+                className="h-8 gap-1 border-brand/50 bg-brand/10 px-2 text-xs font-semibold text-brand whitespace-nowrap hover:bg-brand/20 hover:text-brand"
                 aria-label="إنشاء طلب"
                 title="إنشاء طلب من هذه المحادثة"
                 disabled={createOrder.isPending}

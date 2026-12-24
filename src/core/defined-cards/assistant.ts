@@ -133,62 +133,6 @@ export function normalizeStoreEntityName(value: string): string {
   return normalize(value);
 }
 
-export function normalizePhoneDigits(value: string): string {
-  const digits = normalizeFlexibleDigits(value).replace(/\D/g, "");
-  const egyptianMobile = digits.match(/^20(1[0125]\d{8})$/);
-  return egyptianMobile ? `0${egyptianMobile[1]}` : digits;
-}
-
-function phoneSearchCandidates(value: string): string[] {
-  const digits = normalizePhoneDigits(value);
-  if (!digits) return [];
-  const candidates = new Set([digits]);
-  if (digits.startsWith("20") && digits.length > 2) {
-    const national = digits.slice(2);
-    candidates.add(national);
-    if (!national.startsWith("0")) candidates.add(`0${national}`);
-  }
-  if (digits.startsWith("0") && digits.length > 1) {
-    const national = digits.slice(1);
-    candidates.add(national);
-    candidates.add(`20${national}`);
-  }
-  if (/^1[0125]\d{8}$/.test(digits)) {
-    candidates.add(`0${digits}`);
-    candidates.add(`20${digits}`);
-  }
-  return [...candidates].filter((candidate) => candidate.length >= 3);
-}
-
-export function matchesCustomerSearch(
-  customer: {
-    name: string;
-    phone: string | null;
-    alternatePhone: string | null;
-    conversationPhones: string[];
-  },
-  rawQuery: string,
-): boolean {
-  if (!rawQuery.trim()) return true;
-  const normalizedQuery = normalizeStoreEntityName(rawQuery);
-  if (normalizedQuery && normalizeStoreEntityName(customer.name).includes(normalizedQuery)) {
-    return true;
-  }
-  const queryPhones = phoneSearchCandidates(rawQuery);
-  if (!queryPhones.length) return false;
-  const customerPhones = [customer.phone, customer.alternatePhone, ...customer.conversationPhones]
-    .filter((phone): phone is string => Boolean(phone))
-    .flatMap(phoneSearchCandidates);
-  return queryPhones.some((queryPhone) =>
-    customerPhones.some(
-      (customerPhone) =>
-        queryPhone.length >= 3 &&
-        customerPhone.length >= 3 &&
-        (customerPhone.includes(queryPhone) || queryPhone.includes(customerPhone)),
-    ),
-  );
-}
-
 export interface AssistantShippingRegionSnapshot {
   id: string;
   name: string;
@@ -580,9 +524,6 @@ export function findMatchingVariantByName(
 }
 
 export function buildManualOrderExtractionPrompt(params: {
-  customerName: string;
-  customerPhone: string | null;
-  conversationPhones: string[];
   targetProduct: { id: string; name: string } | null;
   products: AssistantProductSnapshot[];
   regions: AssistantShippingRegionSnapshot[];
@@ -602,7 +543,7 @@ export function buildManualOrderExtractionPrompt(params: {
   const targetHint = params.targetProduct
     ? `المنتج المختار كتلميح افتراضي عند عدم ذكر اسم منتج واضح: [${params.targetProduct.id}] ${params.targetProduct.name}. عند استخدامه أنشئ بنداً بهذا الاسم والمعرّف، ولا تفترض له سعراً إن لم يرد السعر صراحة في نص التاجر.`
     : "لا يوجد منتج مختار كتلميح افتراضي.";
-  return `استخرج بيانات الطلب من نص التاجر فقط، وأعد JSON صالحاً فقط مطابقاً لهذا الشكل: {"recipientName":null,"phone":null,"shippingCity":null,"shippingAddress":null,"shippingAmount":null,"discountAmount":null,"total":null,"notes":null,"items":[]}؛ يجوز حذف أي مفتاح لا تتوفر قيمته، ويجوز أن تكون items مصفوفة فارغة.\n\nمعلومات العميل للاسترشاد في ربط الطلب لا لافتراض محتوى الطلب: الاسم «${params.customerName}»، الهاتف المسجل «${params.customerPhone ?? "غير متوفر"}»، أرقام محادثته: ${JSON.stringify(params.conversationPhones)}.\n${targetHint}\n\nالمنتجات ومتغيراتها المتاحة للمطابقة:\n${products}\nمناطق الشحن المسجلة:\n${regions}\nسعر الشحن الافتراضي المسجل (للاسترشاد فقط، لا تضعه في shippingAmount إذا لم يذكره النص): ${params.defaultShippingFee ?? "غير محدد"}.\n\nقواعد إلزامية: لا تفترض أو تخترع أي قيمة غير مذكورة في نص التاجر؛ اترك الخانة الغائبة null أو احذفها. لا تستخدم سعر الكتالوج أو الشحن الافتراضي كسعر مستخرج إن لم يذكره النص صراحة. لا تُنشئ بنداً إلا إذا ذكر النص صنفاً أو كان هناك منتج مختار كتلميح افتراضي. يجب أن يحتوي كل بند على itemName واضح كما ورد أو على اسم المنتج المختار. استخدم itemId وvariantId فقط من القائمة أعلاه عند تطابق واضح، وإلا null. quantity عدد موجب إذا ذُكر، وإلا احذفها كي يطبّق النظام كمية البند الافتراضية 1. يمكن حفظ النص غير المنظم في notes دون إسقاط تفاصيله. أخرج JSON فقط دون markdown أو شرح.`;
+  return `استخرج بيانات الطلب من نص التاجر فقط، وأعد JSON صالحاً فقط مطابقاً لهذا الشكل: {"recipientName":null,"phone":null,"shippingCity":null,"shippingAddress":null,"shippingAmount":null,"discountAmount":null,"total":null,"notes":null,"items":[]}؛ يجوز حذف أي مفتاح لا تتوفر قيمته، ويجوز أن تكون items مصفوفة فارغة.\n\nهذا طلب خارجي غير مربوط بعميل مسجّل أو محادثة؛ استخرج اسم المستلم والهاتف من نص التاجر فقط إن وردا.\n${targetHint}\n\nالمنتجات ومتغيراتها المتاحة للمطابقة:\n${products}\nمناطق الشحن المسجلة:\n${regions}\nسعر الشحن الافتراضي المسجل (للاسترشاد فقط، لا تضعه في shippingAmount إذا لم يذكره النص): ${params.defaultShippingFee ?? "غير محدد"}.\n\nقواعد إلزامية: لا تفترض أو تخترع أي قيمة غير مذكورة في نص التاجر؛ اترك الخانة الغائبة null أو احذفها. لا تستخدم سعر الكتالوج أو الشحن الافتراضي كسعر مستخرج إن لم يذكره النص صراحة. لا تُنشئ بنداً إلا إذا ذكر النص صنفاً أو كان هناك منتج مختار كتلميح افتراضي. يجب أن يحتوي كل بند على itemName واضح كما ورد أو على اسم المنتج المختار. استخدم itemId وvariantId فقط من القائمة أعلاه عند تطابق واضح، وإلا null. quantity عدد موجب إذا ذُكر، وإلا احذفها كي يطبّق النظام كمية البند الافتراضية 1. يمكن حفظ النص غير المنظم في notes دون إسقاط تفاصيله. أخرج JSON فقط دون markdown أو شرح.`;
 }
 
 export function scopeRuleToProduct(rule: string, productName: string | null): string {

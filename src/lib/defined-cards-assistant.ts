@@ -4,7 +4,6 @@ import {
   distributeAndApplyInstructions,
   listAssistantProducts,
   previewDistributedInstructions,
-  searchAssistantCustomers,
 } from "./defined-cards-assistant.functions";
 import type { CardId } from "@/core/defined-cards/types";
 
@@ -19,13 +18,6 @@ export interface AssistantPreviewItem {
   skipReason?: string;
 }
 
-export function assistantCustomersQuery(workspaceId: string, search = "") {
-  return queryOptions({
-    queryKey: ["assistant-customers", workspaceId, search],
-    queryFn: () => searchAssistantCustomers({ data: { workspaceId, search } }),
-  });
-}
-
 export function assistantProductsQuery(workspaceId: string) {
   return queryOptions({
     queryKey: ["assistant-products", workspaceId],
@@ -35,7 +27,7 @@ export function assistantProductsQuery(workspaceId: string) {
 
 export interface AssistantDistributionInput {
   merchantText: string;
-  customerId?: string | null;
+  mode?: "guidance" | "external_order";
   targetProductId?: string | null;
 }
 
@@ -54,8 +46,6 @@ export function useAssistantActions(workspaceId: string) {
         invalidate();
         if ("createdOrder" in result && result.createdOrder) {
           void queryClient.invalidateQueries({ queryKey: ["orders", workspaceId] });
-          void queryClient.invalidateQueries({ queryKey: ["customers", workspaceId] });
-          void queryClient.invalidateQueries({ queryKey: ["assistant-customers", workspaceId] });
         }
       },
     }),
