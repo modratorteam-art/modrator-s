@@ -2,11 +2,16 @@ import { streamText } from "ai";
 import { extractJson } from "@/core/ai/json";
 import {
   buildAssistantExtractionPrompt,
+  buildManualOrderExtractionPrompt,
   findMatchingShippingRegion,
   findMatchingVariantByName,
+  matchesCustomerSearch,
+  normalizePhoneDigits,
   parseAssistantPlanFlexible,
+  parseExtractedManualOrderFlexible,
   parseExtendedAssistantPlanFlexible,
   safeAppendInstruction,
+  scopeRuleToProduct,
   type AssistantDistributionPlan,
   type AssistantProductSnapshot,
   type AssistantShippingRegionSnapshot,
@@ -38,6 +43,161 @@ type AssistantVariantRow = {
   price: number | null;
   notes: string | null;
 };
+
+function normalizeArabicDigitsInText(value: string): string {
+  const digits = "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹";
+  return value.replace(/[٠-٩۰-۹]/g, (digit) => String(digits.indexOf(digit) % 10));
+}
+
+function extractPhonesFromMessages(messages: Array<{ body: string | null }>): string[] {
+  const phones = new Set<string>();
+  const phonePattern = /(?<!\d)(?:\+?20[\s-]?|0)?1[0125](?:[\s-]?\d){8}(?!\d)/g;
+  for (const message of messages) {
+    const body = normalizeArabicDigitsInText(message.body ?? "");
+    for (const match of body.matchAll(phonePattern)) {
+      const phone = normalizePhoneDigits(match[0]);
+      if (phone) phones.add(phone);
+    }
+  }
+  return [...phones];
+}
+
+export async function listAssistantCustomersWithPhones(
+  db: AssistantDb,
+  workspaceId: string,
+  search?: string,
+): Promise<
+  Array<{
+    id: string;
+    name: string;
+    phone: string | null;
+    alternatePhone: string | null;
+    latestConversationId: string | null;
+    conversationPhones: string[];
+  }>
+> {
+  const workspaceResult = await db
+    .from("workspaces")
+    .select("system")
+    .eq("id", workspaceId)
+    .single();
+  if (workspaceResult.error || !workspaceResult.data)
+    throw new Error(workspaceResult.error?.message ?? "تعذر العثور على مساحة العمل");
+  const system = workspaceResult.data.system as string;
+  const customersResult = await db
+    .from("customers")
+    .select("id, name, phone, alternate_phone, updated_at")
+    .eq("workspace_id", workspaceId)
+    .eq("system", system)
+    .order("updated_at", { ascending: false })
+    .limit(500);
+  if (customersResult.error) throw new Error(customersResult.error.message);
+  const customers = (customersResult.data ?? []) as Array<{
+    id: string;
+    name: string;
+    phone: string | null;
+    alternate_phone: string | null;
+  }>;
+  if (customers.length === 0) return [];
+
+  const customerIds = customers.map((customer) => customer.id);
+  const conversationsResult = await db
+    .from("conversations")
+    .select("id, customer_id, updated_at")
+    .eq("workspace_id", workspaceId)
+    .eq("system", system)
+    .in("customer_id", customerIds)
+    .order("updated_at", { ascending: false })
+    .limit(5000);
+  if (conversationsResult.error) throw new Error(conversationsResult.error.message);
+  const conversations = (conversationsResult.data ?? []) as Array<{
+    id: string;
+    customer_id: string | null;
+  }>;
+  const latestConversationByCustomer = new Map<string, string>();
+  const customerByConversation = new Map<string, string>();
+  for (const conversation of conversations) {
+    if (!conversation.customer_id) continue;
+    customerByConversation.set(conversation.id, conversation.customer_id);
+    if (!latestConversationByCustomer.has(conversation.customer_id)) {
+      latestConversationByCustomer.set(conversation.customer_id, conversation.id);
+    }
+  }
+
+  const conversationPhonesByCustomer = new Map<string, Set<string>>();
+  const conversationIds = conversations.map((conversation) => conversation.id);
+  if (conversationIds.length > 0) {
+    const messagesResult = await db
+      .from("messages")
+      .select("conversation_id, body")
+      .eq("workspace_id", workspaceId)
+      .eq("system", system)
+      .eq("direction", "inbound")
+      .in("conversation_id", conversationIds)
+      .order("created_at", { ascending: false })
+      .limit(2000);
+    if (messagesResult.error) throw new Error(messagesResult.error.message);
+    for (const message of (messagesResult.data ?? []) as Array<{
+      conversation_id: string | null;
+      body: string | null;
+    }>) {
+      if (!message.conversation_id) continue;
+      const customerId = customerByConversation.get(message.conversation_id);
+      if (!customerId) continue;
+      const customerPhones = conversationPhonesByCustomer.get(customerId) ?? new Set<string>();
+      for (const phone of extractPhonesFromMessages([{ body: message.body }])) {
+        customerPhones.add(phone);
+      }
+      conversationPhonesByCustomer.set(customerId, customerPhones);
+    }
+  }
+
+  return customers
+    .map((customer) => ({
+      id: customer.id,
+      name: customer.name,
+      phone: customer.phone,
+      alternatePhone: customer.alternate_phone,
+      latestConversationId: latestConversationByCustomer.get(customer.id) ?? null,
+      conversationPhones: [...(conversationPhonesByCustomer.get(customer.id) ?? [])],
+    }))
+    .filter((customer) => matchesCustomerSearch(customer, search ?? ""));
+}
+
+export async function listAssistantCatalogProducts(
+  db: AssistantDb,
+  workspaceId: string,
+): Promise<Array<{ id: string; name: string; price: number | null }>> {
+  const workspaceResult = await db
+    .from("workspaces")
+    .select("system")
+    .eq("id", workspaceId)
+    .single();
+  if (workspaceResult.error || !workspaceResult.data)
+    throw new Error(workspaceResult.error?.message ?? "تعذر العثور على مساحة العمل");
+  const system = workspaceResult.data.system as string;
+  const products: Array<{ id: string; name: string; price: number | null }> = [];
+  for (let offset = 0; ; offset += 1000) {
+    const result = await db
+      .from("catalog_items")
+      .select("id, name, price")
+      .eq("workspace_id", workspaceId)
+      .eq("system", system)
+      .order("name", { ascending: true })
+      .range(offset, offset + 999);
+    if (result.error) throw new Error(result.error.message);
+    const page = (result.data ?? []) as Array<{ id: string; name: string; price: number | null }>;
+    products.push(
+      ...page.map((product) => ({
+        id: product.id,
+        name: product.name,
+        price: product.price === null ? null : Number(product.price),
+      })),
+    );
+    if (page.length < 1000) break;
+  }
+  return products;
+}
 
 function hashOfText(text: string): string {
   let hash = 2166136261;
@@ -147,6 +307,53 @@ async function loadAssistantStoreContext(
   };
 }
 
+async function loadAssistantTargetProduct(
+  db: AssistantDb,
+  workspaceId: string,
+  system: string,
+  context: AssistantStoreContext,
+  targetProductId: string,
+): Promise<AssistantProductSnapshot | null> {
+  const productResult = await db
+    .from("catalog_items")
+    .select("id, name, price, description")
+    .eq("id", targetProductId)
+    .eq("workspace_id", workspaceId)
+    .eq("system", system)
+    .maybeSingle();
+  if (productResult.error) throw new Error(productResult.error.message);
+  if (!productResult.data) return null;
+
+  const variantsResult = await db
+    .from("item_variants")
+    .select("id, item_id, name, price, notes")
+    .eq("item_id", targetProductId)
+    .eq("workspace_id", workspaceId)
+    .eq("system", system)
+    .order("created_at")
+    .limit(2000);
+  if (variantsResult.error) throw new Error(variantsResult.error.message);
+
+  const productRow = productResult.data as AssistantProductRow;
+  const snapshot: AssistantProductSnapshot = {
+    id: productRow.id,
+    name: productRow.name,
+    price: productRow.price === null ? null : Number(productRow.price),
+    description: productRow.description,
+    variants: ((variantsResult.data ?? []) as AssistantVariantRow[]).map((variant) => ({
+      id: variant.id,
+      itemId: variant.item_id,
+      name: variant.name,
+      price: variant.price === null ? null : Number(variant.price),
+      notes: variant.notes,
+    })),
+  };
+  const existingIndex = context.products.findIndex((product) => product.id === targetProductId);
+  if (existingIndex >= 0) context.products[existingIndex] = snapshot;
+  else context.products.push(snapshot);
+  return snapshot;
+}
+
 async function extractExtendedMerchantPlan(
   scope: AiScope,
   merchantText: string,
@@ -214,6 +421,292 @@ async function extractExtendedMerchantPlan(
     });
   }
   return plan;
+}
+
+export async function createAiManualOrderFromText(params: {
+  userDb: AssistantDb;
+  adminDb: any;
+  scope: AiScope;
+  customerId: string;
+  merchantText: string;
+  targetProductId: string | null;
+}): Promise<{
+  summaryMessage: string;
+  createdOrder: {
+    id: string;
+    reference: string;
+    customerId: string;
+    conversationId: string | null;
+    total: number | null;
+  };
+}> {
+  const source = params.merchantText.trim();
+  if (!source) throw new Error("اكتب بيانات الطلب أولاً");
+  const workspaceResult = await params.userDb
+    .from("workspaces")
+    .select("system")
+    .eq("id", params.scope.workspace_id)
+    .single();
+  if (workspaceResult.error || !workspaceResult.data)
+    throw new Error(workspaceResult.error?.message ?? "تعذر العثور على مساحة العمل");
+  const system = workspaceResult.data.system as string;
+  const customerResult = await params.userDb
+    .from("customers")
+    .select("id, name, phone, alternate_phone")
+    .eq("id", params.customerId)
+    .eq("workspace_id", params.scope.workspace_id)
+    .eq("system", system)
+    .maybeSingle();
+  if (customerResult.error) throw new Error(customerResult.error.message);
+  if (!customerResult.data) throw new Error("العميل المحدد غير موجود في هذا المتجر");
+  const customer = customerResult.data as {
+    id: string;
+    name: string;
+    phone: string | null;
+    alternate_phone: string | null;
+  };
+
+  const conversationResult = await params.userDb
+    .from("conversations")
+    .select("id")
+    .eq("workspace_id", params.scope.workspace_id)
+    .eq("system", system)
+    .eq("customer_id", customer.id)
+    .order("updated_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (conversationResult.error) throw new Error(conversationResult.error.message);
+  const latestConversationId = (conversationResult.data?.id as string | undefined) ?? null;
+  let conversationPhones: string[] = [];
+  if (latestConversationId) {
+    const messagesResult = await params.userDb
+      .from("messages")
+      .select("body")
+      .eq("workspace_id", params.scope.workspace_id)
+      .eq("system", system)
+      .eq("conversation_id", latestConversationId)
+      .eq("direction", "inbound")
+      .order("created_at", { ascending: false })
+      .limit(2000);
+    if (messagesResult.error) throw new Error(messagesResult.error.message);
+    conversationPhones = extractPhonesFromMessages(
+      (messagesResult.data ?? []) as Array<{ body: string | null }>,
+    );
+  }
+
+  const { context: storeContext } = await loadAssistantStoreContext(
+    params.userDb,
+    params.scope.workspace_id,
+  );
+  const targetProduct = params.targetProductId
+    ? await loadAssistantTargetProduct(
+        params.userDb,
+        params.scope.workspace_id,
+        system,
+        storeContext,
+        params.targetProductId,
+      )
+    : null;
+  if (params.targetProductId && !targetProduct)
+    throw new Error("المنتج المحدد غير موجود في هذا المتجر");
+
+  const [{ resolveAi }, { billedAiCall }] = await Promise.all([
+    import("@/core/ai/lovable.server"),
+    import("./billing.server"),
+  ]);
+  const provider = await resolveAi();
+  if (!provider) throw new Error("مزود الذكاء الاصطناعي غير متاح");
+  const result = await billedAiCall(
+    params.scope,
+    {
+      operation: "defined_cards_instructions_distribution",
+      key: `assistant_order:${params.scope.workspace_id}:${customer.id}:${params.targetProductId ?? "all"}:${hashOfText(source)}`,
+      estInputTokens: 5000,
+      estOutputTokens: 1800,
+      target: { provider: provider.provider, model: provider.model },
+    },
+    async () => {
+      const response = streamText({
+        model: provider.client.responses(provider.model),
+        instructions: buildManualOrderExtractionPrompt({
+          customerName: customer.name,
+          customerPhone: customer.phone,
+          conversationPhones,
+          targetProduct,
+          products: storeContext.products,
+          regions: storeContext.regions,
+          defaultShippingFee: storeContext.defaultShippingFee,
+        }),
+        prompt: `نص التاجر لإنشاء الطلب:
+${source}`,
+        maxRetries: 0,
+        providerOptions:
+          provider.provider === "lovable"
+            ? ({ openai: { store: false, forceReasoning: true, reasoningEffort: "low" } } as any)
+            : ({ openai: { store: false } } as any),
+      });
+      const text = (await response.text).trim();
+      const usage = await Promise.resolve(response.usage).catch(() => null);
+      return {
+        text,
+        usage: {
+          model: provider.model,
+          inputTokens: usage?.inputTokens ?? null,
+          outputTokens: usage?.outputTokens ?? null,
+        },
+      };
+    },
+    (value) => value.usage,
+  );
+  const extracted = parseExtractedManualOrderFlexible(extractJson(result.text));
+  const extractedItems = extracted.items ?? [];
+  const recipientName = extracted.recipientName || customer.name || null;
+  const phone =
+    extracted.phone || customer.phone || customer.alternate_phone || conversationPhones[0] || null;
+  const shippingAmount = extracted.shippingAmount ?? null;
+  const discountAmount = extracted.discountAmount ?? 0;
+  const notes =
+    extractedItems.length === 0
+      ? [source, extracted.notes?.trim()].filter(Boolean).join("\n\n")
+      : (extracted.notes ?? null);
+  const allItemsPriced =
+    extractedItems.length > 0 && extractedItems.every((item) => item.unitPrice != null);
+  const subtotal = allItemsPriced
+    ? Math.round(
+        (extractedItems.reduce(
+          (sum, item) => sum + (item.unitPrice ?? 0) * (item.quantity ?? 1),
+          0,
+        ) +
+          Number.EPSILON) *
+          100,
+      ) / 100
+    : null;
+  const total =
+    extracted.total ??
+    (subtotal === null
+      ? null
+      : Math.round(
+          (Math.max(0, subtotal + (shippingAmount ?? 0) - discountAmount) + Number.EPSILON) * 100,
+        ) / 100);
+
+  const validatedItems = extractedItems.map((item) => {
+    const product = item.itemId
+      ? (storeContext.products.find((candidate) => candidate.id === item.itemId) ?? null)
+      : null;
+    const variant =
+      product && item.variantId
+        ? (product.variants.find((candidate) => candidate.id === item.variantId) ?? null)
+        : null;
+    const quantity = item.quantity ?? 1;
+    return {
+      order_id: "",
+      workspace_id: params.scope.workspace_id,
+      system,
+      item_id: product?.id ?? null,
+      variant_id: variant?.id ?? null,
+      item_name: item.itemName,
+      quantity,
+      unit_price: item.unitPrice ?? null,
+      total_price:
+        item.unitPrice == null ? null : Math.round(item.unitPrice * quantity * 100) / 100,
+      notes: item.notes ?? null,
+    };
+  });
+
+  const orderId = crypto.randomUUID();
+  const reference = orderId.replace(/-/g, "").slice(0, 8).toUpperCase();
+  const orderResult = await params.adminDb
+    .from("orders")
+    .insert({
+      id: orderId,
+      workspace_id: params.scope.workspace_id,
+      system,
+      customer_id: customer.id,
+      conversation_id: latestConversationId,
+      reference,
+      total,
+      subtotal,
+      shipping_amount: shippingAmount,
+      discount_amount: discountAmount,
+      currency: "EGP",
+      status: "pending",
+      status_source: "manual",
+      is_active: true,
+      recipient_name: recipientName,
+      phone,
+      shipping_address: extracted.shippingAddress ?? null,
+      shipping_city: extracted.shippingCity ?? null,
+      notes,
+    })
+    .select(
+      "id, reference, total, subtotal, shipping_amount, recipient_name, phone, shipping_city, shipping_address, notes",
+    )
+    .single();
+  if (orderResult.error || !orderResult.data)
+    throw new Error(orderResult.error?.message ?? "تعذر إنشاء الطلب");
+
+  if (validatedItems.length > 0) {
+    const orderItemsResult = await params.adminDb
+      .from("order_items")
+      .insert(validatedItems.map((item) => ({ ...item, order_id: orderId })));
+    if (orderItemsResult.error) {
+      await params.adminDb
+        .from("orders")
+        .delete()
+        .eq("id", orderId)
+        .eq("workspace_id", params.scope.workspace_id);
+      throw new Error(orderItemsResult.error.message);
+    }
+  }
+
+  const firstMatchedItemId = validatedItems.find((item) => item.item_id !== null)?.item_id ?? null;
+  let conversationLinkWarning = false;
+  if (latestConversationId) {
+    const conversationUpdate = await params.adminDb
+      .from("conversations")
+      .update({
+        order_id: orderId,
+        ...(firstMatchedItemId ? { item_id: firstMatchedItemId } : {}),
+      })
+      .eq("id", latestConversationId)
+      .eq("workspace_id", params.scope.workspace_id)
+      .eq("system", system);
+    conversationLinkWarning = Boolean(conversationUpdate.error);
+  }
+
+  const savedFields = [
+    recipientName ? `اسم المستلم: ${recipientName}` : null,
+    phone ? `الهاتف: ${phone}` : null,
+    extracted.shippingCity ? `المحافظة/المدينة: ${extracted.shippingCity}` : null,
+    extracted.shippingAddress ? `العنوان: ${extracted.shippingAddress}` : null,
+    validatedItems.length > 0 ? `عدد البنود: ${validatedItems.length}` : null,
+    subtotal !== null ? `الإجمالي الفرعي: ${subtotal}` : null,
+    shippingAmount !== null ? `الشحن: ${shippingAmount}` : null,
+    total !== null ? `الإجمالي: ${total}` : null,
+    notes ? "الملاحظات/النص محفوظ" : null,
+    "العملة: EGP، الحالة: pending",
+  ].filter((value): value is string => value !== null);
+  const emptyFields = [
+    !recipientName ? "اسم المستلم" : null,
+    !phone ? "الهاتف" : null,
+    !extracted.shippingCity ? "المحافظة/المدينة" : null,
+    !extracted.shippingAddress ? "العنوان" : null,
+    validatedItems.length === 0 ? "البنود" : null,
+    subtotal === null ? "الإجمالي الفرعي" : null,
+    shippingAmount === null ? "أجرة الشحن" : null,
+    total === null ? "الإجمالي" : null,
+  ].filter((value): value is string => value !== null);
+  const summaryMessage = `تم إنشاء الطلب ${reference} للعميل ${customer.name}. الحقول المحفوظة: ${savedFields.join("، ")}. الحقول المتروكة فارغة: ${emptyFields.length ? emptyFields.join("، ") : "لا توجد"}.${conversationLinkWarning ? " تعذر تحديث ربط المحادثة تلقائياً." : ""}`;
+  return {
+    summaryMessage,
+    createdOrder: {
+      id: orderId,
+      reference,
+      customerId: customer.id,
+      conversationId: latestConversationId,
+      total,
+    },
+  };
 }
 
 export async function extractMerchantInstructions(
@@ -519,6 +1012,7 @@ export async function distributeAndApplyMerchantInstructions(
   db: any,
   scope: AiScope,
   merchantText: string,
+  options?: { targetProductId?: string | null },
 ): Promise<{
   updatedCards: StoreCardContent[];
   skipped: InstructionDistributionPreview[];
@@ -528,11 +1022,31 @@ export async function distributeAndApplyMerchantInstructions(
   rejectedRequests: ExtendedAssistantPlan["rejectedRequests"];
 }> {
   const { system, context } = await loadAssistantStoreContext(db, scope.workspace_id);
-  const plan = await extractExtendedMerchantPlan(scope, merchantText, context);
+  const targetProduct = options?.targetProductId
+    ? await loadAssistantTargetProduct(
+        db,
+        scope.workspace_id,
+        system,
+        context,
+        options.targetProductId,
+      )
+    : null;
+  if (options?.targetProductId && !targetProduct)
+    throw new Error("المنتج المحدد غير موجود في هذا المتجر");
+  const plan = await extractExtendedMerchantPlan(
+    scope,
+    merchantText,
+    targetProduct
+      ? { ...context, targetProduct: { id: targetProduct.id, name: targetProduct.name } }
+      : context,
+  );
   const { updatedCards, skipped } = await applyInstructionDistribution(
     db,
     scope.workspace_id,
-    plan.rules.map((rule) => ({ cardId: rule.cardId, rule: rule.rule })),
+    plan.rules.map((rule) => ({
+      cardId: rule.cardId,
+      rule: scopeRuleToProduct(rule.rule, targetProduct?.name ?? null),
+    })),
   );
   const shipping = await applyShippingActions(
     db,
@@ -541,12 +1055,23 @@ export async function distributeAndApplyMerchantInstructions(
     context,
     plan.shippingActions,
   );
+  const outOfScopeCatalogActions = targetProduct
+    ? plan.catalogActions.filter((action) => action.itemId !== targetProduct.id)
+    : [];
   const catalog = await applyCatalogActions(
     db,
     scope.workspace_id,
     system,
     context,
-    plan.catalogActions,
+    targetProduct
+      ? plan.catalogActions.filter((action) => action.itemId === targetProduct.id)
+      : plan.catalogActions,
+  );
+  catalog.skippedCatalog.push(
+    ...outOfScopeCatalogActions.map((action) => ({
+      action,
+      reason: `تم تخطي العملية لأنها خارج نطاق المنتج المحدد «${targetProduct?.name ?? ""}»`,
+    })),
   );
   const summaryParts: string[] = [];
   if (updatedCards.length > 0) {

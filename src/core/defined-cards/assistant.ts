@@ -133,6 +133,62 @@ export function normalizeStoreEntityName(value: string): string {
   return normalize(value);
 }
 
+export function normalizePhoneDigits(value: string): string {
+  const digits = normalizeFlexibleDigits(value).replace(/\D/g, "");
+  const egyptianMobile = digits.match(/^20(1[0125]\d{8})$/);
+  return egyptianMobile ? `0${egyptianMobile[1]}` : digits;
+}
+
+function phoneSearchCandidates(value: string): string[] {
+  const digits = normalizePhoneDigits(value);
+  if (!digits) return [];
+  const candidates = new Set([digits]);
+  if (digits.startsWith("20") && digits.length > 2) {
+    const national = digits.slice(2);
+    candidates.add(national);
+    if (!national.startsWith("0")) candidates.add(`0${national}`);
+  }
+  if (digits.startsWith("0") && digits.length > 1) {
+    const national = digits.slice(1);
+    candidates.add(national);
+    candidates.add(`20${national}`);
+  }
+  if (/^1[0125]\d{8}$/.test(digits)) {
+    candidates.add(`0${digits}`);
+    candidates.add(`20${digits}`);
+  }
+  return [...candidates].filter((candidate) => candidate.length >= 3);
+}
+
+export function matchesCustomerSearch(
+  customer: {
+    name: string;
+    phone: string | null;
+    alternatePhone: string | null;
+    conversationPhones: string[];
+  },
+  rawQuery: string,
+): boolean {
+  if (!rawQuery.trim()) return true;
+  const normalizedQuery = normalizeStoreEntityName(rawQuery);
+  if (normalizedQuery && normalizeStoreEntityName(customer.name).includes(normalizedQuery)) {
+    return true;
+  }
+  const queryPhones = phoneSearchCandidates(rawQuery);
+  if (!queryPhones.length) return false;
+  const customerPhones = [customer.phone, customer.alternatePhone, ...customer.conversationPhones]
+    .filter((phone): phone is string => Boolean(phone))
+    .flatMap(phoneSearchCandidates);
+  return queryPhones.some((queryPhone) =>
+    customerPhones.some(
+      (customerPhone) =>
+        queryPhone.length >= 3 &&
+        customerPhone.length >= 3 &&
+        (customerPhone.includes(queryPhone) || queryPhone.includes(customerPhone)),
+    ),
+  );
+}
+
 export interface AssistantShippingRegionSnapshot {
   id: string;
   name: string;
@@ -159,7 +215,31 @@ export interface AssistantStoreContext {
   defaultShippingFee: number | null;
   regions: AssistantShippingRegionSnapshot[];
   products: AssistantProductSnapshot[];
+  targetProduct?: { id: string; name: string } | null;
 }
+
+export const extractedOrderItemSchema = z.object({
+  itemId: z.string().trim().nullable().optional(),
+  variantId: z.string().trim().nullable().optional(),
+  itemName: z.string().trim().min(1).max(200),
+  quantity: z.number().finite().positive().max(10000).optional(),
+  unitPrice: z.number().finite().min(0).max(10_000_000).nullable().optional(),
+  notes: z.string().trim().max(1000).nullable().optional(),
+});
+
+export const extractedManualOrderSchema = z.object({
+  recipientName: z.string().trim().max(200).nullable().optional(),
+  phone: z.string().trim().max(40).nullable().optional(),
+  shippingCity: z.string().trim().max(120).nullable().optional(),
+  shippingAddress: z.string().trim().max(1000).nullable().optional(),
+  shippingAmount: z.number().finite().min(0).max(1_000_000).nullable().optional(),
+  discountAmount: z.number().finite().min(0).max(1_000_000).nullable().optional(),
+  total: z.number().finite().min(0).max(10_000_000).nullable().optional(),
+  notes: z.string().trim().max(4000).nullable().optional(),
+  items: z.array(extractedOrderItemSchema).max(50).optional(),
+});
+
+export type ExtractedManualOrder = z.infer<typeof extractedManualOrderSchema>;
 
 const assistantReason = z.string().trim().min(1).max(500);
 const assistantPrice = (maximum: number) => z.number().finite().min(0).max(maximum);
@@ -274,6 +354,68 @@ function recordValue(value: unknown): Record<string, unknown> {
     : {};
 }
 
+function normalizeManualOrderNumericValue(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  const normalized = normalizeFlexibleDigits(value.trim());
+  if (!normalized) return value;
+  const numeric = Number(normalized);
+  return Number.isFinite(numeric) ? numeric : value;
+}
+
+export function parseExtractedManualOrderFlexible(raw: unknown): ExtractedManualOrder {
+  const root = recordValue(raw);
+  const result: Record<string, unknown> = {};
+  const fieldNames = [
+    "recipientName",
+    "phone",
+    "shippingCity",
+    "shippingAddress",
+    "shippingAmount",
+    "discountAmount",
+    "total",
+    "notes",
+  ] as const;
+  const numericFields = new Set(["shippingAmount", "discountAmount", "total"]);
+  for (const fieldName of fieldNames) {
+    if (!(fieldName in root) || root[fieldName] === undefined) continue;
+    const rawValue = root[fieldName];
+    const candidate = numericFields.has(fieldName)
+      ? normalizeManualOrderNumericValue(rawValue)
+      : rawValue;
+    const parsed = extractedManualOrderSchema.shape[fieldName].safeParse(candidate);
+    if (parsed.success) result[fieldName] = parsed.data;
+  }
+
+  if (Array.isArray(root["items"])) {
+    const items = root["items"].slice(0, 50).flatMap((rawItem) => {
+      const item = recordValue(rawItem);
+      const candidate: Record<string, unknown> = {};
+      for (const fieldName of [
+        "itemId",
+        "variantId",
+        "itemName",
+        "quantity",
+        "unitPrice",
+        "notes",
+      ] as const) {
+        if (!(fieldName in item) || item[fieldName] === undefined) continue;
+        const rawValue = item[fieldName];
+        candidate[fieldName] =
+          fieldName === "quantity" || fieldName === "unitPrice"
+            ? normalizeManualOrderNumericValue(rawValue)
+            : rawValue;
+      }
+      const parsed = extractedOrderItemSchema.safeParse(candidate);
+      return parsed.success ? [parsed.data] : [];
+    });
+    const parsedItems = extractedManualOrderSchema.shape.items.safeParse(items);
+    if (parsedItems.success) result["items"] = parsedItems.data;
+  }
+
+  const parsed = extractedManualOrderSchema.safeParse(result);
+  return parsed.success ? parsed.data : {};
+}
+
 function withFlexibleNumbers(value: unknown): unknown {
   const record = recordValue(value);
   if (
@@ -351,9 +493,12 @@ export function parseExtendedAssistantPlanFlexible(raw: unknown): ExtendedAssist
 }
 
 export function buildAssistantExtractionPrompt(context: AssistantStoreContext): string {
-  const cards = DEFINED_CARD_IDS.map(
+  let cards = DEFINED_CARD_IDS.map(
     (id) => `- ${id}: ${getCardDefinition(id).nameAr} — ${getCardDefinition(id).description}`,
   ).join("\n");
+  if (context.targetProduct) {
+    cards += `\n\nنطاق التوجيه الإلزامي: كل التعليمات والقواعد في هذا النص تخص المنتج [${context.targetProduct.id}] ${context.targetProduct.name} فقط. ممنوع تعديل أو إنشاء متغير أو وصف لأي منتج آخر. كل قاعدة في rules تخص هذا المنتج وحده، وكل عملية في catalogActions يجب أن تستهدف itemId === ${context.targetProduct.id} فقط.`;
+  }
   const regions = context.regions.length
     ? context.regions.map((region) => `- [${region.id}] ${region.name}: ${region.price}`).join("\n")
     : "لا توجد مناطق مسجلة";
@@ -432,4 +577,37 @@ export function findMatchingVariantByName(
   return (
     variants.find((variant) => normalizeStoreEntityName(variant.name) === normalizedName) ?? null
   );
+}
+
+export function buildManualOrderExtractionPrompt(params: {
+  customerName: string;
+  customerPhone: string | null;
+  conversationPhones: string[];
+  targetProduct: { id: string; name: string } | null;
+  products: AssistantProductSnapshot[];
+  regions: AssistantShippingRegionSnapshot[];
+  defaultShippingFee: number | null;
+}): string {
+  const products = params.products.length
+    ? params.products
+        .map(
+          (product) =>
+            `- [${product.id}] ${product.name} (سعر الكتالوج: ${product.price ?? "غير محدد"})${product.variants.length ? `؛ المتغيرات: ${product.variants.map((variant) => `[${variant.id}] ${variant.name}`).join("، ")}` : ""}`,
+        )
+        .join("\n")
+    : "لا توجد منتجات في الكتالوج";
+  const regions = params.regions.length
+    ? params.regions.map((region) => `- ${region.name}: ${region.price}`).join("\n")
+    : "لا توجد مناطق شحن مسجلة";
+  const targetHint = params.targetProduct
+    ? `المنتج المختار كتلميح افتراضي عند عدم ذكر اسم منتج واضح: [${params.targetProduct.id}] ${params.targetProduct.name}. عند استخدامه أنشئ بنداً بهذا الاسم والمعرّف، ولا تفترض له سعراً إن لم يرد السعر صراحة في نص التاجر.`
+    : "لا يوجد منتج مختار كتلميح افتراضي.";
+  return `استخرج بيانات الطلب من نص التاجر فقط، وأعد JSON صالحاً فقط مطابقاً لهذا الشكل: {"recipientName":null,"phone":null,"shippingCity":null,"shippingAddress":null,"shippingAmount":null,"discountAmount":null,"total":null,"notes":null,"items":[]}؛ يجوز حذف أي مفتاح لا تتوفر قيمته، ويجوز أن تكون items مصفوفة فارغة.\n\nمعلومات العميل للاسترشاد في ربط الطلب لا لافتراض محتوى الطلب: الاسم «${params.customerName}»، الهاتف المسجل «${params.customerPhone ?? "غير متوفر"}»، أرقام محادثته: ${JSON.stringify(params.conversationPhones)}.\n${targetHint}\n\nالمنتجات ومتغيراتها المتاحة للمطابقة:\n${products}\nمناطق الشحن المسجلة:\n${regions}\nسعر الشحن الافتراضي المسجل (للاسترشاد فقط، لا تضعه في shippingAmount إذا لم يذكره النص): ${params.defaultShippingFee ?? "غير محدد"}.\n\nقواعد إلزامية: لا تفترض أو تخترع أي قيمة غير مذكورة في نص التاجر؛ اترك الخانة الغائبة null أو احذفها. لا تستخدم سعر الكتالوج أو الشحن الافتراضي كسعر مستخرج إن لم يذكره النص صراحة. لا تُنشئ بنداً إلا إذا ذكر النص صنفاً أو كان هناك منتج مختار كتلميح افتراضي. يجب أن يحتوي كل بند على itemName واضح كما ورد أو على اسم المنتج المختار. استخدم itemId وvariantId فقط من القائمة أعلاه عند تطابق واضح، وإلا null. quantity عدد موجب إذا ذُكر، وإلا احذفها كي يطبّق النظام كمية البند الافتراضية 1. يمكن حفظ النص غير المنظم في notes دون إسقاط تفاصيله. أخرج JSON فقط دون markdown أو شرح.`;
+}
+
+export function scopeRuleToProduct(rule: string, productName: string | null): string {
+  const trimmedRule = rule.trim();
+  if (!productName) return trimmedRule;
+  const prefix = `[يخص المنتج: ${productName}]`;
+  return trimmedRule.startsWith(prefix) ? trimmedRule : `${prefix} ${trimmedRule}`;
 }

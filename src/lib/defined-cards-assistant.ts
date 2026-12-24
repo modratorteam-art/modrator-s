@@ -1,8 +1,10 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   commitDistributedInstructions,
   distributeAndApplyInstructions,
+  listAssistantProducts,
   previewDistributedInstructions,
+  searchAssistantCustomers,
 } from "./defined-cards-assistant.functions";
 import type { CardId } from "@/core/defined-cards/types";
 
@@ -17,6 +19,26 @@ export interface AssistantPreviewItem {
   skipReason?: string;
 }
 
+export function assistantCustomersQuery(workspaceId: string, search = "") {
+  return queryOptions({
+    queryKey: ["assistant-customers", workspaceId, search],
+    queryFn: () => searchAssistantCustomers({ data: { workspaceId, search } }),
+  });
+}
+
+export function assistantProductsQuery(workspaceId: string) {
+  return queryOptions({
+    queryKey: ["assistant-products", workspaceId],
+    queryFn: () => listAssistantProducts({ data: { workspaceId } }),
+  });
+}
+
+export interface AssistantDistributionInput {
+  merchantText: string;
+  customerId?: string | null;
+  targetProductId?: string | null;
+}
+
 export function useAssistantActions(workspaceId: string) {
   const queryClient = useQueryClient();
   const invalidate = () => {
@@ -26,9 +48,16 @@ export function useAssistantActions(workspaceId: string) {
   };
   return {
     distributeAndApply: useMutation({
-      mutationFn: (merchantText: string) =>
-        distributeAndApplyInstructions({ data: { workspaceId, merchantText } }),
-      onSuccess: invalidate,
+      mutationFn: (input: AssistantDistributionInput) =>
+        distributeAndApplyInstructions({ data: { workspaceId, ...input } }),
+      onSuccess: (result) => {
+        invalidate();
+        if ("createdOrder" in result && result.createdOrder) {
+          void queryClient.invalidateQueries({ queryKey: ["orders", workspaceId] });
+          void queryClient.invalidateQueries({ queryKey: ["customers", workspaceId] });
+          void queryClient.invalidateQueries({ queryKey: ["assistant-customers", workspaceId] });
+        }
+      },
     }),
     preview: useMutation({
       mutationFn: (merchantText: string) =>

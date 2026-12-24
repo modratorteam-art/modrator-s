@@ -3,11 +3,15 @@ import {
   ASSISTANT_EXTRACTION_PROMPT,
   assistantDistributionPlanSchema,
   buildAssistantExtractionPrompt,
+  matchesCustomerSearch,
+  normalizePhoneDigits,
+  parseExtractedManualOrderFlexible,
   findMatchingShippingRegion,
   findMatchingVariantByName,
   parseAssistantPlanFlexible,
   parseExtendedAssistantPlanFlexible,
   safeAppendInstruction,
+  scopeRuleToProduct,
 } from "./assistant";
 
 const existing = "رحّب بالعميل باختصار. لا تذكر منتجاً أو سعراً من نفسك.";
@@ -265,5 +269,78 @@ describe("defined cards assistant", () => {
       ],
     });
     expect(rejected.droppedCount).toBe(3);
+  });
+});
+
+describe("defined cards assistant - customer order & product scope", () => {
+  it("normalizes Eastern Arabic digits, separators, and the Egyptian +20 prefix", () => {
+    expect(normalizePhoneDigits("٠١٠-١٢٣٤-٥٦٧٨")).toBe("01012345678");
+    expect(normalizePhoneDigits("٠١٢٠٢١٥٦٢٠٥")).toBe("01202156205");
+    expect(normalizePhoneDigits("+20 10-1234-5678")).toBe("01012345678");
+  });
+
+  it("finds a customer from conversation phones alone", () => {
+    expect(
+      matchesCustomerSearch(
+        {
+          name: "عميل",
+          phone: null,
+          alternatePhone: null,
+          conversationPhones: ["01012345678"],
+        },
+        "01012345678",
+      ),
+    ).toBe(true);
+  });
+
+  it("matches national and international phone formats and normalized Arabic names", () => {
+    const customer = {
+      name: "أحمد علي",
+      phone: "01012345678",
+      alternatePhone: null,
+      conversationPhones: [],
+    };
+    expect(matchesCustomerSearch(customer, "+20 10-1234-5678")).toBe(true);
+    expect(matchesCustomerSearch(customer, "احمد على")).toBe(true);
+    expect(matchesCustomerSearch(customer, "5678")).toBe(true);
+  });
+
+  it("parses incomplete extractions safely, drops invalid items, and normalizes numeric text", () => {
+    expect(parseExtractedManualOrderFlexible({})).toEqual({});
+    expect(parseExtractedManualOrderFlexible({ notes: "عميل عايز شنطة" })).toEqual({
+      notes: "عميل عايز شنطة",
+    });
+    expect(parseExtractedManualOrderFlexible("طلب ناقص بلا بيانات منظمة")).toEqual({});
+    const parsed = parseExtractedManualOrderFlexible({
+      shippingAmount: "٤٠",
+      items: [
+        { itemName: "قميص", quantity: "٢", unitPrice: "٢٥٠" },
+        { itemName: "", quantity: "١" },
+        { quantity: "٣" },
+      ],
+    });
+    expect(parsed.shippingAmount).toBe(40);
+    expect(parsed.items).toEqual([{ itemName: "قميص", quantity: 2, unitPrice: 250 }]);
+  });
+
+  it("adds a product prefix only to scoped rules", () => {
+    expect(scopeRuleToProduct("  اتبع هذه القاعدة  ", "قميص")).toBe(
+      "[يخص المنتج: قميص] اتبع هذه القاعدة",
+    );
+    expect(scopeRuleToProduct("[يخص المنتج: قميص] اتبع هذه القاعدة", "قميص")).toBe(
+      "[يخص المنتج: قميص] اتبع هذه القاعدة",
+    );
+    expect(scopeRuleToProduct(" اتبع هذه القاعدة ", null)).toBe("اتبع هذه القاعدة");
+  });
+
+  it("includes target-product scope in extraction prompts only when provided", () => {
+    const context = { defaultShippingFee: null, regions: [], products: [] };
+    const scopedPrompt = buildAssistantExtractionPrompt({
+      ...context,
+      targetProduct: { id: "product-1", name: "قميص" },
+    });
+    expect(scopedPrompt).toContain("[product-1] قميص");
+    expect(scopedPrompt).toContain("ممنوع تعديل أو إنشاء متغير أو وصف لأي منتج آخر");
+    expect(buildAssistantExtractionPrompt(context)).not.toContain("نطاق التوجيه الإلزامي");
   });
 });

@@ -4,8 +4,11 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { isValidCardId } from "@/core/defined-cards/registry";
 import {
   applyInstructionDistribution,
+  createAiManualOrderFromText,
   distributeAndApplyMerchantInstructions,
   extractMerchantInstructions,
+  listAssistantCatalogProducts,
+  listAssistantCustomersWithPhones,
   previewInstructionDistribution,
 } from "./defined-cards-assistant.server";
 
@@ -19,6 +22,22 @@ async function verifyManageRole(db: any, workspaceId: string, userId: string) {
   });
   if (role.error || !role.data) throw new Error("التعديل متاح للمالك والمدير فقط");
 }
+
+export const searchAssistantCustomers = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(manageInput.extend({ search: z.string().max(120).optional() }))
+  .handler(async ({ data, context }) => {
+    await verifyManageRole(context.supabase, data.workspaceId, context.userId);
+    return listAssistantCustomersWithPhones(context.supabase, data.workspaceId, data.search);
+  });
+
+export const listAssistantProducts = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(manageInput)
+  .handler(async ({ data, context }) => {
+    await verifyManageRole(context.supabase, data.workspaceId, context.userId);
+    return listAssistantCatalogProducts(context.supabase, data.workspaceId);
+  });
 
 export const previewDistributedInstructions = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -53,12 +72,50 @@ export const commitDistributedInstructions = createServerFn({ method: "POST" })
 
 export const distributeAndApplyInstructions = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(manageInput.extend({ merchantText: z.string().trim().min(1).max(20000) }))
+  .inputValidator(
+    manageInput.extend({
+      merchantText: z.string().trim().min(1).max(20000),
+      customerId: z.string().uuid().nullable().optional(),
+      targetProductId: z.string().uuid().nullable().optional(),
+    }),
+  )
   .handler(async ({ data, context }) => {
     await verifyManageRole(context.supabase, data.workspaceId, context.userId);
+    if (data.customerId) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const result = await createAiManualOrderFromText({
+        userDb: context.supabase,
+        adminDb: supabaseAdmin,
+        scope: { workspace_id: data.workspaceId, system: null },
+        customerId: data.customerId,
+        merchantText: data.merchantText,
+        targetProductId: data.targetProductId ?? null,
+      });
+      return {
+        updatedCards: [],
+        skipped: [],
+        summaryMessage: result.summaryMessage,
+        shipping: {
+          addedRegions: [],
+          updatedRegions: [],
+          defaultFeeUpdated: null,
+          skippedShipping: [],
+        },
+        catalog: {
+          updatedDescriptions: [],
+          updatedProductPrices: [],
+          createdVariants: [],
+          updatedVariants: [],
+          skippedCatalog: [],
+        },
+        rejectedRequests: [],
+        createdOrder: result.createdOrder,
+      };
+    }
     return distributeAndApplyMerchantInstructions(
       context.supabase,
       { workspace_id: data.workspaceId, system: null },
       data.merchantText,
+      { targetProductId: data.targetProductId ?? null },
     );
   });
