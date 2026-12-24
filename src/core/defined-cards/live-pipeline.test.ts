@@ -918,3 +918,187 @@ describe("Defined Cards pricing isolation (C03/C09/C08)", () => {
     expect(orders.createOrder).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Defined Cards shipping resolution", () => {
+  const shippingDb = (regions: Row[] = []) =>
+    fakeDb({
+      workspaces: [{ id: "w1", system: "ecommerce", default_shipping_fee: 70 }],
+      catalog_items: [
+        {
+          id: "product-1",
+          workspace_id: "w1",
+          system: "ecommerce",
+          name: "سيروم",
+          price: 220,
+          status: "active",
+          description: "سيروم عناية بالبشرة",
+          image_url: null,
+          image_urls: [],
+          item_variants: [],
+        },
+      ],
+      shipping_regions: regions,
+      store_defined_cards: [],
+    });
+
+  const extractedFields = (governorate: string | null): PlannerFields => ({
+    ...emptyFields,
+    governorate,
+  });
+
+  const shippingRun = async (
+    db: ReturnType<typeof fixtureDb>,
+    governorate: string | null,
+  ) => {
+    let prompt = "";
+    const result = await runDefinedCardsPipeline(
+      db,
+      {
+        workspaceId: "w1",
+        conversationId: "c1",
+        messageId: "shipping-message",
+        messageText: "ممكن أعرف تكلفة الشحن؟",
+        recentMessages: [],
+        mode: "live",
+      },
+      {
+        classifier: baseClassifier({
+          primaryIntent: "shipping_policy",
+          productId: null,
+          productConfidence: 0,
+          intendedProductHint: null,
+        }),
+        planner: plannerFor({
+          requestedData: ["shipping_regions"],
+          extractedFields: extractedFields(governorate),
+        }),
+        decider: deciderFor("answer_inquiry"),
+        drafter: {
+          draft: async (request) => {
+            prompt = request.prompt;
+            return { text: draftJson("answer_inquiry", "الشحن الافتراضي 70 جنيه.") };
+          },
+        },
+      },
+    );
+    return { result, prompt };
+  };
+
+  const readPromptObject = (prompt: string, key: string): Record<string, unknown> => {
+    const prefix = `${key}: `;
+    const line = prompt.split("\n").find((value) => value.startsWith(prefix));
+    if (!line) throw new Error(`missing_prompt_field:${key}`);
+    return JSON.parse(line.slice(prefix.length)) as Record<string, unknown>;
+  };
+
+  it("uses a matched region row and passes all non-isolation details", async () => {
+    const db = shippingDb([
+      {
+        id: "region-tanta",
+        workspace_id: "w1",
+        system: "ecommerce",
+        name: "طنطا",
+        price: 35,
+        delivery_days: "2-4 أيام",
+        notes: "متاح المعاينة",
+      },
+    ]);
+    const { prompt } = await shippingRun(db, "طنطا");
+    const pricing = readPromptObject(prompt, "pricing المعتمد");
+    const orderState = readPromptObject(prompt, "orderState");
+
+    expect(db.fromCalls.filter((table) => table === "shipping_regions")).toHaveLength(1);
+    expect(pricing["shippingSource"]).toBe("region");
+    expect(pricing["shippingFee"]).toBe(35);
+    expect(pricing["shippingDetails"]).toMatchObject({
+      delivery_days: "2-4 أيام",
+      notes: "متاح المعاينة",
+    });
+    expect(pricing["shippingDetails"]).not.toHaveProperty("workspace_id");
+    expect(pricing["shippingDetails"]).not.toHaveProperty("system");
+    expect(orderState["needsShippingRegion"]).toBe(false);
+  });
+
+  it("uses the store default when the requested region has no row", async () => {
+    const db = shippingDb([
+      { id: "region-tanta", workspace_id: "w1", system: "ecommerce", name: "طنطا", price: 35 },
+    ]);
+    const { result, prompt } = await shippingRun(db, "المنيا");
+    const pricing = readPromptObject(prompt, "pricing المعتمد");
+    const orderState = readPromptObject(prompt, "orderState");
+
+    expect(db.fromCalls.filter((table) => table === "shipping_regions")).toHaveLength(1);
+    expect(pricing["shippingSource"]).toBe("default");
+    expect(pricing["shippingFee"]).toBe(70);
+    expect(orderState["needsShippingRegion"]).toBe(false);
+    expect(result.factPack.prices).toContain(70);
+  });
+
+  it("uses the store default without querying shipping_regions when no region is known", async () => {
+    const db = shippingDb([
+      { id: "region-tanta", workspace_id: "w1", system: "ecommerce", name: "طنطا", price: 35 },
+    ]);
+    const { result, prompt } = await shippingRun(db, null);
+    const pricing = readPromptObject(prompt, "pricing المعتمد");
+    const orderState = readPromptObject(prompt, "orderState");
+
+    expect(db.fromCalls.filter((table) => table === "shipping_regions")).toHaveLength(0);
+    expect(pricing["shippingSource"]).toBe("default");
+    expect(pricing["shippingFee"]).toBe(70);
+    expect(orderState["needsShippingRegion"]).toBe(false);
+    expect(result.factPack.prices).toContain(70);
+  });
+
+  it("preserves the default shipping resolution through prepare and finalize", async () => {
+    const db = shippingDb([
+      { id: "region-tanta", workspace_id: "w1", system: "ecommerce", name: "طنطا", price: 35 },
+    ]);
+    const params = {
+      workspaceId: "w1",
+      conversationId: "c1",
+      messageId: "shipping-finalize",
+      messageText: "ممكن أعرف تكلفة الشحن؟",
+      recentMessages: [],
+      mode: "live" as const,
+    };
+    const dependencies = {
+      classifier: baseClassifier({
+        primaryIntent: "shipping_policy",
+        productId: null,
+        productConfidence: 0,
+        intendedProductHint: null,
+      }),
+      planner: plannerFor({
+        requestedData: ["shipping_regions"],
+        extractedFields: extractedFields(null),
+      }),
+      decider: deciderFor("answer_inquiry"),
+      drafter: { draft: async () => ({ text: draftJson("answer_inquiry", "الشحن 70 جنيه.") }) },
+    };
+    const prepared = await prepareDefinedCardsDraft(db, params, dependencies);
+    let prompt = "";
+    const result = await finalizeDefinedCardsDraft(
+      db,
+      [prepared],
+      { workspaceId: "w1", conversationId: "c1", mode: "live", messageId: "shipping-finalize" },
+      {
+        drafter: {
+          draft: async (request) => {
+            prompt = request.prompt;
+            return { text: draftJson("answer_inquiry", "الشحن 70 جنيه.") };
+          },
+        },
+      },
+    );
+    const pricing = readPromptObject(prompt, "pricing المعتمد");
+    const orderState = readPromptObject(prompt, "orderState");
+
+    expect(prepared.shipping.source).toBe("default");
+    expect(prepared.shipping.fee).toBe(70);
+    expect(db.fromCalls.filter((table) => table === "shipping_regions")).toHaveLength(0);
+    expect(pricing["shippingSource"]).toBe("default");
+    expect(pricing["shippingFee"]).toBe(70);
+    expect(orderState["needsShippingRegion"]).toBe(false);
+    expect(result.factPack.prices).toContain(70);
+  });
+});

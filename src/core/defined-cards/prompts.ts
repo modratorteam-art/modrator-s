@@ -26,6 +26,7 @@ export const DRAFT_RULES = [
   "يُمنع قول «تم تسجيل الطلب» إلا إذا كان orderState.committed === true. يُمنع ذكر سعر أو تكلفة شحن غير موجودين حرفيًا في FactPack. لا تكتب روابط.",
   "اكتب reply ردًا واحدًا قصيرًا بالعامية المصرية فقط، دون روابط أو نصوص تقنية. إذا كانت بيانات الطلب ناقصة فاسأل عن الناقص فقط.",
   "اعتمد سعر المنتج من pricing.approvedUnitPrice حسب pricing.priceLabel فقط، ولا تختر رقماً عشوائياً من FactPack.prices ولا تخلط بين السعر الأساسي وأسعار المتغيرات أو تكلفة الشحن.",
+  "عند عرض الشحن: إن كان pricing.shippingSource يساوي 'region' فاعتمد pricing.shippingFee وتفاصيل pricing.shippingDetails للمحافظة؛ وإن كان 'default' فاذكر pricing.shippingFee صراحةً كسعر الشحن الافتراضي ولا تقل إنه لا توجد معلومات شحن.",
 ].join("\n");
 
 export const ALLOWED_CLASSIFIER_INTENTS = [...INTENT_IDS, "clarification_needed"] as const;

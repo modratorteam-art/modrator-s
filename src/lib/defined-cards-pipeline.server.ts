@@ -43,7 +43,7 @@ import {
 import type { Attachment } from "@/core/media";
 import { extractPricesFromText, normalizeDigits, verifyClaims, type FactPack } from "@/core/runtime/claims";
 import { FACTS_GUARD } from "@/core/runtime/instructions";
-import type { ShippingRegion } from "@/core/runtime/store-policies";
+import type { ResolvedShipping, ShippingRegion } from "@/core/runtime/store-policies";
 import {
   decidePricing,
   findVariant,
@@ -114,6 +114,7 @@ export interface PreparedDraftStage {
   matchedProduct: CatalogProduct | null;
   variant: CatalogVariant | null;
   region: ShippingRegion | null;
+  shipping: ResolvedShipping;
   approvedUnitPrice: number | null;
   pricingPath: PricingPath | null;
   priceOptions: string[];
@@ -331,6 +332,63 @@ const asNumber = (value: unknown): number | null => {
 };
 const safeArray = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((x): x is string => typeof x === "string") : [];
+
+function extractRegionDetails(row: Record<string, unknown>): Record<string, unknown> {
+  const details = Object.fromEntries(
+    Object.entries(row).filter(([key]) => key !== "workspace_id" && key !== "system"),
+  ) as Record<string, unknown>;
+  const price = asNumber(row["price"]);
+  if (typeof price === "number" && Number.isFinite(price) && price >= 0) {
+    details["price"] = price;
+  } else {
+    delete details["price"];
+  }
+  return details;
+}
+
+function resolveShippingDecision(params: {
+  requestedRegion: string | null;
+  matchedRegion: ShippingRegion | null;
+  defaultShippingFee: number | null;
+}): ResolvedShipping {
+  if (
+    params.matchedRegion &&
+    Number.isFinite(params.matchedRegion.price) &&
+    params.matchedRegion.price >= 0
+  ) {
+    return {
+      source: "region",
+      requestedRegion: params.requestedRegion,
+      matchedRegionName: params.matchedRegion.name,
+      fee: params.matchedRegion.price,
+      details:
+        params.matchedRegion.details ?? {
+          name: params.matchedRegion.name,
+          price: params.matchedRegion.price,
+        },
+    };
+  }
+  if (
+    typeof params.defaultShippingFee === "number" &&
+    Number.isFinite(params.defaultShippingFee) &&
+    params.defaultShippingFee >= 0
+  ) {
+    return {
+      source: "default",
+      requestedRegion: params.requestedRegion,
+      matchedRegionName: null,
+      fee: params.defaultShippingFee,
+      details: { defaultShippingFee: params.defaultShippingFee },
+    };
+  }
+  return {
+    source: "missing",
+    requestedRegion: params.requestedRegion,
+    matchedRegionName: null,
+    fee: null,
+    details: null,
+  };
+}
 
 async function aiText(
   scope: BillScope,
@@ -785,7 +843,7 @@ function buildDraftRequest(params: {
   pricingPath: PricingPath | null;
   approvedUnitPrice: number | null;
   selectedVariant: CatalogVariant | null;
-  regionPrice: number | null;
+  shipping: ResolvedShipping;
   orderState: {
     committed: boolean;
     missingFields: string[];
@@ -816,7 +874,15 @@ function buildDraftRequest(params: {
       params.pricingPath === "C09" && params.selectedVariant
         ? { name: params.selectedVariant.name, price: params.selectedVariant.price }
         : null,
-    shippingFee: params.regionPrice,
+    shippingFee: params.shipping.fee,
+    shippingSource: params.shipping.source,
+    shippingLabel:
+      params.shipping.source === "region"
+        ? `سعر الشحن لمحافظة ${params.shipping.matchedRegionName}`
+        : params.shipping.source === "default"
+          ? "سعر الشحن الافتراضي للمتجر"
+          : null,
+    shippingDetails: params.shipping.details,
   };
   const prompt = [
     `القرار المطلوب: ${params.decision.actionType}`,
@@ -828,7 +894,8 @@ function buildDraftRequest(params: {
     `orderState: ${JSON.stringify(params.orderState)}`,
     `المنتج المطابق من الكتالوج: ${JSON.stringify(productInfo)}`,
     `pricing المعتمد: ${JSON.stringify(pricing)}`,
-    `تمييز الأرقام: سعر المنتج المعتمد هو pricing.approvedUnitPrice فقط (${priceLabel ?? "غير محدد"})، وتكلفة الشحن هي pricing.shippingFee منفصلة عن سعر المنتج، ولا تخلط بينهما أو مع الإجمالي.`,
+    `حسم الشحن: ${JSON.stringify(params.shipping)}`,
+    `تمييز الأرقام: سعر المنتج المعتمد هو pricing.approvedUnitPrice فقط (${priceLabel ?? "غير محدد"})، وتكلفة الشحن هي pricing.shippingFee (${pricing.shippingLabel ?? "غير محدد"}) منفصلة عن سعر المنتج؛ إذا كان pricing.shippingSource === "default" فهذا سعر الشحن الافتراضي المعتمد للمتجر ويُذكر صراحة للعميل، وإذا كان "region" فاذكر تفاصيل الشحن الواردة في pricing.shippingDetails ولا تخلط بينهما أو مع الإجمالي.`,
     `بيانات الطلب التي ذكرها العميل (استخدمها فقط عند تلخيص الطلب): ${JSON.stringify(params.entities)}`,
     `آخر الرسائل: ${params.recent
       .slice(-10)
@@ -1042,16 +1109,6 @@ async function legacyDefinedCardsPipeline(
     if (detailResult.error) throw new Error(detailResult.error.message);
     if (detailResult.data) context.products = toCatalogProducts([detailResult.data as CatalogRow]);
   }
-  if (planned.requestedData.includes("shipping_regions")) {
-    const [regionsResult, workspaceResult] = await Promise.all([
-      adminDb.from("shipping_regions").select("id,name,price").eq("workspace_id", params.workspaceId).eq("system", context.system).order("name").limit(1000),
-      adminDb.from("workspaces").select("default_shipping_fee").eq("id", params.workspaceId).maybeSingle(),
-    ]);
-    if (regionsResult.error) throw new Error(regionsResult.error.message);
-    if (workspaceResult.error) throw new Error(workspaceResult.error.message);
-    context.regions = (regionsResult.data ?? []).map((region: { id: string; name: string; price: number | string }) => ({ id: region.id, name: region.name, price: asNumber(region.price) ?? 0 }));
-    context.defaultShippingFee = asNumber(workspaceResult.data?.default_shipping_fee);
-  }
   const plan = planExecution(routing.reception, { candidateHelpers: planned.helperCardIds, availableCards: activeCards });
   primaryCard = plan.primaryCardId;
   const helperCardIds = plan.contextualHelperCards.map((card) => card.cardId);
@@ -1105,6 +1162,42 @@ async function legacyDefinedCardsPipeline(
   if (ef.orderTrackingNumber?.trim())
     entities.signals.orderTrackingNumber = ef.orderTrackingNumber.trim();
 
+  const rawRegion =
+    entities.shipping.governorate?.trim() || entities.shipping.city?.trim() || null;
+  if (planned.requestedData.includes("shipping_regions")) {
+    const workspaceResult = await adminDb
+      .from("workspaces")
+      .select("default_shipping_fee")
+      .eq("id", params.workspaceId)
+      .maybeSingle();
+    if (workspaceResult.error) throw new Error(workspaceResult.error.message);
+    context.defaultShippingFee = asNumber(workspaceResult.data?.default_shipping_fee);
+    if (rawRegion) {
+      const regionsResult = await adminDb
+        .from("shipping_regions")
+        .select("*")
+        .eq("workspace_id", params.workspaceId)
+        .eq("system", context.system)
+        .order("name")
+        .limit(1000);
+      if (regionsResult.error) throw new Error(regionsResult.error.message);
+      context.regions = (regionsResult.data ?? []).flatMap((raw: Record<string, unknown>) => {
+        const price = asNumber(raw["price"]);
+        const id = typeof raw["id"] === "string" ? raw["id"] : "";
+        const name = typeof raw["name"] === "string" ? raw["name"] : "";
+        if (!id || !name || price === null || !Number.isFinite(price) || price < 0) return [];
+        return [{ id, name, price, details: extractRegionDetails(raw) }];
+      });
+    }
+  }
+  const region = rawRegion ? orderRegion(rawRegion, context.regions) : null;
+  if (region && !entities.shipping.governorate) entities.shipping.governorate = region.name;
+  const shipping = resolveShippingDecision({
+    requestedRegion: rawRegion,
+    matchedRegion: region,
+    defaultShippingFee: context.defaultShippingFee,
+  });
+
   const matchedProduct =
     context.products.find((product) => product.id === classifierProductId) ??
     (classifierProductHint
@@ -1115,14 +1208,6 @@ async function legacyDefinedCardsPipeline(
         ) ?? null)
       : null);
 
-  const normalizedCustomerText = normalize([params.messageText, ...customerTextHistory].join(" "));
-  const mentionedRegion =
-    context.regions.find((region) => normalizedCustomerText.includes(normalize(region.name))) ??
-    null;
-  const rawRegion =
-    entities.shipping.governorate ?? entities.shipping.city ?? mentionedRegion?.name ?? null;
-  const region = orderRegion(rawRegion, context.regions);
-  if (region && !entities.shipping.governorate) entities.shipping.governorate = region.name;
   if (matchedProduct) entities.order.productNameHint = matchedProduct.name;
   else delete entities.order.productNameHint;
 
@@ -1239,10 +1324,16 @@ async function legacyDefinedCardsPipeline(
     ? (context.cards.find((c) => c.cardId === "card_shipping_policy" && c.isActive)?.instructions ?? "")
     : "";
   const normalizedShippingText = normalizeDigits(shippingCardText);
+  const validDefaultShippingFee =
+    typeof context.defaultShippingFee === "number" &&
+    Number.isFinite(context.defaultShippingFee) &&
+    context.defaultShippingFee >= 0
+      ? context.defaultShippingFee
+      : null;
   const shippingFacts: FactPack = {
     prices: context.regions
       .map((r) => r.price)
-      .concat(typeof context.defaultShippingFee === "number" ? [context.defaultShippingFee] : [])
+      .concat(validDefaultShippingFee !== null ? [validDefaultShippingFee] : [])
       .concat(extractPricesFromText(normalizedShippingText)),
     numbers: Array.from(normalizedShippingText.matchAll(/\d+(?:\.\d+)?/g), (m) => Number(m[0])),
     phones: normalizedShippingText.match(/(?:\+?2)?01[0125]\d{8}/g) ?? [],
@@ -1257,7 +1348,7 @@ async function legacyDefinedCardsPipeline(
     storePhones: shippingFacts.phones,
     defaultDeliveryPromise: shippingFacts.deliveryPromise,
     shippingFeeByGovernorate: regionsAsFacts,
-    defaultShippingFee: context.defaultShippingFee ?? 0,
+    defaultShippingFee: validDefaultShippingFee ?? 0,
     returnWindowDays: 0,
     trustedStatements: shippingFacts.trustedStatements ?? [],
   };
@@ -1293,13 +1384,13 @@ async function legacyDefinedCardsPipeline(
   const quantity =
     entities.order.quantity && entities.order.quantity > 0 ? entities.order.quantity : undefined;
   const expectedTotal =
-    matchedProduct && approvedUnitPrice !== null && region && quantity
-      ? orderAmounts(approvedUnitPrice, quantity, region.price).total
+    matchedProduct && approvedUnitPrice !== null && shipping.fee !== null && quantity
+      ? orderAmounts(approvedUnitPrice, quantity, shipping.fee).total
       : undefined;
   factPack = sanitizeFacts(execution.factPack, {
     databaseFacts: shippingFacts,
     approvedUnitPrice,
-    ...(region ? { regionPrice: region.price } : {}),
+    ...(typeof shipping.fee === "number" ? { regionPrice: shipping.fee } : {}),
     ...(quantity !== undefined ? { quantity } : {}),
     ...(expectedTotal !== undefined ? { expectedTotal } : {}),
     orderResult: execution.orderResult,
@@ -1315,7 +1406,7 @@ async function legacyDefinedCardsPipeline(
   }
 
   if (dependencies.prepareOnly) {
-    return { kind: "ready", ...(params.messageId !== undefined ? { messageId: params.messageId } : {}), messageText: params.messageText, ...(params.messageCreatedAt !== undefined ? { messageCreatedAt: params.messageCreatedAt } : {}), mode: params.mode, startedAt: started, intent, confidence, primaryCard, helperCards, decision, factPack, attachments, issues, entities, recentForModel, systemBlock: assembled.formattedSystemPromptBlock, system: context.system, matchedProduct, variant, region, approvedUnitPrice, pricingPath, priceOptions, pricingNeedsHuman, missingOrderFields, missingFieldsForDraft, needsVariantSelection, orderDataComplete, canCommitOrder, databaseFacts: shippingFacts, products: context.products, regions: context.regions, servicesStorePolicies };
+    return { kind: "ready", ...(params.messageId !== undefined ? { messageId: params.messageId } : {}), messageText: params.messageText, ...(params.messageCreatedAt !== undefined ? { messageCreatedAt: params.messageCreatedAt } : {}), mode: params.mode, startedAt: started, intent, confidence, primaryCard, helperCards, decision, factPack, attachments, issues, entities, recentForModel, systemBlock: assembled.formattedSystemPromptBlock, system: context.system, matchedProduct, variant, region, shipping, approvedUnitPrice, pricingPath, priceOptions, pricingNeedsHuman, missingOrderFields, missingFieldsForDraft, needsVariantSelection, orderDataComplete, canCommitOrder, databaseFacts: shippingFacts, products: context.products, regions: context.regions, servicesStorePolicies };
   }
 
   const orderState = {
@@ -1323,7 +1414,7 @@ async function legacyDefinedCardsPipeline(
     missingFields: missingFieldsForDraft,
     needsVariantSelection,
     variantOptions: priceOptions,
-    needsShippingRegion: !region,
+    needsShippingRegion: shipping.fee === null,
     priceMissing: approvedUnitPrice === null,
   };
   const drafter = dependencies.drafter ?? createAiDrafter(scope, `dc:${messageKey}`);
@@ -1338,7 +1429,7 @@ async function legacyDefinedCardsPipeline(
     pricingPath,
     approvedUnitPrice,
     selectedVariant: variant,
-    regionPrice: region ? region.price : null,
+    shipping,
     orderState,
   });
   const rawDraft = (await drafter.draft(draftRequest)).text;
@@ -1496,7 +1587,7 @@ async function legacyDefinedCardsPipeline(
 function earlyStage(params: PipelineParams, result: PipelineResult): PreparedDraftStage {
   const emptyEntities = extractUniversalEntities("");
   const decision: ActionDecision = { actionType: result.decision as ActionDecision["actionType"], requiredNextStep: "", missingDataFields: [], isOrderDataComplete: false, isExplicitConfirmationReceived: false, entitiesSnapshot: emptyEntities, decisionReason: "early" };
-  return { kind: "early", ...(params.messageId !== undefined ? { messageId: params.messageId } : {}), messageText: params.messageText, ...(params.messageCreatedAt !== undefined ? { messageCreatedAt: params.messageCreatedAt } : {}), mode: params.mode, startedAt: Date.now(), intent: result.intent, confidence: result.confidence, primaryCard: result.primaryCard, helperCards: result.helperCards, decision, factPack: result.factPack, attachments: [], issues: result.issues, entities: emptyEntities, recentForModel: normalizeAssistantMessages(params.recentMessages), systemBlock: "", system: null, matchedProduct: null, variant: null, region: null, approvedUnitPrice: null, pricingPath: null, priceOptions: [], pricingNeedsHuman: false, missingOrderFields: [], missingFieldsForDraft: [], needsVariantSelection: false, orderDataComplete: false, canCommitOrder: false, databaseFacts: result.factPack, products: [], regions: [], servicesStorePolicies: { storePhones: [], defaultDeliveryPromise: null, shippingFeeByGovernorate: {}, defaultShippingFee: 0, returnWindowDays: 0, trustedStatements: [] }, earlyResult: result };
+  return { kind: "early", ...(params.messageId !== undefined ? { messageId: params.messageId } : {}), messageText: params.messageText, ...(params.messageCreatedAt !== undefined ? { messageCreatedAt: params.messageCreatedAt } : {}), mode: params.mode, startedAt: Date.now(), intent: result.intent, confidence: result.confidence, primaryCard: result.primaryCard, helperCards: result.helperCards, decision, factPack: result.factPack, attachments: [], issues: result.issues, entities: emptyEntities, recentForModel: normalizeAssistantMessages(params.recentMessages), systemBlock: "", system: null, matchedProduct: null, variant: null, region: null, shipping: { source: "missing", requestedRegion: null, matchedRegionName: null, fee: null, details: null }, approvedUnitPrice: null, pricingPath: null, priceOptions: [], pricingNeedsHuman: false, missingOrderFields: [], missingFieldsForDraft: [], needsVariantSelection: false, orderDataComplete: false, canCommitOrder: false, databaseFacts: result.factPack, products: [], regions: [], servicesStorePolicies: { storePhones: [], defaultDeliveryPromise: null, shippingFeeByGovernorate: {}, defaultShippingFee: 0, returnWindowDays: 0, trustedStatements: [] }, earlyResult: result };
 }
 
 export async function prepareDefinedCardsDraft(adminDb: any, params: PipelineParams, dependencies: PipelineDependencies = {}): Promise<PreparedDraftStage> {
@@ -1576,6 +1667,17 @@ function mergePreparedStages(stages: PreparedDraftStage[]): PreparedDraftStage {
   base.matchedProduct = [...ready].reverse().find((stage) => stage.matchedProduct !== null)?.matchedProduct ?? null;
   base.variant = [...ready].reverse().find((stage) => stage.variant !== null)?.variant ?? null;
   base.region = [...ready].reverse().find((stage) => stage.region !== null)?.region ?? null;
+  const lastResolvedShipping =
+    [...ready].reverse().find((stage) => stage.shipping.fee !== null)?.shipping ??
+    readyLatest.shipping;
+  base.shipping = lastResolvedShipping;
+  if (base.region && base.shipping.source !== "region") {
+    base.shipping = resolveShippingDecision({
+      requestedRegion: base.shipping.requestedRegion ?? base.region.name,
+      matchedRegion: base.region,
+      defaultShippingFee: base.shipping.fee,
+    });
+  }
   base.approvedUnitPrice = [...ready].reverse().find((stage) => stage.approvedUnitPrice !== null)?.approvedUnitPrice ?? null;
   if (base.matchedProduct) entities.order.productNameHint = base.matchedProduct.name;
   if (base.region) entities.shipping.governorate = base.region.name;
@@ -1654,11 +1756,11 @@ export async function finalizeDefinedCardsDraft(adminDb: any, stages: PreparedDr
     orderCommitted = execution.orderResult !== null;
   }
   const quantity = merged.entities.order.quantity && merged.entities.order.quantity > 0 ? merged.entities.order.quantity : undefined;
-  const expectedTotal = merged.matchedProduct && merged.approvedUnitPrice !== null && merged.region && quantity ? orderAmounts(merged.approvedUnitPrice, quantity, merged.region.price).total : undefined;
-  const factPack = sanitizeFacts(execution.factPack, { databaseFacts: merged.databaseFacts, approvedUnitPrice: merged.approvedUnitPrice, ...(merged.region ? { regionPrice: merged.region.price } : {}), ...(quantity !== undefined ? { quantity } : {}), ...(expectedTotal !== undefined ? { expectedTotal } : {}), orderResult: execution.orderResult });
-  const orderState = { committed: orderCommitted, missingFields: merged.missingFieldsForDraft, needsVariantSelection: merged.needsVariantSelection, variantOptions: merged.priceOptions, needsShippingRegion: !merged.region, priceMissing: merged.approvedUnitPrice === null };
+  const expectedTotal = merged.matchedProduct && merged.approvedUnitPrice !== null && merged.shipping.fee !== null && quantity ? orderAmounts(merged.approvedUnitPrice, quantity, merged.shipping.fee).total : undefined;
+  const factPack = sanitizeFacts(execution.factPack, { databaseFacts: merged.databaseFacts, approvedUnitPrice: merged.approvedUnitPrice, ...(typeof merged.shipping.fee === "number" ? { regionPrice: merged.shipping.fee } : {}), ...(quantity !== undefined ? { quantity } : {}), ...(expectedTotal !== undefined ? { expectedTotal } : {}), orderResult: execution.orderResult });
+  const orderState = { committed: orderCommitted, missingFields: merged.missingFieldsForDraft, needsVariantSelection: merged.needsVariantSelection, variantOptions: merged.priceOptions, needsShippingRegion: merged.shipping.fee === null, priceMissing: merged.approvedUnitPrice === null };
   const drafter = dependencies.drafter ?? createAiDrafter({ workspace_id: params.workspaceId, system: merged.system as BillScope["system"] }, `dc:${params.messageId ?? params.conversationId}`);
-  const raw = (await drafter.draft(buildDraftRequest({ systemBlock: merged.systemBlock, decision: merged.decision, factPack, messageText: merged.messageText, recent: merged.recentForModel, entities: merged.entities, matchedProduct: merged.matchedProduct, pricingPath: merged.pricingPath, approvedUnitPrice: merged.approvedUnitPrice, selectedVariant: merged.variant, regionPrice: merged.region ? merged.region.price : null, orderState }))).text;
+  const raw = (await drafter.draft(buildDraftRequest({ systemBlock: merged.systemBlock, decision: merged.decision, factPack, messageText: merged.messageText, recent: merged.recentForModel, entities: merged.entities, matchedProduct: merged.matchedProduct, pricingPath: merged.pricingPath, approvedUnitPrice: merged.approvedUnitPrice, selectedVariant: merged.variant, shipping: merged.shipping, orderState }))).text;
   const parsed = parseDraftReply(raw);
   if (!parsed) return { outcome: "fallback", reply: FALLBACK, intent: merged.intent, confidence: merged.confidence, primaryCard: merged.primaryCard, helperCards: merged.helperCards, decision: merged.decision.actionType, factPack, attachments: [], issues: merged.issues, totalMs: Date.now() - started, orderCommitted };
   let candidate = stripLinks(parsed).trim();

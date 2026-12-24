@@ -10,4 +10,19 @@ export const defaultShippingFeeInput = z
   .nonnegative('سعر الشحن الافتراضي لا يمكن أن يكون سالبًا')
   .max(9999999999.99)
   .nullable();
-export type ShippingRegion = { id: string; name: string; price: number };
+export type ShippingRegion = {
+  id: string;
+  name: string;
+  price: number;
+  details?: Record<string, unknown>;
+};
+
+export type ShippingResolutionSource = "region" | "default" | "missing";
+
+export type ResolvedShipping = {
+  source: ShippingResolutionSource;
+  requestedRegion: string | null;
+  matchedRegionName: string | null;
+  fee: number | null;
+  details: Record<string, unknown> | null;
+};
