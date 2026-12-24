@@ -41,7 +41,7 @@ import {
   type UniversalExtractedEntities,
 } from "@/core/defined-cards/types";
 import type { Attachment } from "@/core/media";
-import { normalizeDigits, verifyClaims, type FactPack } from "@/core/runtime/claims";
+import { extractPricesFromText, normalizeDigits, verifyClaims, type FactPack } from "@/core/runtime/claims";
 import { FACTS_GUARD } from "@/core/runtime/instructions";
 import type { ShippingRegion } from "@/core/runtime/store-policies";
 import {
@@ -761,6 +761,7 @@ async function loadContext(
   cards: StoreCardContent[];
   products: CatalogProduct[];
   regions: ShippingRegion[];
+  defaultShippingFee: number | null;
 }> {
   const workspaceResult = await db
     .from("workspaces")
@@ -787,6 +788,7 @@ async function loadContext(
     cards,
     products: (productsResult.data ?? []).map((row: { id: string; name: string }) => ({ id: row.id, name: row.name, price: null, variants: [], images: [], description: null })),
     regions: [] as ShippingRegion[],
+    defaultShippingFee: null,
   };
 }
 
@@ -950,9 +952,14 @@ export async function runDefinedCardsPipeline(
     if (detailResult.data) context.products = toCatalogProducts([detailResult.data as CatalogRow]);
   }
   if (planned.requestedData.includes("shipping_regions")) {
-    const regionsResult = await adminDb.from("shipping_regions").select("id,name,price").eq("workspace_id", params.workspaceId).eq("system", context.system).order("name").limit(1000);
+    const [regionsResult, workspaceResult] = await Promise.all([
+      adminDb.from("shipping_regions").select("id,name,price").eq("workspace_id", params.workspaceId).eq("system", context.system).order("name").limit(1000),
+      adminDb.from("workspaces").select("default_shipping_fee").eq("id", params.workspaceId).maybeSingle(),
+    ]);
     if (regionsResult.error) throw new Error(regionsResult.error.message);
+    if (workspaceResult.error) throw new Error(workspaceResult.error.message);
     context.regions = (regionsResult.data ?? []).map((region: { id: string; name: string; price: number | string }) => ({ id: region.id, name: region.name, price: asNumber(region.price) ?? 0 }));
+    context.defaultShippingFee = asNumber(workspaceResult.data?.default_shipping_fee);
   }
   const plan = planExecution(routing.reception, { candidateHelpers: planned.helperCardIds, availableCards: activeCards });
   primaryCard = plan.primaryCardId;
@@ -1139,12 +1146,8 @@ export async function runDefinedCardsPipeline(
   const shippingFacts: FactPack = {
     prices: context.regions
       .map((r) => r.price)
-      .concat(
-        Array.from(
-          normalizedShippingText.matchAll(/(\d+(?:\.\d+)?)\s*(?:جنيه|ج\.?م|EGP)/gi),
-          (m) => Number(m[1]),
-        ),
-      ),
+      .concat(typeof context.defaultShippingFee === "number" ? [context.defaultShippingFee] : [])
+      .concat(extractPricesFromText(normalizedShippingText)),
     numbers: Array.from(normalizedShippingText.matchAll(/\d+(?:\.\d+)?/g), (m) => Number(m[0])),
     phones: normalizedShippingText.match(/(?:\+?2)?01[0125]\d{8}/g) ?? [],
     deliveryPromise: null,
@@ -1158,7 +1161,7 @@ export async function runDefinedCardsPipeline(
     storePhones: shippingFacts.phones,
     defaultDeliveryPromise: shippingFacts.deliveryPromise,
     shippingFeeByGovernorate: regionsAsFacts,
-    defaultShippingFee: 0,
+    defaultShippingFee: context.defaultShippingFee ?? 0,
     returnWindowDays: 0,
     trustedStatements: shippingFacts.trustedStatements ?? [],
   };

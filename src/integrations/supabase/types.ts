@@ -3715,6 +3715,7 @@ export type Database = {
         Row: {
           auto_reply_enabled: boolean
           created_at: string
+          default_shipping_fee: number | null
           dafter_merchant_id: string | null
           dafter_merchant_name: string | null
           dafter_merchant_phone: string | null
@@ -3729,6 +3730,7 @@ export type Database = {
         Insert: {
           auto_reply_enabled?: boolean
           created_at?: string
+          default_shipping_fee?: number | null
           dafter_merchant_id?: string | null
           dafter_merchant_name?: string | null
           dafter_merchant_phone?: string | null
@@ -3742,6 +3744,7 @@ export type Database = {
         Update: {
           auto_reply_enabled?: boolean
           created_at?: string
+          default_shipping_fee?: number | null
           dafter_merchant_id?: string | null
           dafter_merchant_name?: string | null
           dafter_merchant_phone?: string | null

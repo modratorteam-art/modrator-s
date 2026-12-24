@@ -8,10 +8,13 @@ import type { IOrderExecutionService } from "./interfaces";
 type Row = Record<string, any>;
 
 function fakeDb(initial: Record<string, Row[]> = {}) {
+  const selects: string[] = [];
+  const fromCalls: string[] = [];
   const tables = Object.fromEntries(
     Object.entries(initial).map(([name, rows]) => [name, [...rows]]),
   ) as Record<string, Row[]>;
   const from = (table: string) => {
+    fromCalls.push(table);
     const rows = tables[table] ?? (tables[table] = []);
     const filters: Array<(row: Row) => boolean> = [];
     let operation: "select" | "upsert" = "select";
@@ -43,7 +46,7 @@ function fakeDb(initial: Record<string, Row[]> = {}) {
       return { data: maxRows === null ? selected : selected.slice(0, maxRows), error: null };
     };
     const query: any = {
-      select: () => query,
+      select: () => { selects.push(table); return query; },
       eq: (key: string, value: unknown) => {
         filters.push((row: Row) => row[key] === value);
         return query;
@@ -73,12 +76,12 @@ function fakeDb(initial: Record<string, Row[]> = {}) {
     };
     return query;
   };
-  return { from, tables } as any;
+  return { from, tables, selects, fromCalls } as unknown as { from: (table: string) => unknown; tables: Record<string, Row[]>; selects: string[]; fromCalls: string[] };
 }
 
 function fixtureDb() {
   return fakeDb({
-    workspaces: [{ id: "w1", system: "ecommerce" }],
+    workspaces: [{ id: "w1", system: "ecommerce", default_shipping_fee: 70 }],
     catalog_items: [
       {
         id: "product-1",
@@ -129,11 +132,11 @@ function run(
   draftText: string,
   recentMessages: Array<{ direction: "inbound" | "outbound"; body: string }> = [],
   classifier: IIntentClassifierModel = new DeterministicMockClassifierModel(),
-  options: { planner?: ReturnType<typeof plannerFor>; decision?: string; mode?: "sandbox" | "live" } = {},
+  options: { planner?: ReturnType<typeof plannerFor>; decision?: string; mode?: "sandbox" | "live"; db?: ReturnType<typeof fixtureDb> } = {},
 ) {
   vi.mocked(orderService.createOrder).mockClear();
   return runDefinedCardsPipeline(
-    fixtureDb(),
+    options.db ?? fixtureDb(),
     {
       workspaceId: "w1",
       conversationId: "c1",
@@ -434,6 +437,39 @@ describe("Defined Cards live pipeline safety", () => {
     expect(result.outcome).toBe("human");
     expect(result.reply).toBe(HUMAN_REPLY);
     expect(orderService.createOrder).not.toHaveBeenCalled();
+  });
+
+  it("loads default shipping only when P00 requests shipping_regions and passes it to policy execution and claim verification", async () => {
+    const noShippingDb = fixtureDb();
+    const noShipping = await run(
+      "السعر كام؟",
+      draftJson("answer_inquiry", "السعر 220 جنيه."),
+      [],
+      baseClassifier({}),
+      { planner: plannerFor({ requestedData: ["product_details"] }), db: noShippingDb },
+    );
+    expect(noShippingDb.fromCalls.filter((table) => table === "workspaces")).toHaveLength(1);
+    expect(noShipping.factPack.prices).not.toContain(70);
+
+    const shippingDb = fixtureDb();
+    const executionEngine = await import("@/core/defined-cards/execution-engine");
+    const executeSpy = vi.spyOn(executionEngine, "executeStageFive");
+    const withShipping = await run(
+      "الشحن بكام؟",
+      draftJson("answer_inquiry", "الشحن 70 ج، والسعر 70 جنيه."),
+      [],
+      baseClassifier({}),
+      { planner: plannerFor({ requestedData: ["shipping_regions"] }), db: shippingDb },
+    );
+    expect(shippingDb.fromCalls.filter((table) => table === "workspaces")).toHaveLength(2);
+    expect(executeSpy).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: "w1" }), expect.objectContaining({
+      storePolicies: expect.objectContaining({ defaultShippingFee: 70 }),
+    }));
+    expect(withShipping.factPack.prices).toContain(70);
+    expect(withShipping.reply).toContain("70 ج");
+    expect(withShipping.reply).toContain("70 جنيه");
+    expect(withShipping.reply).not.toContain("أؤكد لك السعر الدقيق");
+    executeSpy.mockRestore();
   });
 
   it("does not load shipping regions or attach images when P00 does not request them", async () => {

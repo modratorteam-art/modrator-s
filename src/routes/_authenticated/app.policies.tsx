@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { accountQuery } from '@/lib/account';
 import { useScope } from '@/lib/scope';
 import { storePoliciesQuery, useStorePolicyActions } from '@/lib/store-policies';
-import { regionInput } from '@/core/runtime/store-policies';
+import { defaultShippingFeeInput, regionInput } from '@/core/runtime/store-policies';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Confirm, ErrorState, Field, PageHeader } from '@/components/app/states';
@@ -31,21 +31,40 @@ export const Route = createFileRoute('/_authenticated/app/policies')({
 function ShippingRegionsPage() {
   const scope = useScope();
   const { data } = useSuspenseQuery(storePoliciesQuery(scope.workspaceId));
-  return <ShippingRegionsEditor key={scope.workspaceId} regions={data.regions} />;
+  return <ShippingRegionsEditor key={scope.workspaceId} regions={data.regions} defaultShippingFee={data.defaultShippingFee} />;
 }
 
-function ShippingRegionsEditor({ regions }: { regions: { id: string; name: string; price: number }[] }) {
+function ShippingRegionsEditor({ regions, defaultShippingFee }: { regions: { id: string; name: string; price: number }[]; defaultShippingFee: number | null }) {
   const scope = useScope();
   const canEdit = scope.role === 'owner' || scope.role === 'admin';
   const [region, setRegion] = useState({ name: '', price: '' });
+  const [defaultFee, setDefaultFee] = useState(defaultShippingFee == null ? '' : String(defaultShippingFee));
   const [editing, setEditing] = useState<string | null>(null);
-  const { saveRegion, deleteRegion } = useStorePolicyActions(scope.workspaceId);
+  const { saveRegion, deleteRegion, saveDefaultShippingFee } = useStorePolicyActions(scope.workspaceId);
   const error = (e: Error) => toast.error(e.message);
   const clearRegion = () => { setRegion({ name: '', price: '' }); setEditing(null); };
 
   return (
     <div className="space-y-6">
       <PageHeader title="أسعار الشحن" />
+      <section className="space-y-4 rounded-lg border p-4">
+        <h2 className="text-lg font-semibold">سعر الشحن الافتراضي</h2>
+        <p className="text-sm text-muted-foreground">يُستخدم لأي عميل لم يحدد محافظة أو لمحافظات غير مسجلة في القائمة أدناه.</p>
+        {canEdit ? (
+          <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
+            event.preventDefault();
+            const parsed = defaultFee.trim() === '' ? null : Number(defaultFee);
+            const checked = defaultShippingFeeInput.safeParse(parsed);
+            if (!checked.success) { toast.error(checked.error.issues[0]?.message ?? 'راجع سعر الشحن الافتراضي'); return; }
+            saveDefaultShippingFee.mutate(checked.data, { onSuccess: () => toast.success('تم حفظ السعر الافتراضي'), onError: error });
+          }}>
+            <Field label="سعر الشحن الافتراضي (جنيه)">
+              <Input aria-label="سعر الشحن الافتراضي (جنيه)" type="number" inputMode="decimal" min="0" step="0.01" value={defaultFee} onChange={(event) => setDefaultFee(event.target.value)} />
+            </Field>
+            <Button type="submit" disabled={saveDefaultShippingFee.isPending}>حفظ السعر الافتراضي</Button>
+          </form>
+        ) : <p className="text-sm">{defaultShippingFee == null ? 'غير محدد' : `${defaultShippingFee.toLocaleString('ar-EG')} جنيه`}</p>}
+      </section>
       <section className="space-y-4">
         <h2 className="flex items-center gap-2 text-lg font-semibold">
           <MapPin className="size-5 text-primary" />

@@ -2,26 +2,42 @@
 // against the fact pack fetched from the database. Unverified claims are replaced, never sent.
 
 export interface FactPack {
-  prices: number[];            // every price the facts contain (items + variants + shipping)
-  numbers: number[];           // other allowed numbers (sizes, stock, durations stated by policy)
-  phones: string[];            // allowed phone numbers
-  trustedStatements?: string[]; // literal statements saved by the owner, not model-generated
-  deliveryPromise: string | null; // policy wording for delivery time, null when no policy
+  prices: number[];
+  numbers: number[];
+  phones: string[];
+  trustedStatements?: string[];
+  deliveryPromise: string | null;
 }
 
 export interface ClaimIssue { kind: "price" | "number" | "phone" | "promise"; value: string; action: "replaced" | "removed" }
 export interface VerifyResult { text: string; issues: ClaimIssue[]; ok: boolean }
 
-const AR_DIGITS = "٠١٢٣٤٥٦٧٨٩";
-export const normalizeDigits = (s: string) => s.replace(/[٠-٩]/g, (d) => String(AR_DIGITS.indexOf(d)));
+const DIGIT_MAP = "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹";
+export const normalizeDigits = (s: string) => s
+  .replace(/[٠-٩۰-۹]/g, (d) => String(DIGIT_MAP.indexOf(d) % 10))
+  .replace(/٫/g, ".")
+  .replace(/٬/g, ",");
 
-const CURRENCY = "(?:ج\\.?م|جنيه|جنيهًا|جنيها|EGP|LE|L\\.E)";
-const PRICE_RE = new RegExp(`(\\d[\\d,]*(?:\\.\\d+)?)\\s*${CURRENCY}`, "gi");
+const NUMBER = "[-−]?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?";
+const CURRENCY_PREFIX = "(?:e\\s*\\.\\s*g\\s*\\.\\s*p\\s*\\.?|egp|l\\s*\\.\\s*e\\s*\\.?|le|£|\\$)";
+const CURRENCY_SUFFIX = "(?:ج\\s*\\.?\\s*م\\s*\\.?|ج\\s*م|جنيه(?:ًا|ا|ات)?(?:\\s+مصري|\\s+مصرى)?|ج(?![\\u0621-\\u064A])|مصري|مصرى|e\\s*\\.\\s*g\\s*\\.\\s*p\\s*\\.?|egp|l\\s*\\.\\s*e\\s*\\.?|le|pounds?|egyptian\\s+pounds?|£|\\$)";
+const PRICE_RE = new RegExp(`(?:(${CURRENCY_PREFIX})\\s*(${NUMBER})|(${NUMBER})\\s*(${CURRENCY_SUFFIX}))`, "gi");
 const PHONE_RE = /(?:\+?2)?01[0125]\d{8}/g;
 const PROMISE_RE = /[^.!؟?\n]*(?:غدًا|غدا|بكرة|بكره|خلال\s+\d+\s*(?:ساعة|ساعات|يوم|أيام)|نفس\s+اليوم|في\s+نفس\s+اليوم|مضمون|ضمان)[^.!؟?\n]*[.!؟?]?/g;
 
-const toNum = (s: string) => Number(s.replace(/,/g, ""));
+const toNum = (s: string) => Number(s.replace(/[−,]/g, (character) => character === "−" ? "-" : ""));
 const near = (a: number, list: number[]) => list.some((b) => Math.abs(a - b) < 0.005);
+const priceFromMatch = (match: RegExpMatchArray): number => toNum(match[2] ?? match[3] ?? "");
+
+export function extractPricesFromText(text: string): number[] {
+  const normalized = normalizeDigits(text);
+  const prices = new Set<number>();
+  for (const match of normalized.matchAll(PRICE_RE)) {
+    const value = priceFromMatch(match);
+    if (Number.isFinite(value) && value >= 0) prices.add(value);
+  }
+  return [...prices];
+}
 
 export const SAFE_PRICE = "سأؤكد لك السعر الدقيق حالًا";
 export const SAFE_PROMISE = "وسيتم إبلاغك بموعد التوصيل حسب سياسة الشحن";
@@ -29,8 +45,9 @@ export const SAFE_PROMISE = "وسيتم إبلاغك بموعد التوصيل �
 export function verifyClaims(text: string, facts: FactPack): VerifyResult {
   const issues: ClaimIssue[] = [];
   let out = normalizeDigits(text);
-  out = out.replace(PRICE_RE, (m, n: string) => {
-    if (near(toNum(n), facts.prices)) return m;
+  out = out.replace(PRICE_RE, (m, _prefix: string | undefined, prefixNumber: string | undefined, suffixNumber: string | undefined) => {
+    const amount = toNum(prefixNumber ?? suffixNumber ?? "");
+    if (near(amount, facts.prices)) return m;
     issues.push({ kind: "price", value: m.trim(), action: "replaced" });
     return SAFE_PRICE;
   });
