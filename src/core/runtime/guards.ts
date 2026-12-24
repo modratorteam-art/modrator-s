@@ -43,3 +43,22 @@ export function canStillSend(i: { status: ConvStatus | null | undefined; newerMe
   if (i.newerMessages > 0) return { ok: false, reason: "وصلت رسالة أحدث أو رد موظف" };
   return { ok: true };
 }
+
+export type PendingReplyDecision = {
+  action: "send" | "wait_merge" | "cancel";
+  reason?: string;
+};
+
+export function evaluatePendingReply(i: {
+  autoReplyEnabled: boolean;
+  status: ConvStatus | null | undefined;
+  newerStaffMessages: number;
+  newerCustomerMessages: number;
+}): PendingReplyDecision {
+  if (!i.autoReplyEnabled) return { action: "cancel", reason: "تم إيقاف الرد الآلي" };
+  const status = canSendAutomatic(i.status);
+  if (!status.ok) return { action: "cancel", ...(status.reason ? { reason: status.reason } : {}) };
+  if (i.newerStaffMessages > 0) return { action: "cancel", reason: "وصل رد موظف أحدث" };
+  if (i.newerCustomerMessages > 0) return { action: "wait_merge", reason: "وصلت رسالة عميل أحدث" };
+  return { action: "send" };
+}

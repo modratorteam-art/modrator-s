@@ -72,6 +72,7 @@ export interface PipelineParams {
   customerId?: string;
   /** Stable operation identity from the inbound webhook; used for billing idempotency. */
   messageId?: string;
+  messageCreatedAt?: string;
 }
 
 export interface PipelineResult {
@@ -87,6 +88,43 @@ export interface PipelineResult {
   issues: Array<{ kind: string; value: string; action: string }>;
   totalMs: number;
   orderCommitted: boolean;
+}
+
+export interface PreparedDraftStage {
+  kind: "ready" | "early";
+  messageId?: string;
+  messageText: string;
+  messageCreatedAt?: string;
+  mode: PipelineParams["mode"];
+  startedAt: number;
+  intent: string;
+  confidence: number;
+  primaryCard: string;
+  helperCards: string[];
+  decision: ActionDecision;
+  factPack: FactPack;
+  attachments: Attachment[];
+  issues: PipelineResult["issues"];
+  entities: UniversalExtractedEntities;
+  recentForModel: Array<{ role: string; text: string }>;
+  systemBlock: string;
+  system: string | null;
+  matchedProduct: CatalogProduct | null;
+  variant: CatalogVariant | null;
+  region: ShippingRegion | null;
+  approvedUnitPrice: number | null;
+  priceOptions: string[];
+  pricingNeedsHuman: boolean;
+  missingOrderFields: string[];
+  missingFieldsForDraft: string[];
+  needsVariantSelection: boolean;
+  orderDataComplete: boolean;
+  canCommitOrder: boolean;
+  databaseFacts: FactPack;
+  products: CatalogProduct[];
+  regions: ShippingRegion[];
+  servicesStorePolicies: { storePhones: string[]; defaultDeliveryPromise: string | null; shippingFeeByGovernorate: Record<string, number>; defaultShippingFee: number; returnWindowDays: number; trustedStatements: string[] };
+  earlyResult?: PipelineResult;
 }
 
 export interface DraftRequest {
@@ -128,6 +166,7 @@ export interface PipelineDependencies {
   decider?: { decide(input: { instructions: string; prompt: string }): Promise<DecisionOutput> };
   drafter?: { draft(request: DraftRequest): Promise<{ text: string }> };
   orders?: IOrderExecutionService;
+  prepareOnly?: boolean;
 }
 
 type CatalogRow = {
@@ -792,11 +831,11 @@ async function loadContext(
   };
 }
 
-export async function runDefinedCardsPipeline(
+async function legacyDefinedCardsPipeline(
   adminDb: any,
   params: PipelineParams,
   dependencies: PipelineDependencies = {},
-): Promise<PipelineResult> {
+): Promise<PipelineResult | PreparedDraftStage> {
   const started = Date.now();
   const recent = params.recentMessages ?? [];
   const recentForModel = normalizeAssistantMessages(recent);
@@ -1174,8 +1213,8 @@ export async function runDefinedCardsPipeline(
     variant,
     region,
     unitPrice: approvedUnitPrice,
-    permitCommit: isOrderCommitAuthorized,
-    ...(dependencies.orders ? { injected: dependencies.orders } : {}),
+    permitCommit: !dependencies.prepareOnly && isOrderCommitAuthorized,
+    ...(!dependencies.prepareOnly && dependencies.orders ? { injected: dependencies.orders } : {}),
   });
   const snapshots = toSnapshots(context.products, matchedProduct, approvedUnitPrice);
   const execution = await (
@@ -1217,6 +1256,10 @@ export async function runDefinedCardsPipeline(
         variant ? { image: variant.image ?? null } : null,
       ),
     );
+  }
+
+  if (dependencies.prepareOnly) {
+    return { kind: "ready", ...(params.messageId !== undefined ? { messageId: params.messageId } : {}), messageText: params.messageText, ...(params.messageCreatedAt !== undefined ? { messageCreatedAt: params.messageCreatedAt } : {}), mode: params.mode, startedAt: started, intent, confidence, primaryCard, helperCards, decision, factPack, attachments, issues, entities, recentForModel, systemBlock: assembled.formattedSystemPromptBlock, system: context.system, matchedProduct, variant, region, approvedUnitPrice, priceOptions, pricingNeedsHuman, missingOrderFields, missingFieldsForDraft, needsVariantSelection, orderDataComplete, canCommitOrder, databaseFacts: shippingFacts, products: context.products, regions: context.regions, servicesStorePolicies };
   }
 
   const orderState = {
@@ -1387,4 +1430,206 @@ export async function runDefinedCardsPipeline(
     totalMs: Date.now() - started,
     orderCommitted,
   };
+}
+
+
+function earlyStage(params: PipelineParams, result: PipelineResult): PreparedDraftStage {
+  const emptyEntities = extractUniversalEntities("");
+  const decision: ActionDecision = { actionType: result.decision as ActionDecision["actionType"], requiredNextStep: "", missingDataFields: [], isOrderDataComplete: false, isExplicitConfirmationReceived: false, entitiesSnapshot: emptyEntities, decisionReason: "early" };
+  return { kind: "early", ...(params.messageId !== undefined ? { messageId: params.messageId } : {}), messageText: params.messageText, ...(params.messageCreatedAt !== undefined ? { messageCreatedAt: params.messageCreatedAt } : {}), mode: params.mode, startedAt: Date.now(), intent: result.intent, confidence: result.confidence, primaryCard: result.primaryCard, helperCards: result.helperCards, decision, factPack: result.factPack, attachments: [], issues: result.issues, entities: emptyEntities, recentForModel: normalizeAssistantMessages(params.recentMessages), systemBlock: "", system: null, matchedProduct: null, variant: null, region: null, approvedUnitPrice: null, priceOptions: [], pricingNeedsHuman: false, missingOrderFields: [], missingFieldsForDraft: [], needsVariantSelection: false, orderDataComplete: false, canCommitOrder: false, databaseFacts: result.factPack, products: [], regions: [], servicesStorePolicies: { storePhones: [], defaultDeliveryPromise: null, shippingFeeByGovernorate: {}, defaultShippingFee: 0, returnWindowDays: 0, trustedStatements: [] }, earlyResult: result };
+}
+
+export async function prepareDefinedCardsDraft(adminDb: any, params: PipelineParams, dependencies: PipelineDependencies = {}): Promise<PreparedDraftStage> {
+  const result = await legacyDefinedCardsPipeline(adminDb, params, { ...dependencies, prepareOnly: true });
+  return "kind" in result ? result : earlyStage(params, result);
+}
+
+function mergePreparedStages(stages: PreparedDraftStage[]): PreparedDraftStage {
+  if (stages.length === 0) throw new Error("prepared_draft_stages_required");
+  if (stages.length === 1) return stages[0]!;
+  const ordered = stages.map((stage, index) => ({ stage, index })).sort((a, b) => {
+    const at = a.stage.messageCreatedAt ?? "";
+    const bt = b.stage.messageCreatedAt ?? "";
+    const byTime = at.localeCompare(bt);
+    if (byTime) return byTime;
+    return a.index - b.index;
+  }).map(({ stage }) => stage);
+  const latest = ordered[ordered.length - 1]!;
+  const allMessages = ordered.map((stage) => stage.messageText.trim()).filter(Boolean);
+  const messageText = allMessages.length > 1
+    ? allMessages.map((text, index) => `${index + 1}) ${text}`).join("\n")
+    : allMessages[0] ?? "";
+  const early = ordered.filter((stage) => stage.kind === "early");
+  const ready = ordered.filter((stage) => stage.kind === "ready");
+  const anyEscalate = early.some((stage) => stage.earlyResult?.decision === "escalate_to_human" || stage.decision.actionType === "escalate_to_human") || ready.some((stage) => stage.decision.actionType === "escalate_to_human");
+  if (ready.length === 0) {
+    const latestEarly = early[early.length - 1] ?? latest;
+    const anyEarlyHuman = early.some((stage) => stage.earlyResult?.outcome === "human");
+    const earlyResult = latestEarly.earlyResult
+      ? {
+          ...latestEarly.earlyResult,
+          ...(anyEarlyHuman || anyEscalate ? { outcome: "human" as const } : {}),
+          ...(anyEscalate ? { reply: HUMAN_REPLY, decision: "escalate_to_human" } : {}),
+          totalMs: Date.now() - latestEarly.startedAt,
+        }
+      : undefined;
+    return { ...latestEarly, messageText, ...(anyEscalate ? { decision: { ...latestEarly.decision, actionType: "escalate_to_human" } } : {}), ...(earlyResult ? { earlyResult } : {}) };
+  }
+  const readyLatest = ready[ready.length - 1]!;
+  const base = { ...readyLatest };
+  base.messageText = messageText;
+  base.helperCards = [...new Set(ordered.flatMap((stage) => stage.helperCards))];
+  base.issues = ordered.flatMap((stage) => stage.issues);
+  base.attachments = [...new Map(ordered.flatMap((stage) => stage.attachments).map((attachment) => ["url" in attachment && typeof attachment.url === "string" ? attachment.url : JSON.stringify(attachment), attachment])).values()];
+  base.factPack = {
+    prices: [...new Set(ordered.flatMap((stage) => stage.factPack.prices))],
+    numbers: [...new Set(ordered.flatMap((stage) => stage.factPack.numbers))],
+    phones: [...new Set(ordered.flatMap((stage) => stage.factPack.phones))],
+    trustedStatements: [...new Set(ordered.flatMap((stage) => stage.factPack.trustedStatements ?? []))],
+    deliveryPromise: [...ordered].reverse().find((stage) => stage.factPack.deliveryPromise !== null)?.factPack.deliveryPromise ?? null,
+  };
+  base.databaseFacts = {
+    prices: [...new Set(ordered.flatMap((stage) => stage.databaseFacts.prices))],
+    numbers: [...new Set(ordered.flatMap((stage) => stage.databaseFacts.numbers))],
+    phones: [...new Set(ordered.flatMap((stage) => stage.databaseFacts.phones))],
+    trustedStatements: [...new Set(ordered.flatMap((stage) => stage.databaseFacts.trustedStatements ?? []))],
+    deliveryPromise: [...ordered].reverse().find((stage) => stage.databaseFacts.deliveryPromise !== null)?.databaseFacts.deliveryPromise ?? null,
+  };
+  base.products = [...new Map(ready.flatMap((stage) => stage.products).map((product) => [product.id, product])).values()];
+  base.regions = [...new Map(ready.flatMap((stage) => stage.regions).map((region) => [region.id, region])).values()];
+  const entities = JSON.parse(JSON.stringify(ready[0]!.entities)) as UniversalExtractedEntities;
+  const groups = ["contact", "shipping", "order", "signals"] as const;
+  for (const stage of ready.slice(1)) {
+    for (const group of groups) {
+      const target = entities[group] as unknown as Record<string, unknown>;
+      const incoming = stage.entities[group] as unknown as Record<string, unknown>;
+      for (const [key, value] of Object.entries(incoming)) {
+        const valid = typeof value === "string" ? value.trim().length > 0 : typeof value === "number" ? Number.isFinite(value) : value === true;
+        if (valid) target[key] = value;
+      }
+    }
+    entities.supersededHistory = [...entities.supersededHistory, ...stage.entities.supersededHistory];
+    entities.rawUnstructuredFields = { ...(entities.rawUnstructuredFields ?? {}), ...(stage.entities.rawUnstructuredFields ?? {}) };
+    if (Number.isFinite(stage.entities.confidenceScore)) entities.confidenceScore = stage.entities.confidenceScore;
+  }
+  base.entities = entities;
+  base.matchedProduct = [...ready].reverse().find((stage) => stage.matchedProduct !== null)?.matchedProduct ?? null;
+  base.variant = [...ready].reverse().find((stage) => stage.variant !== null)?.variant ?? null;
+  base.region = [...ready].reverse().find((stage) => stage.region !== null)?.region ?? null;
+  base.approvedUnitPrice = [...ready].reverse().find((stage) => stage.approvedUnitPrice !== null)?.approvedUnitPrice ?? null;
+  if (base.matchedProduct) entities.order.productNameHint = base.matchedProduct.name;
+  if (base.region) entities.shipping.governorate = base.region.name;
+  const lastProductStage = base.matchedProduct
+    ? [...ready].reverse().find((stage) => stage.matchedProduct?.id === base.matchedProduct?.id)
+    : undefined;
+  base.pricingNeedsHuman = lastProductStage?.pricingNeedsHuman ?? false;
+  base.priceOptions = readyLatest.priceOptions.length
+    ? readyLatest.priceOptions
+    : base.variant
+      ? []
+      : [...ready].reverse().find((stage) => stage.priceOptions.length > 0)?.priceOptions ?? [];
+  const normalizedPhone = normalizeOrderPhone(entities.contact.normalizedPhone ?? entities.contact.phoneNumber ?? "");
+  if (normalizedPhone) entities.contact.normalizedPhone = normalizedPhone;
+  const addressText = (entities.shipping.streetAddress ?? entities.shipping.rawAddressText ?? "").trim();
+  base.needsVariantSelection = base.priceOptions.length > 0 || (base.matchedProduct !== null && base.matchedProduct.variants.length > 1 && base.variant === null && base.approvedUnitPrice === null);
+  base.missingOrderFields = [
+    !base.matchedProduct ? "productName" : "",
+    base.needsVariantSelection ? "variant" : "",
+    !base.region ? "governorate" : "",
+    base.approvedUnitPrice === null ? "unitPrice" : "",
+    !entities.contact.recipientName?.trim() ? "recipientName" : "",
+    !normalizedPhone ? "phoneNumber" : "",
+    addressText.length < 6 ? "shippingAddress" : "",
+    !(Number.isInteger(entities.order.quantity ?? 1) && (entities.order.quantity ?? 1) > 0) ? "quantity" : "",
+  ].filter(Boolean);
+  base.orderDataComplete = base.missingOrderFields.length === 0;
+  base.canCommitOrder = base.mode === "live" && base.intent === "order_creation" && base.orderDataComplete && !base.pricingNeedsHuman;
+  base.missingFieldsForDraft = [
+    ...(base.intent === "order_creation" ? base.missingOrderFields : []),
+    ...(!base.matchedProduct ? ["productName"] : []),
+  ].filter((value, index, list) => list.indexOf(value) === index);
+  const anyCommit = ready.some((stage) => stage.decision.actionType === "commit_order_request");
+  const actionType = anyEscalate
+    ? "escalate_to_human"
+    : anyCommit && base.canCommitOrder
+      ? "commit_order_request"
+      : base.decision.actionType === "commit_order_request" && !base.canCommitOrder
+        ? "collect_order_data"
+        : base.decision.actionType;
+  base.decision = {
+    ...base.decision,
+    actionType,
+    missingDataFields: base.missingFieldsForDraft,
+    isOrderDataComplete: base.orderDataComplete,
+    isExplicitConfirmationReceived: base.canCommitOrder,
+    entitiesSnapshot: entities,
+  };
+  if (new Set(ready.map((stage) => stage.primaryCard)).size > 1)
+    base.systemBlock = [...new Set(ready.map((stage) => stage.systemBlock).filter(Boolean))].join("\n\n---\n\n");
+  return base;
+}
+
+export async function finalizeDefinedCardsDraft(adminDb: any, stages: PreparedDraftStage[], params: Pick<PipelineParams, "workspaceId" | "conversationId" | "mode" | "customerId" | "messageId">, dependencies: PipelineDependencies = {}): Promise<PipelineResult> {
+  const started = Date.now();
+  const merged = mergePreparedStages(stages);
+  if (merged.kind === "early" && merged.earlyResult) return { ...merged.earlyResult, totalMs: Date.now() - started };
+  let execution = { executionStatus: "skipped" as "success" | "failed" | "skipped", orderResult: null as OrderResult | null, factPack: merged.factPack };
+  let orderCommitted = false;
+  if (merged.decision.actionType === "commit_order_request" && merged.canCommitOrder && params.mode === "live") {
+    const orders = createOrdersService({ db: adminDb, mode: params.mode, system: merged.system ?? "", product: merged.matchedProduct, variant: merged.variant, region: merged.region, unitPrice: merged.approvedUnitPrice, permitCommit: true, ...(dependencies.orders ? { injected: dependencies.orders } : {}) });
+    const snapshots = toSnapshots(merged.products, merged.matchedProduct, merged.approvedUnitPrice);
+    execution = await (await import("@/core/defined-cards/execution-engine")).executeStageFive({ decision: merged.decision, workspaceId: params.workspaceId, conversationId: params.conversationId, ...(params.customerId ? { customerId: params.customerId } : {}), intendedProductHint: merged.matchedProduct?.name ?? null }, { orders, storePolicies: merged.servicesStorePolicies, catalogProducts: snapshots });
+    orderCommitted = execution.orderResult !== null;
+  }
+  const quantity = merged.entities.order.quantity && merged.entities.order.quantity > 0 ? merged.entities.order.quantity : undefined;
+  const expectedTotal = merged.matchedProduct && merged.approvedUnitPrice !== null && merged.region && quantity ? orderAmounts(merged.approvedUnitPrice, quantity, merged.region.price).total : undefined;
+  const factPack = sanitizeFacts(execution.factPack, { databaseFacts: merged.databaseFacts, products: merged.products, regions: merged.regions, ...(merged.region ? { regionPrice: merged.region.price } : {}), ...(quantity !== undefined ? { quantity } : {}), ...(expectedTotal !== undefined ? { expectedTotal } : {}), orderResult: execution.orderResult });
+  const orderState = { committed: orderCommitted, missingFields: merged.missingFieldsForDraft, needsVariantSelection: merged.needsVariantSelection, variantOptions: merged.priceOptions, needsShippingRegion: !merged.region, priceMissing: merged.approvedUnitPrice === null };
+  const drafter = dependencies.drafter ?? createAiDrafter({ workspace_id: params.workspaceId, system: merged.system as BillScope["system"] }, `dc:${params.messageId ?? params.conversationId}`);
+  const raw = (await drafter.draft(buildDraftRequest({ systemBlock: merged.systemBlock, decision: merged.decision, factPack, messageText: merged.messageText, recent: merged.recentForModel, entities: merged.entities, matchedProduct: merged.matchedProduct, orderState }))).text;
+  const parsed = parseDraftReply(raw);
+  if (!parsed) return { outcome: "fallback", reply: FALLBACK, intent: merged.intent, confidence: merged.confidence, primaryCard: merged.primaryCard, helperCards: merged.helperCards, decision: merged.decision.actionType, factPack, attachments: [], issues: merged.issues, totalMs: Date.now() - started, orderCommitted };
+  let candidate = stripLinks(parsed).trim();
+  if (merged.decision.actionType === "commit_order_request" && merged.matchedProduct && merged.region && merged.approvedUnitPrice !== null && merged.orderDataComplete) candidate = buildOrderSummary({ product: merged.matchedProduct, variant: merged.variant, entities: merged.entities, region: merged.region, unitPrice: merged.approvedUnitPrice });
+  const check = verifyClaims(candidate, factPack);
+  const issues = check.issues.map((issue) => ({ kind: issue.kind, value: issue.value, action: issue.action }));
+  if (merged.decision.actionType === "escalate_to_human") {
+    return {
+      outcome: "human",
+      reply: check.ok && candidate ? check.text : HUMAN_REPLY,
+      intent: merged.intent,
+      confidence: merged.confidence,
+      primaryCard: merged.primaryCard,
+      helperCards: merged.helperCards,
+      decision: merged.decision.actionType,
+      factPack,
+      attachments: [],
+      issues,
+      totalMs: Date.now() - started,
+      orderCommitted,
+    };
+  }
+  const repaired = check.ok ? check : verifyClaims(check.text, factPack);
+  const valid = repaired.ok && repaired.text.trim();
+  const orderFailed = merged.decision.actionType === "commit_order_request" && (!orderCommitted || execution.executionStatus === "failed");
+  const outcome = orderFailed ? "human" : merged.decision.actionType === "clarify_details" ? "clarify" : valid ? "reply" : "fallback";
+  return {
+    outcome,
+    reply: orderFailed ? HUMAN_REPLY : valid ? repaired.text : FALLBACK,
+    intent: merged.intent,
+    confidence: merged.confidence,
+    primaryCard: merged.primaryCard,
+    helperCards: merged.helperCards,
+    decision: merged.decision.actionType,
+    factPack,
+    attachments: outcome === "reply" ? merged.attachments : [],
+    issues,
+    totalMs: Date.now() - started,
+    orderCommitted,
+  };
+}
+
+export async function runDefinedCardsPipeline(adminDb: any, params: PipelineParams, dependencies: PipelineDependencies = {}): Promise<PipelineResult> {
+  const stage = await prepareDefinedCardsDraft(adminDb, params, dependencies);
+  return finalizeDefinedCardsDraft(adminDb, [stage], params, dependencies);
 }

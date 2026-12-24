@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { DeterministicMockClassifierModel } from "./intent-classifier";
-import { normalizeAndParseClassifier, normalizeAndParseDecider, normalizeAndParsePlanner, runDefinedCardsPipeline } from "@/lib/defined-cards-pipeline.server";
+import { finalizeDefinedCardsDraft, normalizeAndParseClassifier, normalizeAndParseDecider, normalizeAndParsePlanner, prepareDefinedCardsDraft, runDefinedCardsPipeline } from "@/lib/defined-cards-pipeline.server";
 import { CLARIFY_BOTH_REPLY, CLARIFY_INTENT_REPLY, CLARIFY_PRODUCT_REPLY, HUMAN_REPLY } from "./prompts";
 import type { ClassifierRawOutput, IIntentClassifierModel, CardId } from "./types";
 import type { IOrderExecutionService } from "./interfaces";
@@ -630,5 +630,126 @@ describe("Defined Cards live pipeline safety", () => {
     expect(result.missingDataFields).toEqual([]);
     expect(result.escalationReason).toBeNull();
     expect(() => normalizeAndParseDecider(JSON.stringify({ decision: "approve_everything" }))).toThrow("D01_INVALID_OUTPUT");
+  });
+
+  it("merges image attachments and numbered customer messages before R02 drafting", async () => {
+    const classifier = baseClassifier({ primaryIntent: "product_inquiry" });
+    const first = await prepareDefinedCardsDraft(
+      fixtureDb(),
+      {
+        workspaceId: "w1",
+        conversationId: "c1",
+        messageId: "m1",
+        messageCreatedAt: "2026-12-01T10:00:00Z",
+        messageText: "ممكن صورتها",
+        recentMessages: [],
+        mode: "live",
+      },
+      {
+        classifier,
+        planner: plannerFor({ wantsProductImages: true, requestedData: ["product_details", "product_images"] }),
+        decider: deciderFor("answer_inquiry"),
+        drafter: { draft: async () => ({ text: JSON.stringify({ reply: "سعر السيروم 220 جنيه." }) }) },
+        orders: orderService,
+      },
+    );
+    const second = await prepareDefinedCardsDraft(
+      fixtureDb(),
+      {
+        workspaceId: "w1",
+        conversationId: "c1",
+        messageId: "m2",
+        messageCreatedAt: "2026-12-01T10:00:01Z",
+        messageText: "منصوره",
+        recentMessages: [{ direction: "inbound", body: "ممكن صورتها" }],
+        mode: "live",
+      },
+      {
+        classifier,
+        planner: plannerFor({
+          requestedData: ["product_details", "shipping_regions"],
+          extractedFields: {
+            recipientName: null,
+            phoneNumber: null,
+            shippingAddress: "شارع البحر رقم 10",
+            governorate: "طنطا",
+            quantity: null,
+            variantHint: null,
+            complaintDetails: null,
+            orderTrackingNumber: null,
+          },
+        }),
+        decider: deciderFor("answer_inquiry"),
+        drafter: { draft: async () => ({ text: JSON.stringify({ reply: "سعر السيروم 220 جنيه." }) }) },
+        orders: orderService,
+      },
+    );
+    let draftedPrompt = "";
+    const result = await finalizeDefinedCardsDraft(
+      fixtureDb(),
+      [first, second],
+      { workspaceId: "w1", conversationId: "c1", mode: "live", messageId: "m2" },
+      {
+        drafter: {
+          draft: async (request) => {
+            draftedPrompt = request.prompt;
+            return { text: JSON.stringify({ reply: "سعر السيروم 220 جنيه." }) };
+          },
+        },
+      },
+    );
+    expect(first.attachments.length).toBeGreaterThan(0);
+    expect(draftedPrompt).toContain("1) ممكن صورتها");
+    expect(draftedPrompt).toContain("2) منصوره");
+    expect(result.attachments).toEqual(expect.arrayContaining(first.attachments));
+  });
+
+  it("defers committing a complete order from prepare to exactly one finalize call", async () => {
+    vi.mocked(orderService.createOrder).mockClear();
+    const prepared = await prepareDefinedCardsDraft(
+      fixtureDb(),
+      {
+        workspaceId: "w1",
+        conversationId: "c1",
+        messageId: "m1",
+        messageCreatedAt: "2026-12-01T10:00:00Z",
+        messageText: "احجزلي سيروم عدد 2",
+        recentMessages: [],
+        mode: "live",
+      },
+      {
+        classifier: baseClassifier({ primaryIntent: "order_creation" }),
+        planner: plannerFor({
+          requestedData: ["product_details", "variants_and_price", "shipping_regions"],
+          extractedFields: {
+            recipientName: "أحمد محمد",
+            phoneNumber: "01012345678",
+            shippingAddress: "شارع البحر رقم 10",
+            governorate: "طنطا",
+            quantity: 2,
+            variantHint: null,
+            complaintDetails: null,
+            orderTrackingNumber: null,
+          },
+        }),
+        decider: deciderFor("commit_order_request"),
+        drafter: { draft: async () => ({ text: JSON.stringify({ reply: "تم تسجيل طلبك." }) }) },
+        orders: orderService,
+      },
+    );
+    expect(prepared.canCommitOrder).toBe(true);
+    expect(prepared.decision.actionType).toBe("commit_order_request");
+    expect(orderService.createOrder).not.toHaveBeenCalled();
+
+    await finalizeDefinedCardsDraft(
+      fixtureDb(),
+      [prepared],
+      { workspaceId: "w1", conversationId: "c1", mode: "live", messageId: "m1" },
+      {
+        orders: orderService,
+        drafter: { draft: async () => ({ text: JSON.stringify({ reply: "تم تسجيل طلبك." }) }) },
+      },
+    );
+    expect(orderService.createOrder).toHaveBeenCalledTimes(1);
   });
 });
