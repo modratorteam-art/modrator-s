@@ -2,12 +2,16 @@
 // channel/Dafter webhooks and our own order saves — to drain due webhook rows, pixel events and the
 // Dafter outbox (retries included). Throttled per server instance so bursts of events share one sweep.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
 
 const MIN_GAP_MS = 2_500;
 let lastRun = 0;
 let running: Promise<unknown> | null = null;
 
-export async function runEventMaintenance(db: SupabaseClient<any>, opts: { force?: boolean } = {}) {
+export async function runEventMaintenance(
+  db: SupabaseClient<Database>,
+  opts: { force?: boolean } = {},
+) {
   const now = Date.now();
   if (running) return running;
   if (!opts.force && now - lastRun < MIN_GAP_MS) return { skipped: "throttled" };
@@ -27,6 +31,8 @@ export async function runEventMaintenance(db: SupabaseClient<any>, opts: { force
       return { claimed: 0, sent: 0, failed: 0 };
     });
     return { checkedAt: new Date().toISOString(), recovered, pixel, dafter };
-  })().finally(() => { running = null; });
+  })().finally(() => {
+    running = null;
+  });
   return running;
 }

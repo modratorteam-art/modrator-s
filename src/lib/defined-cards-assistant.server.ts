@@ -1,4 +1,5 @@
 import { streamText } from "ai";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { extractJson } from "@/core/ai/json";
 import {
   buildAssistantExtractionPrompt,
@@ -23,10 +24,11 @@ import {
 } from "@/core/defined-cards/assistant";
 import { isValidCardId, getCardDefinition } from "@/core/defined-cards/registry";
 import type { CardId, StoreCardContent } from "@/core/defined-cards/types";
+import type { Database } from "@/integrations/supabase/types";
 import { getOrSeedStoreCards, updateStoreCard } from "./defined-cards.server";
 
 type AiScope = { workspace_id: string; system: null };
-type AssistantDb = Parameters<typeof applyInstructionDistribution>[0];
+type AssistantDb = SupabaseClient<Database>;
 type AssistantRegionRow = { id: string; name: string; price: number };
 type AssistantProductRow = {
   id: string;
@@ -53,7 +55,7 @@ export async function listAssistantCatalogProducts(
     .single();
   if (workspaceResult.error || !workspaceResult.data)
     throw new Error(workspaceResult.error?.message ?? "تعذر العثور على مساحة العمل");
-  const system = workspaceResult.data.system as string;
+  const system = workspaceResult.data.system;
   const products: Array<{ id: string; name: string; price: number | null }> = [];
   for (let offset = 0; ; offset += 1000) {
     const result = await db
@@ -112,7 +114,10 @@ function parseAssistantPlan(text: string): AssistantDistributionPlan {
 async function loadAssistantStoreContext(
   db: AssistantDb,
   workspaceId: string,
-): Promise<{ system: string; context: AssistantStoreContext }> {
+): Promise<{
+  system: Database["public"]["Enums"]["business_system"];
+  context: AssistantStoreContext;
+}> {
   const workspaceResult = await db
     .from("workspaces")
     .select("system, default_shipping_fee")
@@ -120,7 +125,7 @@ async function loadAssistantStoreContext(
     .single();
   if (workspaceResult.error) throw new Error(workspaceResult.error.message);
   if (!workspaceResult.data) throw new Error("تعذر العثور على مساحة العمل");
-  const system = workspaceResult.data.system as string;
+  const system = workspaceResult.data.system;
   const [regionsResult, productsResult, variantsResult] = await Promise.all([
     db
       .from("shipping_regions")
@@ -188,7 +193,7 @@ async function loadAssistantStoreContext(
 async function loadAssistantTargetProduct(
   db: AssistantDb,
   workspaceId: string,
-  system: string,
+  system: Database["public"]["Enums"]["business_system"],
   context: AssistantStoreContext,
   targetProductId: string,
 ): Promise<AssistantProductSnapshot | null> {
@@ -262,8 +267,8 @@ async function extractExtendedMerchantPlan(
         maxRetries: 0,
         providerOptions:
           provider.provider === "lovable"
-            ? ({ openai: { store: false, forceReasoning: true, reasoningEffort: "low" } } as any)
-            : ({ openai: { store: false } } as any),
+            ? ({ openai: { store: false, forceReasoning: true, reasoningEffort: "low" } } as never)
+            : ({ openai: { store: false } } as never),
       });
       const text = (await response.text).trim();
       const usage = await Promise.resolve(response.usage).catch(() => null);
@@ -303,7 +308,7 @@ async function extractExtendedMerchantPlan(
 
 export async function createAiManualOrderFromText(params: {
   userDb: AssistantDb;
-  adminDb: any;
+  adminDb: AssistantDb;
   scope: AiScope;
   merchantText: string;
   targetProductId: string | null;
@@ -326,7 +331,7 @@ export async function createAiManualOrderFromText(params: {
     .single();
   if (workspaceResult.error || !workspaceResult.data)
     throw new Error(workspaceResult.error?.message ?? "تعذر العثور على مساحة العمل");
-  const system = workspaceResult.data.system as string;
+  const system = workspaceResult.data.system;
   const { context: storeContext } = await loadAssistantStoreContext(
     params.userDb,
     params.scope.workspace_id,
@@ -372,8 +377,8 @@ ${source}`,
         maxRetries: 0,
         providerOptions:
           provider.provider === "lovable"
-            ? ({ openai: { store: false, forceReasoning: true, reasoningEffort: "low" } } as any)
-            : ({ openai: { store: false } } as any),
+            ? ({ openai: { store: false, forceReasoning: true, reasoningEffort: "low" } } as never)
+            : ({ openai: { store: false } } as never),
       });
       const text = (await response.text).trim();
       const usage = await Promise.resolve(response.usage).catch(() => null);
@@ -445,7 +450,14 @@ ${source}`,
   if (validatedItems.length === 0) throw new Error("لا يمكن إنشاء طلب بلا أصناف محفوظة");
   const orderId = crypto.randomUUID();
   const reference = orderId.replace(/-/g, "").slice(0, 8).toUpperCase();
-  const orderResult = await params.adminDb.rpc("create_order_with_items", {
+  const orderResult = await (
+    params.adminDb as unknown as {
+      rpc: (
+        name: "create_order_with_items",
+        args: { p_order: Record<string, unknown>; p_items: Array<Record<string, unknown>> },
+      ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
+    }
+  ).rpc("create_order_with_items", {
     p_order: {
       id: orderId,
       workspace_id: params.scope.workspace_id,
@@ -467,13 +479,22 @@ ${source}`,
       shipping_city: extracted.shippingCity ?? null,
       notes,
     },
-    p_items: validatedItems.map((item) => ({ ...item, workspace_id: params.scope.workspace_id, system })),
+    p_items: validatedItems.map((item) => ({
+      ...item,
+      workspace_id: params.scope.workspace_id,
+      system,
+    })),
   });
   if (orderResult.error || !orderResult.data)
     throw new Error(orderResult.error?.message ?? "تعذر إنشاء الطلب");
   void import("./dafter-sync.server")
     .then(({ dispatchOrderToDafter }) => dispatchOrderToDafter(orderId, "order.created"))
-    .catch((error: unknown) => console.error("Dafter create dispatch failed", error instanceof Error ? error.message : error));
+    .catch((error: unknown) =>
+      console.error(
+        "Dafter create dispatch failed",
+        error instanceof Error ? error.message : error,
+      ),
+    );
 
   const savedFields = [
     recipientName ? `اسم المستلم: ${recipientName}` : null,
@@ -540,7 +561,7 @@ function previewRule(
 }
 
 export async function previewInstructionDistribution(
-  db: any,
+  db: AssistantDb,
   workspaceId: string,
   plan: AssistantDistributionPlan,
 ): Promise<InstructionDistributionPreview[]> {
@@ -553,7 +574,7 @@ export async function previewInstructionDistribution(
 }
 
 export async function applyInstructionDistribution(
-  db: any,
+  db: AssistantDb,
   workspaceId: string,
   items: Array<{ cardId: string; rule: string }>,
 ): Promise<{ updatedCards: StoreCardContent[]; skipped: InstructionDistributionPreview[] }> {
@@ -598,7 +619,7 @@ interface SkippedAction {
 async function applyShippingActions(
   db: AssistantDb,
   workspaceId: string,
-  system: string,
+  system: Database["public"]["Enums"]["business_system"],
   storeContext: AssistantStoreContext,
   actions: ShippingAction[],
 ) {
@@ -677,7 +698,7 @@ async function applyShippingActions(
 async function applyCatalogActions(
   db: AssistantDb,
   workspaceId: string,
-  system: string,
+  system: Database["public"]["Enums"]["business_system"],
   storeContext: AssistantStoreContext,
   actions: CatalogAction[],
 ) {
@@ -810,7 +831,7 @@ async function applyCatalogActions(
 }
 
 export async function distributeAndApplyMerchantInstructions(
-  db: any,
+  db: AssistantDb,
   scope: AiScope,
   merchantText: string,
   options?: { targetProductId?: string | null },

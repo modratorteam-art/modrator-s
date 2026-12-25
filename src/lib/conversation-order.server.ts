@@ -332,7 +332,7 @@ export async function createOrderFromConversationById(params: {
         }),
         prompt: "أخرج بيانات الطلب في JSON فقط.",
         maxRetries: 0,
-        providerOptions: { openai: { store: false } } as any,
+        providerOptions: { openai: { store: false } } as never,
       });
       const responseText = (await response.text).trim();
       const usage = await Promise.resolve(response.usage).catch(() => null);
@@ -386,8 +386,14 @@ export async function createOrderFromConversationById(params: {
   if (lines.length === 0) throw new Error("لا يمكن إنشاء طلب بلا أصناف محفوظة");
   const orderId = crypto.randomUUID();
   const reference = orderId.replace(/-/g, "").slice(0, 8).toUpperCase();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const orderResult = await (adminDb as SupabaseClient<any>).rpc("create_order_with_items", {
+  const orderResult = await (
+    adminDb as unknown as {
+      rpc: (
+        name: "create_order_with_items",
+        args: { p_order: Record<string, unknown>; p_items: Array<Record<string, unknown>> },
+      ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
+    }
+  ).rpc("create_order_with_items", {
     p_order: {
       id: orderId,
       workspace_id: workspaceId,
@@ -415,7 +421,12 @@ export async function createOrderFromConversationById(params: {
   if (!orderResult.data) throw new Error("تعذر إنشاء الطلب");
   void import("./dafter-sync.server")
     .then(({ dispatchOrderToDafter }) => dispatchOrderToDafter(orderId, "order.created"))
-    .catch((error: unknown) => console.error("Dafter create dispatch failed", error instanceof Error ? error.message : error));
+    .catch((error: unknown) =>
+      console.error(
+        "Dafter create dispatch failed",
+        error instanceof Error ? error.message : error,
+      ),
+    );
   const firstItem = lines.find((line) => line.item_id !== null)?.item_id;
   const link = await adminDb
     .from("conversations")
