@@ -113,35 +113,35 @@ function Orders() {
               <article key={o.id} className="overflow-hidden rounded-[24px] border border-brand/15 bg-order-card shadow-[var(--shadow-card-value)] transition-shadow hover:shadow-[var(--shadow-soft-value)]">
                 <div className="flex items-center justify-between gap-3 px-4 pt-4 sm:px-5 sm:pt-5" dir="ltr">
                   <OrderCopyButton order={o} />
-                  <span className="rounded-xl border border-brand/15 bg-brand/5 px-3 py-1.5 text-xs font-bold text-brand" dir="ltr">{orderCode}</span>
+                  <button type="button" onClick={() => copyTextOnClick(orderCode)} aria-label="نسخ رقم الطلب" className="cursor-pointer rounded-xl border border-brand/15 bg-brand/5 px-3 py-1.5 text-xs font-bold text-brand" dir="ltr">{orderCode}</button>
                 </div>
                 <div className="grid grid-cols-3 gap-3 p-4 text-right">
                   <div className="min-w-0">
-                    <span className="mb-1 block truncate text-[11px] font-medium text-muted-foreground">اسم العميل</span>
-                    <span className="block truncate text-sm font-bold text-foreground">{o.recipient_name ?? o.customers?.name ?? "—"}</span>
+                    <span className="mb-1 block truncate text-[10px] font-medium text-muted-foreground">اسم العميل</span>
+                    <span className="block truncate text-[13px] font-bold text-foreground">{o.recipient_name ?? o.customers?.name ?? "—"}</span>
                   </div>
                   <div className="min-w-0">
-                    <span className="mb-1 block truncate text-[11px] font-medium text-muted-foreground">رقم العميل</span>
-                    <span className="block truncate text-right text-sm font-bold text-foreground" dir="ltr">{o.phone ?? "—"}</span>
+                    <span className="mb-1 block truncate text-[10px] font-medium text-muted-foreground">رقم العميل</span>
+                    <button type="button" onClick={() => copyTextOnClick(o.phone)} aria-label="نسخ رقم هاتف العميل" className="block max-w-full cursor-pointer truncate border-0 bg-transparent p-0 text-right text-[13px] font-bold text-foreground hover:text-brand" dir="ltr">{o.phone ?? "—"}</button>
                   </div>
                   <div className="min-w-0">
-                    <span className="mb-1 block truncate text-[11px] font-medium text-muted-foreground">المحافظة</span>
-                    <span className="block truncate text-sm font-bold text-foreground">{o.shipping_city ?? "—"}</span>
+                    <span className="mb-1 block truncate text-[10px] font-medium text-muted-foreground">المحافظة</span>
+                    <span className="block truncate text-[13px] font-bold text-foreground">{o.shipping_city ?? "—"}</span>
                   </div>
                   <div className="min-w-0">
-                    <span className="mb-1 block truncate text-[11px] font-medium text-muted-foreground">اسم المنتج</span>
-                    <span className="block truncate text-sm font-bold text-foreground">{productLabel}</span>
+                    <span className="mb-1 block truncate text-[10px] font-medium text-muted-foreground">اسم المنتج</span>
+                    <span className="block truncate text-[13px] font-bold text-foreground">{productLabel}</span>
                   </div>
                   <div className="min-w-0">
-                    <span className="mb-1 block truncate text-[11px] font-medium text-muted-foreground">عدد القطع</span>
-                    <span className="block truncate text-right text-sm font-bold text-foreground" dir="ltr">{qtyTotal != null ? qtyTotal : "—"}</span>
+                    <span className="mb-1 block truncate text-[10px] font-medium text-muted-foreground">عدد القطع</span>
+                    <span className="block truncate text-right text-[13px] font-bold text-foreground" dir="ltr">{qtyTotal != null ? qtyTotal : "—"}</span>
                   </div>
                   <div className="min-w-0">
-                    <span className="mb-1 block truncate text-[11px] font-medium text-muted-foreground">الإجمالي</span>
-                    <span className="block truncate text-right text-sm font-bold text-brand" dir="ltr">{fmtMoney(o.total, o.currency)}</span>
+                    <span className="mb-1 block truncate text-[10px] font-medium text-muted-foreground">الإجمالي</span>
+                    <span className="block truncate text-right text-[13px] font-bold text-brand" dir="ltr">{fmtMoney(o.total, o.currency)}</span>
                   </div>
-                  <div className="min-w-0">
-                    <span className="mb-1 block truncate text-[11px] font-medium text-muted-foreground">حالة الطلب</span>
+                  <div className="min-w-0 border-r-2 border-brand/45 pr-2">
+                    <span className="mb-1 block truncate text-[10px] font-bold text-brand">حالة الطلب</span>
                     <Select
                       value={o.status}
                       onValueChange={(val) => {
@@ -155,17 +155,21 @@ function Orders() {
                         );
                       }}
                     >
-                      <SelectTrigger className="h-9 w-full min-w-0 overflow-hidden rounded-xl border-order-card-border bg-background/80 px-2 text-xs font-bold text-foreground" disabled={!canEditStatus || statusMut.isPending}>
+                      <SelectTrigger className="h-9 w-full min-w-0 overflow-hidden rounded-xl border-brand/25 bg-background/80 px-2 text-xs font-bold text-foreground" disabled={!canEditStatus || statusMut.isPending}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>{Object.entries(ORDER_STATUS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
                     </Select>
                     {o.dafter_status && <span className="mt-1 block truncate text-[10px] text-muted-foreground">Dafter: {dafterStatusLabel(o.dafter_status)}</span>}
                   </div>
-                  <div className="min-w-0">
-                    <span className="mb-1 block truncate text-[11px] font-medium text-muted-foreground">حالة الإرسال</span>
-                    <span className={cn("block truncate text-sm font-bold", o.last_sync_status ? o.last_sync_status.endsWith("failed") ? "text-destructive" : "text-brand" : "text-muted-foreground")}>{o.last_sync_status ? syncStatusLabel(o.last_sync_status) : "—"}</span>
+                  <div className="min-w-0 border-r-2 border-turquoise/50 pr-2">
+                    <span className="mb-1 block truncate text-[10px] font-bold text-turquoise">حالة الإرسال</span>
+                    <span className={cn("block truncate text-[13px] font-bold", o.last_sync_status ? o.last_sync_status.endsWith("failed") ? "text-destructive" : "text-brand" : "text-muted-foreground")}>{o.last_sync_status ? syncStatusLabel(o.last_sync_status) : "—"}</span>
                     {o.last_sync_status && <span className="block truncate text-[10px] text-muted-foreground">{o.last_sync_app ?? "Dafter"}{o.last_sync_at ? ` · ${fmtDate(o.last_sync_at)}` : ""}</span>}
+                  </div>
+                  <div className="min-w-0">
+                    <span className="mb-1 block truncate text-[10px] font-medium text-muted-foreground">تاريخ الطلب</span>
+                    <span className="block truncate text-[13px] font-bold text-foreground">{fmtDate(o.created_at)}</span>
                   </div>
                 </div>
 
@@ -263,6 +267,11 @@ function RecordFieldsForm({ id, onClose }: { id: string; onClose: () => void }) 
       </div>
     </div>
   );
+}
+
+function copyTextOnClick(value: string | null | undefined) {
+  if (!value || !navigator.clipboard?.writeText) return;
+  void navigator.clipboard.writeText(value).catch(() => {});
 }
 
 const sourceLabel = (src: string) => (src === "manual" ? "تعديل يدوي" : src === "conversation" ? "المحادثة" : src);
