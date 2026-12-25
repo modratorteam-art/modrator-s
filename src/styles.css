@@ -95,6 +95,8 @@
   --color-form-canvas: var(--form-canvas);
   --color-form-sheet: var(--form-sheet);
   --color-form-backdrop: var(--form-backdrop);
+  --color-order-card: var(--order-card);
+  --color-order-card-border: var(--order-card-border);
   --color-tone-title: var(--tone-title);
   --color-tone-do: var(--tone-do);
   --color-tone-dont: var(--tone-dont);
@@ -162,6 +164,8 @@
   --form-backdrop: oklch(1 0 0 / 0.94);
   --gradient-form-backdrop: linear-gradient(160deg, oklch(0.93 0.045 215) 0%, oklch(0.955 0.03 225) 50%, oklch(0.975 0.015 245) 100%);
   --form-sheet: oklch(0.985 0.007 210);
+  --order-card: oklch(0.968 0.011 195);
+  --order-card-border: oklch(0.915 0.018 195);
   --field: oklch(1 0 0);
   --field-border: oklch(0.78 0.035 222);
   /* Section tones: each part of a form has its own color */
@@ -226,6 +230,8 @@
   --form-backdrop: oklch(0.24 0.05 240 / 0.92);
   --gradient-form-backdrop: linear-gradient(160deg, oklch(0.26 0.06 225) 0%, oklch(0.23 0.05 240) 100%);
   --form-sheet: oklch(0.3 0.06 238);
+  --order-card: oklch(0.285 0.05 236);
+  --order-card-border: oklch(1 0 0 / 14%);
   --field: oklch(0.26 0.05 238);
   --field-border: oklch(1 0 0 / 22%);
   --tone-title: oklch(0.72 0.11 215);

@@ -3,13 +3,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ActiveSwitch } from "@/components/app/active-switch";
 import { useScope } from "@/lib/scope";
-import { bookingsQuery, ordersQuery, useDeleteOperation, useUpdateBooking, useUpdateOrder } from "@/lib/operations";
+import { bookingsQuery, ordersQuery, useDeleteOperation, useUpdateBooking, useUpdateOrder, useUpdateOrderStatus } from "@/lib/operations";
 import { orderTotals, parseAmount, parseQuantity } from "@/lib/manual-edit";
 import type { Database } from '@/integrations/supabase/types';
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ChevronDown, ClipboardList, Pencil, Trash2, X } from "lucide-react";
+import { ChevronDown, Pencil, Trash2, X } from "lucide-react";
 import { SYSTEMS } from "@/lib/systems";
 import { BOOKING_STATUS, ORDER_STATUS, fmtDate, fmtMoney } from "@/lib/format";
 import { Card } from "@/components/ui/card";
@@ -75,6 +75,9 @@ function syncStatusLabel(status: string): string {
 function Orders() {
   const s = useScope();
   const { data, isLoading, error, refetch } = useQuery(ordersQuery(s));
+  const statusMut = useUpdateOrderStatus(s);
+  const pixel = useFlushPixel(s);
+  const canEditStatus = s.role === "owner" || s.role === "admin";
   const [f, setF] = useState("all");
   const [editing, setEditing] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -94,102 +97,121 @@ function Orders() {
       {data && <OrdersCsvBar orders={data} />}
       <Filter value={f} set={setF} options={ORDER_STATUS} />
       {isLoading ? <LoadingState /> : error ? <ErrorState error={error} onRetry={() => refetch()} /> : list.length === 0 ? <EmptyState title="لا توجد طلبات" /> : (
-        <div className="space-y-2">
-          {list.map((o) => editing === o.id ? <OrderEditor key={o.id} o={o} onClose={() => setEditing(null)} /> : (
-            <article key={o.id} className={cn("overflow-hidden rounded-3xl border border-border bg-card transition-shadow", open.has(o.id) && "shadow-sm")}>
-              <div className="space-y-3 p-4">
-                <button type="button" className="flex w-full items-center gap-3 text-start" aria-expanded={open.has(o.id)} onClick={() => toggle(o.id)}>
-                  <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-muted/60 text-muted-foreground"><ClipboardList className="size-4" /></span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-semibold">#{o.reference ?? o.id.slice(0, 6)} · {o.recipient_name ?? o.customers?.name ?? "عميل بدون اسم"}</span>
-                    <span className="block truncate text-sm text-muted-foreground">{fmtDate(o.created_at)} · {o.shipping_city ?? o.shipping_address ?? "—"}</span>
-                  </span>
-                  <span className={cn("grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground transition-transform duration-300", open.has(o.id) && "rotate-180")}><ChevronDown className="size-3.5" /></span>
-                </button>
-                <p className="text-lg font-bold">{fmtMoney(o.total, o.currency)}</p>
-                <div className="flex items-center justify-between gap-3 rounded-full border border-border/80 bg-muted/30 px-3 py-1.5 text-xs font-bold">
-                  <span>الحالة: {ORDER_STATUS[o.status] ?? o.status}</span>
-                  {o.dafter_status && <span className="text-[10px] text-muted-foreground">(Dafter: {dafterStatusLabel(o.dafter_status)})</span>}
-                </div>
-                {o.last_sync_status && <div className="flex flex-wrap items-center gap-x-2 text-xs">
-                  <span className={cn("font-semibold", o.last_sync_status.endsWith("failed") ? "text-destructive" : "text-brand")}>حالة الإرسال: {syncStatusLabel(o.last_sync_status)}</span>
-                  <span className="text-[10px] text-muted-foreground">{o.last_sync_app ?? "Dafter"}{o.last_sync_at ? ` · ${fmtDate(o.last_sync_at)}` : ""}</span>
-                </div>}
-              </div>
-              {open.has(o.id) && (
-                <div className="space-y-4 border-t border-border/60 p-4">
-                  <div className="grid grid-cols-2 gap-x-4 gap-y-3">
-                    <div className="min-w-0">
-                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">المستفيد</span>
-                      <span className="block truncate text-sm font-semibold text-foreground">{o.recipient_name ?? o.customers?.name ?? "—"}</span>
-                      {o.customers && <Link to="/app/customers/$id" params={{ id: o.customers.id }} className="block truncate text-xs text-link">ملف العميل</Link>}
-                    </div>
-                    <div className="min-w-0">
-                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">المحافظة / المدينة</span>
-                      <span className="block truncate text-sm font-semibold text-foreground">{o.shipping_city ?? "—"}</span>
-                    </div>
-                    <div className="min-w-0">
-                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">المنطقة / العنوان</span>
-                      <span className="block truncate text-sm font-semibold text-foreground">{o.shipping_address ?? "—"}</span>
-                    </div>
-                    <div className="min-w-0">
-                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">رقم الهاتف</span>
-                      <span className="block truncate text-sm font-semibold text-foreground" dir="ltr">{o.phone ?? "—"}</span>
-                    </div>
-                    <div className="min-w-0">
-                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">إجمالي المنتجات</span>
-                      <span className="block truncate text-sm font-semibold text-foreground">{o.subtotal != null ? fmtMoney(o.subtotal, o.currency) : "—"}</span>
-                    </div>
-                    <div className="min-w-0">
-                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">تكلفة الشحن</span>
-                      <span className="block truncate text-sm font-semibold text-foreground">{o.shipping_amount != null ? fmtMoney(o.shipping_amount, o.currency) : "—"}</span>
-                    </div>
-                    <div className="min-w-0">
-                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">الإجمالي الكلي</span>
-                      <span className="block truncate text-sm font-semibold text-foreground">{fmtMoney(o.total, o.currency)}</span>
-                    </div>
-                    <div className="min-w-0">
-                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">الحالة التشغيلية</span>
-                      <span className="block truncate text-sm font-semibold text-foreground">{ORDER_STATUS[o.status] ?? o.status}</span>
-                    </div>
-                    <div className="min-w-0">
-                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">حالة الإرسال</span>
-                      <span className={cn("block truncate text-sm font-semibold", o.last_sync_status?.endsWith("failed") ? "text-destructive" : "text-brand")}>{o.last_sync_status ? syncStatusLabel(o.last_sync_status) : "—"}</span>
-                      {o.last_sync_status && (
-                        <span className="block truncate text-[10px] text-muted-foreground">{o.last_sync_app ?? "Dafter"}{o.last_sync_at ? ` · ${fmtDate(o.last_sync_at)}` : ""}</span>
-                      )}
-                      {o.last_sync_status?.endsWith("failed") && o.last_sync_error && <span className="block text-[11px] text-destructive">{o.last_sync_error}</span>}
-                    </div>
-                    {o.collected_amount != null && o.dafter_status && (
-                      <div className="min-w-0">
-                        <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">المبلغ المحصل من Dafter</span>
-                        <span className="block truncate text-sm font-semibold text-foreground">{fmtMoney(o.collected_amount, o.currency)}</span>
-                      </div>
-                    )}
-                    {o.notes && <div className="col-span-2 min-w-0">
-                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">الملاحظات</span>
-                      <span className="block truncate text-sm font-semibold text-foreground">{o.notes}</span>
-                    </div>}
-                    {o.order_items.length > 0 && <div className="col-span-2 min-w-0">
-                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">بنود المنتجات</span>
-                      <ul className="space-y-1 text-sm font-semibold text-foreground">
-                        {o.order_items.map((i) => <li key={i.id} className="truncate">{i.item_name} × {i.quantity}{i.unit_price != null ? ` · ${fmtMoney(i.unit_price, o.currency)}` : ""}</li>)}
-                      </ul>
-                    </div>}
+        <div className="space-y-3">
+          {list.map((o) => {
+            if (editing === o.id) return <OrderEditor key={o.id} o={o} onClose={() => setEditing(null)} />;
+            const firstItem = o.order_items[0];
+            const productLabel = firstItem
+              ? `${firstItem.item_name}${o.order_items.length > 1 ? ` (+${o.order_items.length - 1})` : ""}`
+              : "—";
+            const qtyTotal = o.order_items.length > 0
+              ? o.order_items.reduce((sum, i) => sum + i.quantity, 0)
+              : null;
+            const expanded = open.has(o.id);
+            const orderCode = `#${o.reference ?? o.id.slice(0, 6)}`;
+            return (
+              <article key={o.id} className="overflow-hidden rounded-[18px] border border-order-card-border bg-order-card shadow-[var(--shadow-soft-value)] transition-shadow">
+                <div className="grid grid-cols-3 gap-3 p-4 text-right">
+                  <div className="min-w-0">
+                    <span className="mb-0.5 block truncate text-[11px] font-medium text-muted-foreground">اسم العميل</span>
+                    <span className="block truncate text-[13px] font-bold text-foreground">{o.recipient_name ?? o.customers?.name ?? "—"}</span>
                   </div>
-                  {o.status_source && <p className="text-xs text-muted-foreground">مصدر تحديث الحالة: {sourceLabel(o.status_source)}{o.status_updated_at ? ` · ${fmtDate(o.status_updated_at)}` : ""}</p>}
-                  <RecordFields id={o.id} />
-                  <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-3">
-                    <OrderCopyButton order={o} />
-                    <div className="flex items-center gap-2">
-                      <ActiveSwitch scope={s} source="orders" id={o.id} active={o.is_active} />
-                      <OpActions inline id={o.id} label={`الطلب ${o.reference ?? ""}`.trim()} onEdit={() => setEditing(o.id)} />
-                    </div>
+                  <div className="min-w-0">
+                    <span className="mb-0.5 block truncate text-[11px] font-medium text-muted-foreground">رقم العميل</span>
+                    <span className="block truncate text-right text-[13px] font-bold text-foreground" dir="ltr">{o.phone ?? "—"}</span>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="mb-0.5 block truncate text-[11px] font-medium text-muted-foreground">المحافظة</span>
+                    <span className="block truncate text-[13px] font-bold text-foreground">{o.shipping_city ?? "—"}</span>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="mb-0.5 block truncate text-[11px] font-medium text-muted-foreground">اسم المنتج</span>
+                    <span className="block truncate text-[13px] font-bold text-foreground">{productLabel}</span>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="mb-0.5 block truncate text-[11px] font-medium text-muted-foreground">عدد القطع</span>
+                    <span className="block truncate text-right text-[13px] font-bold text-foreground" dir="ltr">{qtyTotal != null ? qtyTotal : "—"}</span>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="mb-0.5 block truncate text-[11px] font-medium text-muted-foreground">الإجمالي</span>
+                    <span className="block truncate text-right text-[13px] font-bold text-brand" dir="ltr">{fmtMoney(o.total, o.currency)}</span>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="mb-0.5 block truncate text-[11px] font-medium text-muted-foreground">حالة الطلب</span>
+                    <Select
+                      value={o.status}
+                      onValueChange={(val) => {
+                        if (val === o.status) return;
+                        statusMut.mutate(
+                          { id: o.id, prevStatus: o.status, status: val as OrderStatus },
+                          {
+                            onSuccess: () => { toast.success("تم تحديث الحالة"); pixel.mutate(); },
+                            onError: (e) => toast.error(`فشل التحديث: ${e.message}`),
+                          },
+                        );
+                      }}
+                    >
+                      <SelectTrigger className="h-8 w-full min-w-0 overflow-hidden rounded-xl border-order-card-border bg-background/80 px-2 text-xs font-bold text-foreground" disabled={!canEditStatus || statusMut.isPending}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>{Object.entries(ORDER_STATUS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+                    </Select>
+                    {o.dafter_status && <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">Dafter: {dafterStatusLabel(o.dafter_status)}</span>}
+                  </div>
+                  <div className="min-w-0">
+                    <span className="mb-0.5 block truncate text-[11px] font-medium text-muted-foreground">حالة الإرسال</span>
+                    <span className={cn("block truncate text-[13px] font-bold", o.last_sync_status ? o.last_sync_status.endsWith("failed") ? "text-destructive" : "text-brand" : "text-muted-foreground")}>{o.last_sync_status ? syncStatusLabel(o.last_sync_status) : "—"}</span>
+                    {o.last_sync_status && <span className="block truncate text-[10px] text-muted-foreground">{o.last_sync_app ?? "Dafter"}{o.last_sync_at ? ` · ${fmtDate(o.last_sync_at)}` : ""}</span>}
+                  </div>
+                  <div className="min-w-0">
+                    <span className="mb-0.5 block truncate text-[11px] font-medium text-muted-foreground">رقم الطلب</span>
+                    <span className="block truncate text-right text-[13px] font-bold text-foreground" dir="ltr">{orderCode}</span>
                   </div>
                 </div>
-              )}
-            </article>
-          ))}
+
+                <div className="px-4 pb-3">
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    onClick={() => toggle(o.id)}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-order-card-border bg-background/70 px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-background"
+                  >
+                    <span>{expanded ? "إخفاء التفاصيل" : "عرض التفاصيل"}</span>
+                    <ChevronDown className={cn("size-3.5 text-muted-foreground transition-transform duration-200", expanded && "rotate-180")} />
+                  </button>
+                </div>
+
+                {expanded && (
+                  <div className="divide-y divide-order-card-border/70 border-t border-order-card-border/70 px-4 py-1">
+                    <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">كود الطلب</span><span className="min-w-0 break-words text-left font-semibold text-foreground" dir="ltr">{orderCode}</span></div>
+                    <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">تاريخ الطلب</span><span className="min-w-0 break-words text-left font-semibold text-foreground">{fmtDate(o.created_at)}</span></div>
+                    <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">المنطقة / العنوان</span><span className="min-w-0 break-words text-left font-semibold text-foreground">{o.shipping_address ?? "—"}</span></div>
+                    {o.customers && <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">ملف العميل</span><Link to="/app/customers/$id" params={{ id: o.customers.id }} className="min-w-0 break-words text-left font-semibold text-link">عرض الملف</Link></div>}
+                    <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">إجمالي المنتجات</span><span className="min-w-0 break-words text-left font-semibold text-foreground" dir="ltr">{o.subtotal != null ? fmtMoney(o.subtotal, o.currency) : "—"}</span></div>
+                    <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">تكلفة الشحن</span><span className="min-w-0 break-words text-left font-semibold text-foreground" dir="ltr">{o.shipping_amount != null ? fmtMoney(o.shipping_amount, o.currency) : "—"}</span></div>
+                    <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">الإجمالي الكلي</span><span className="min-w-0 break-words text-left font-semibold text-brand" dir="ltr">{fmtMoney(o.total, o.currency)}</span></div>
+                    <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">الحالة التشغيلية</span><span className="min-w-0 break-words text-left font-semibold text-foreground">{ORDER_STATUS[o.status] ?? o.status}</span></div>
+                    <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">حالة الإرسال</span><span className={cn("min-w-0 break-words text-left font-semibold", o.last_sync_status ? o.last_sync_status.endsWith("failed") ? "text-destructive" : "text-brand" : "text-muted-foreground")}>{o.last_sync_status ? syncStatusLabel(o.last_sync_status) : "—"}</span></div>
+                    {o.last_sync_status && <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">التطبيق / الوقت</span><span className="min-w-0 break-words text-left font-semibold text-foreground">{o.last_sync_app ?? "Dafter"}{o.last_sync_at ? ` · ${fmtDate(o.last_sync_at)}` : ""}</span></div>}
+                    {o.last_sync_status?.endsWith("failed") && o.last_sync_error && <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">سبب الفشل</span><span className="min-w-0 break-words text-left font-semibold text-destructive">{o.last_sync_error}</span></div>}
+                    {o.collected_amount != null && o.dafter_status && <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">المبلغ المحصل من Dafter</span><span className="min-w-0 break-words text-left font-semibold text-foreground" dir="ltr">{fmtMoney(o.collected_amount, o.currency)}</span></div>}
+                    {o.notes && <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">الملاحظات</span><span className="min-w-0 break-words text-left font-semibold text-foreground">{o.notes}</span></div>}
+                    {o.order_items.length > 0 && <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">بنود المنتجات</span><ul className="min-w-0 space-y-1 text-left font-semibold text-foreground">{o.order_items.map((i) => <li key={i.id} className="break-words">{i.item_name} × {i.quantity}{i.unit_price != null ? ` · ${fmtMoney(i.unit_price, o.currency)}` : ""}</li>)}</ul></div>}
+                    {o.status_source && <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">مصدر تحديث الحالة</span><span className="min-w-0 break-words text-left font-semibold text-foreground">{sourceLabel(o.status_source)}{o.status_updated_at ? ` · ${fmtDate(o.status_updated_at)}` : ""}</span></div>}
+                    <div className="py-2.5"><RecordFields id={o.id} /></div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-order-card-border/70 px-4 py-3">
+                  <OrderCopyButton order={o} />
+                  <div className="flex items-center gap-2">
+                    <ActiveSwitch scope={s} source="orders" id={o.id} active={o.is_active} />
+                    <OpActions inline id={o.id} label={`الطلب ${o.reference ?? ""}`.trim()} onEdit={() => setEditing(o.id)} />
+                  </div>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
     </>

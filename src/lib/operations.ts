@@ -156,6 +156,26 @@ export function useUpdateOrder(s: Scope) {
   });
 }
 
+/** Updates only the order status using manualStatusPatch without overwriting shipping_amount or other fields. */
+export function useUpdateOrderStatus(s: Scope) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (v: { id: string; prevStatus: OrderStatus; status: OrderStatus }) => {
+      const rows = must(
+        await supabase
+          .from("orders")
+          .update(manualStatusPatch(v.prevStatus, v.status))
+          .eq("id", v.id)
+          .eq("workspace_id", s.workspaceId)
+          .select("id"),
+      );
+      if (!rows?.length) throw new Error("لا تملك صلاحية التعديل");
+      pushOrderChange(s.workspaceId, v.id);
+    },
+    onSuccess: () => invalidateOps(qc, s),
+  });
+}
+
 /** Applies a planned CSV status import; each row only changes if the order still has the status the file was planned against. */
 export function useImportOrderStatuses(s: Scope) {
   const qc = useQueryClient();
