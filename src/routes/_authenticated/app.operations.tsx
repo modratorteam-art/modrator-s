@@ -155,7 +155,9 @@ function Orders() {
                     <div className="min-w-0">
                       <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">حالة الإرسال</span>
                       <span className={cn("block truncate text-sm font-semibold", o.last_sync_status?.endsWith("failed") ? "text-destructive" : "text-brand")}>{o.last_sync_status ? syncStatusLabel(o.last_sync_status) : "—"}</span>
-                      <span className="block truncate text-[10px] text-muted-foreground">{o.last_sync_app ?? "Dafter"}{o.last_sync_at ? ` · ${fmtDate(o.last_sync_at)}` : ""}</span>
+                      {o.last_sync_status && (
+                        <span className="block truncate text-[10px] text-muted-foreground">{o.last_sync_app ?? "Dafter"}{o.last_sync_at ? ` · ${fmtDate(o.last_sync_at)}` : ""}</span>
+                      )}
                       {o.last_sync_status?.endsWith("failed") && o.last_sync_error && <span className="block text-[11px] text-destructive">{o.last_sync_error}</span>}
                     </div>
                     {o.collected_amount != null && o.dafter_status && (

@@ -76,12 +76,27 @@ describe("defined card contracts", () => {
     expect(PlanningInputSchema.safeParse({ reception, availableCards: ["card_customer_reception"] }).success).toBe(true);
     expect(PlanningOutputSchema.safeParse({ primaryCard: "card_customer_reception", helperCards: [], requiredEntities: [], extractionDirectives: [] }).success).toBe(true);
     const planning = { primaryCard: "card_customer_reception" as const, helperCards: [], requiredEntities: [], extractionDirectives: [] };
-    const extraction = { customerInfo: {}, fieldStatus: { address: "missing" as const }, validationErrors: [] };
+    const extraction = {
+      contact: {},
+      shipping: {},
+      order: {},
+      signals: {},
+      supersededHistory: [],
+      confidenceScore: 0.9,
+    };
     expect(ExtractionInputSchema.safeParse({ reception, planning, text: "مرحبا" }).success).toBe(true);
-    expect(ExtractionOutputSchema.safeParse({ customerInfo: {}, fieldStatus: { address: "missing" }, validationErrors: [] }).success).toBe(true);
+    expect(ExtractionOutputSchema.safeParse(extraction).success).toBe(true);
     expect(DecisionInputSchema.safeParse({ planning, extraction, cardContents: [] }).success).toBe(true);
-    const decision = { decisionType: "answer" as const, actionType: "none" as const, missingFields: [], actionPayload: null, reasoning: "رد" };
-    expect(DecisionOutputSchema.safeParse({ decisionType: "answer", actionType: "none", missingFields: [], actionPayload: null, reasoning: "رد" }).success).toBe(true);
+    const decision = {
+      actionType: "answer_inquiry" as const,
+      requiredNextStep: "رد",
+      missingDataFields: [],
+      isOrderDataComplete: false,
+      isExplicitConfirmationReceived: false,
+      entitiesSnapshot: extraction,
+      decisionReason: "رد",
+    };
+    expect(DecisionOutputSchema.safeParse(decision).success).toBe(true);
     const execution = { executionStatus: "skipped" as const, orderResult: null, trackingResult: null, factPack: { prices: [], numbers: [], phones: [], trustedStatements: [], deliveryPromise: null } };
     expect(ExecutionInputSchema.safeParse({ decision, extraction, workspaceId: "w", conversationId: "c" }).success).toBe(true);
     expect(ExecutionOutputSchema.safeParse({ executionStatus: "skipped", orderResult: null, trackingResult: null, factPack: { prices: [], numbers: [], phones: [], trustedStatements: [], deliveryPromise: null } }).success).toBe(true);
