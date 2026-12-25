@@ -47,7 +47,19 @@ export async function postSignedDafterOrder(
   return { ok: response.ok, responseStatus: response.status, responseBody: (await response.text()).slice(0, 2_000) };
 }
 
-const OUTBOX_LOCK_SECONDS = 3600;
+const OUTBOX_LOCK_SECONDS = 120;
+const PERMANENT_LOCAL_ERROR_HINTS = [
+  "بلا أصناف", "رسوم الشحن غير محفوظة", "إجمالي التحصيل غير محفوظ", "معرّف الصنف غير محفوظ",
+  "كمية الصنف غير صالحة", "لا تطابق مساحة الحدث", "نوع حدث Dafter غير مدعوم",
+  "بلا لقطة محفوظة", "صيغة لقطة دفتر غير مدعومة", "غلاف الطلب لا يطابق الحدث",
+];
+
+export function isPermanentDafterError(message: string, responseStatus: number | null, attempts: number): boolean {
+  return PERMANENT_LOCAL_ERROR_HINTS.some((hint) => message.includes(hint))
+    || (responseStatus !== null && FATAL_HTTP_STATUSES.has(responseStatus))
+    || attempts >= DAFTER_OUTBOX_MAX_ATTEMPTS;
+}
+
 function retryDelaySeconds(attempts: number): number {
   return Math.min(3600, 30 * 2 ** Math.max(0, Math.min(7, attempts - 1)));
 }
@@ -123,21 +135,16 @@ async function sendEvent(db: any, event: OutboxEvent): Promise<DafterDispatchRes
     return { ok: true, eventId: event.id, responseStatus, responseBody: response.responseBody };
   } catch (error) {
     const message = error instanceof Error ? error.message : "فشل إرسال حدث Dafter";
-    const quarantined = event.attempts >= DAFTER_OUTBOX_MAX_ATTEMPTS
-      || (responseStatus !== null && FATAL_HTTP_STATUSES.has(responseStatus));
+    const quarantined = isPermanentDafterError(message, responseStatus, event.attempts);
     const settled = await db.rpc("settle_dafter_outbox_event_v2", {
       p_event_id: event.id,
-      p_status: "failed",
+      p_status: quarantined ? "dead_letter" : "failed",
       p_error: (quarantined ? `Quarantined (DLQ): ${message}` : message).slice(0, 500),
       p_response_status: responseStatus,
-      p_backoff_seconds: quarantined ? 86400 : retryDelaySeconds(event.attempts),
+      p_backoff_seconds: quarantined ? 0 : retryDelaySeconds(event.attempts),
     });
     if (settled.error || settled.data !== true) {
       console.error("Dafter outbox settlement failed", settled.error?.code ?? "lease expired");
-    } else if (quarantined) {
-      const isolated = await db.from("dafter_outbox_events").update({ next_attempt_at: "infinity" })
-        .eq("id", event.id).eq("workspace_id", event.workspace_id).eq("status", "failed");
-      if (isolated.error) console.error("Dafter outbox quarantine failed", isolated.error.code ?? "unknown error");
     }
     throw new Error(message);
   }
@@ -147,8 +154,16 @@ export async function dispatchOrderToDafter(orderId: string, event: DafterOutbou
   const { data: order, error } = await supabaseAdmin.from("orders").select("id,status_source").eq("id", orderId).maybeSingle();
   if (error || !order) throw new Error("الطلب غير موجود");
   if (order.status_source === "dafter") return { skipped: true, reason: "loop_prevention" };
-  const queued = await supabaseAdmin.rpc("enqueue_dafter_order_event", { _order_id: orderId, _event_type: event });
-  if (queued.error) throw new Error("تعذر تسجيل لقطة الطلب");
+  // Database triggers capture changes at transaction end. Reuse their newest ready event
+  // rather than creating a duplicate in this follow-up request.
+  const existing = await supabaseAdmin.from("dafter_outbox_events").select("id")
+    .eq("order_id", orderId).eq("event_type", event).in("status", ["pending", "processing", "failed"])
+    .order("created_at", { ascending: true }).limit(1).maybeSingle();
+  if (existing.error) throw new Error("تعذر قراءة حدث الطلب المحفوظ");
+  if (!existing.data) {
+    const queued = await supabaseAdmin.rpc("enqueue_dafter_order_event", { _order_id: orderId, _event_type: event });
+    if (queued.error) throw new Error("تعذر تسجيل لقطة الطلب");
+  }
   const claim = await supabaseAdmin.rpc("claim_dafter_order_event", { p_order_id: orderId });
   const claimed = claim.data?.[0] as OutboxEvent | undefined;
   if (claim.error || !claimed) throw new Error("الطلب قيد المزامنة؛ حاول لاحقاً");
@@ -163,8 +178,12 @@ export async function processDafterOutboxBatch(
   if (claim.error) throw new Error("تعذر حجز أحداث Dafter من قائمة الانتظار");
   const events = (claim.data ?? []) as OutboxEvent[];
   let sent = 0; let failed = 0;
-  for (const event of events) {
-    try { await sendEvent(db, event); sent++; } catch { failed++; }
+  for (let i = 0; i < events.length; i += 5) {
+    const results = await Promise.allSettled(events.slice(i, i + 5).map((event) => sendEvent(db, event)));
+    for (const result of results) {
+      if (result.status === "fulfilled") sent++;
+      else failed++;
+    }
   }
   return { claimed: events.length, sent, failed };
 }

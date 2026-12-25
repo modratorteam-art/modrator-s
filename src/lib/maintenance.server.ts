@@ -3,7 +3,7 @@
 // Dafter outbox (retries included). Throttled per server instance so bursts of events share one sweep.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-const MIN_GAP_MS = 15_000;
+const MIN_GAP_MS = 2_500;
 let lastRun = 0;
 let running: Promise<unknown> | null = null;
 
@@ -22,7 +22,10 @@ export async function runEventMaintenance(db: SupabaseClient<any>, opts: { force
     };
     const recovered = await recoverDue(db as never, 25).catch(log("recovery"));
     const pixel = await dispatchPixelEvents(db as never, { limit: 100 }).catch(log("pixel"));
-    const dafter = await processDafterOutboxBatch(db as never, 25).catch(log("Dafter outbox"));
+    const dafter = await processDafterOutboxBatch(db as never, 25).catch((error) => {
+      log("Dafter outbox")(error);
+      return { claimed: 0, sent: 0, failed: 0 };
+    });
     return { checkedAt: new Date().toISOString(), recovered, pixel, dafter };
   })().finally(() => { running = null; });
   return running;

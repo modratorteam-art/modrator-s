@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INBOUND_FIELDS, canRetry, inboundOutcome, outboxHealth, retryPatch } from "./audit";
+import { INBOUND_FIELDS, canRetry, inboundOutcome, outboxAlertSummary, outboxHealth } from "./audit";
 import { listInbound, listOutbox, retryOutboxEvent } from "@/lib/dafter-audit.server";
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -14,7 +14,7 @@ const rows: Record<string, Array<Record<string, unknown>>> = {
     { id: "i-b", workspace_id: B, status: "applied", received_at: "2026-12-10" },
   ],
 };
-const updates: Array<{ table: string; patch: Record<string, unknown>; filters: Record<string, unknown> }> = [];
+const rpcCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
 
 function fakeDb() {
   return {
@@ -30,9 +30,13 @@ function fakeDb() {
         order: () => b,
         limit: () => Promise.resolve({ data: pick().map((r) => ({ ...r, _fields: selected })), error: null }),
         maybeSingle: () => Promise.resolve({ data: pick()[0] ?? null, error: null }),
-        then: (res: (v: unknown) => void) => { if (patch) updates.push({ table, patch, filters: { ...filters } }); res({ error: null }); },
+        then: (res: (v: unknown) => void) => { if (patch) res({ error: null }); },
       };
       return b;
+    },
+    async rpc(name: string, args: Record<string, unknown>) {
+      rpcCalls.push({ name, args });
+      return { data: 1, error: null };
     },
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   } as any;
@@ -51,13 +55,9 @@ describe("Dafter audit & monitoring", () => {
     expect(INBOUND_FIELDS).not.toMatch(/secret|token/);
   });
 
-  it("retry returns a quarantined event to the queue with next attempt = now", async () => {
-    const now = new Date("2026-12-11T13:00:00Z");
-    await retryOutboxEvent(fakeDb(), A, "e-a", now);
-    const u = updates.at(-1)!;
-    expect(u.patch).toEqual(retryPatch(now));
-    expect(u.patch["next_attempt_at"]).toBe(now.toISOString());
-    expect(u.filters).toMatchObject({ id: "e-a", workspace_id: A, status: "failed" });
+  it("retries a quarantined event through the workspace-scoped RPC", async () => {
+    await retryOutboxEvent(fakeDb(), A, "e-a");
+    expect(rpcCalls.at(-1)).toEqual({ name: "retry_dafter_outbox_events", args: { p_workspace_id: A, p_event_id: "e-a" } });
   });
 
   it("retry cannot touch another workspace's event", async () => {
@@ -67,8 +67,28 @@ describe("Dafter audit & monitoring", () => {
   it("classifies event health and inbound outcome", () => {
     const now = Date.parse("2026-12-11T13:00:00Z");
     expect(outboxHealth({ status: "failed", next_attempt_at: "2027-01-09T00:00:00Z", last_error: null }, now)).toBe("quarantined");
+    expect(outboxHealth({ status: "dead_letter", next_attempt_at: null, last_error: null }, now)).toBe("quarantined");
     expect(outboxHealth({ status: "failed", next_attempt_at: "2026-12-11T13:05:00Z", last_error: "502" }, now)).toBe("retrying");
     expect(canRetry({ status: "sent", next_attempt_at: null, last_error: null }, now)).toBe(false);
     expect(inboundOutcome("stale")).toBe("stale");
+  });
+
+  it("shows no alert for a healthy outbox", () => {
+    expect(outboxAlertSummary([], 1_000_000)).toEqual({ showAlert: false, failedCount: 0, deadLetterCount: 0, stalePendingCount: 0, stuckProcessingCount: 0, totalAffected: 0 });
+  });
+
+  it("counts failed and dead-letter events", () => {
+    expect(outboxAlertSummary([
+      { status: "failed", next_attempt_at: null, last_error: "temporary", created_at: "2026-12-11T13:00:00Z" },
+      { status: "dead_letter", next_attempt_at: "infinity", last_error: "Quarantined", created_at: "2026-12-11T13:00:00Z" },
+    ], Date.parse("2026-12-11T13:01:00Z"))).toMatchObject({ showAlert: true, failedCount: 1, deadLetterCount: 1 });
+  });
+
+  it("alerts on a pending event older than two minutes", () => {
+    expect(outboxAlertSummary([{ status: "pending", next_attempt_at: null, last_error: null, created_at: "2026-12-11T12:57:59Z" }], Date.parse("2026-12-11T13:00:00Z"))).toMatchObject({ showAlert: true, stalePendingCount: 1 });
+  });
+
+  it("alerts on processing events stuck for more than two minutes", () => {
+    expect(outboxAlertSummary([{ status: "processing", next_attempt_at: null, last_error: null, created_at: "2026-12-11T12:00:00Z", updated_at: "2026-12-11T12:57:59Z" }], Date.parse("2026-12-11T13:00:00Z"))).toMatchObject({ showAlert: true, stuckProcessingCount: 1 });
   });
 });

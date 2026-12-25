@@ -6,8 +6,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { canRetry, inboundOutcome, outboxHealth } from "@/core/integrations/dafter/audit";
-import { getDafterInboundAuditLogs, getDafterOutboxMonitoring, retryQuarantinedOutboxEvent } from "@/lib/dafter-audit.functions";
+import { canRetry, inboundOutcome, outboxAlertSummary, outboxHealth } from "@/core/integrations/dafter/audit";
+import { getDafterInboundAuditLogs, getDafterOutboxMonitoring, retryAllDafterOutboxEvents, retryQuarantinedOutboxEvent } from "@/lib/dafter-audit.functions";
 
 const HEALTH: Record<string, { label: string; variant: "secondary" | "outline" | "destructive" | "default" }> = {
   sent: { label: "أُرسل", variant: "default" },
@@ -24,11 +24,24 @@ export function DafterIntegrationAudit({ workspaceId }: { workspaceId: string })
   const getOut = useServerFn(getDafterOutboxMonitoring);
   const getIn = useServerFn(getDafterInboundAuditLogs);
   const retry = useServerFn(retryQuarantinedOutboxEvent);
+  const retryAll = useServerFn(retryAllDafterOutboxEvents);
   const out = useQuery({ queryKey: ["dafter-outbox", workspaceId], queryFn: () => getOut({ data: { workspaceId } }) });
   const inb = useQuery({ queryKey: ["dafter-inbound", workspaceId], queryFn: () => getIn({ data: { workspaceId } }) });
+  const summary = outboxAlertSummary(out.data ?? []);
   const m = useMutation({
     mutationFn: (eventId: string) => retry({ data: { workspaceId, eventId } }),
     onSuccess: () => { toast.success("أُعيد الحدث إلى طابور الإرسال"); void qc.invalidateQueries({ queryKey: ["dafter-outbox", workspaceId] }); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "تعذرت إعادة الإرسال"),
+  });
+  const retryAllMutation = useMutation({
+    mutationFn: () => retryAll({ data: { workspaceId } }),
+    onSuccess: async (res) => {
+      toast.success(`تم إرسال ${res.sent} · متبقٍ/فشل ${res.failed}`);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["dafter-outbox", workspaceId] }),
+        qc.invalidateQueries({ queryKey: ["dafter-inbound", workspaceId] }),
+      ]);
+    },
     onError: (e) => toast.error(e instanceof Error ? e.message : "تعذرت إعادة الإرسال"),
   });
 
@@ -40,6 +53,14 @@ export function DafterIntegrationAudit({ workspaceId }: { workspaceId: string })
           <RefreshCw className="size-4" /> تحديث
         </Button>
       </div>
+      {summary.showAlert && (
+        <div role="alert" className="flex flex-col gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+          <p>توجد أحداث تحتاج متابعة: فاشلة {summary.failedCount} · معزولة {summary.deadLetterCount} · متأخرة {summary.stalePendingCount} · عالقة {summary.stuckProcessingCount}.</p>
+          <Button size="sm" variant="destructive" disabled={retryAllMutation.isPending} onClick={() => retryAllMutation.mutate()}>
+            {retryAllMutation.isPending ? "جارٍ إعادة الإرسال…" : "إعادة إرسال المعلّق الآن"}
+          </Button>
+        </div>
+      )}
       <Tabs defaultValue="out">
         <TabsList>
           <TabsTrigger value="out">أحداث الصادر</TabsTrigger>

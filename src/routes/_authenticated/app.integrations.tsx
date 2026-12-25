@@ -13,6 +13,7 @@ import {
   startDafterConnection,
 } from "@/lib/dafter-client.functions";
 import { DafterProductMappings } from "@/components/app/dafter-product-mappings";
+import { DafterIntegrationAudit } from "@/components/app/dafter-integration-audit";
 import { accountQuery } from "@/lib/account";
 import { hasDafterOrderWriteScope } from "@/core/integrations/dafter/scopes";
 
@@ -186,6 +187,7 @@ function PersonalIntegrations() {
 
       <DafterDeliveryCatalog />
       <DafterProductMappings />
+      {workspace && <DafterIntegrationAudit workspaceId={workspace.id} />}
 
       <section className="rounded-xl border bg-card p-4 sm:p-5">
         <div className="mb-3 flex items-center gap-2">

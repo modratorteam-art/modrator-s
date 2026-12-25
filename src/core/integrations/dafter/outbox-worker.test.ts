@@ -27,7 +27,7 @@ beforeEach(() => {
     payload: { snapshot_version: 1, installation_id: "install-1", order: structuredClone(order), merchant } };
   installation = { id: "install-1", user_id: "admin-not-owner", status: "active" };
   connection = { status: "connected", scopes: ["orders:write"] }; role = true; saveError = false; saved = null; filters = {};
-  quarantineUpdate = null; quarantineFilters = {};
+    quarantineUpdate = null; quarantineFilters = {};
   from.mockReset(); rpc.mockReset(); token.mockReset().mockResolvedValue("fixture-token"); secret.mockReset().mockResolvedValue(signatureMaterial);
   resolveZone.mockReset().mockResolvedValue("auto-zone");
   from.mockImplementation((table: string) => {
@@ -62,7 +62,7 @@ describe("snapshot-based Dafter outbox", () => {
   it("bounds a batch to 100 and handles an empty queue", async () => {
     rpc.mockResolvedValue({ data: [], error: null });
     expect(await processDafterOutboxBatch({ from, rpc }, 500)).toEqual({ claimed: 0, sent: 0, failed: 0 });
-    expect(rpc).toHaveBeenCalledWith("claim_dafter_outbox_batch_v2", { p_limit: 100, p_lock_seconds: 3600 }); expect(from).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledWith("claim_dafter_outbox_batch_v2", { p_limit: 100, p_lock_seconds: 120 }); expect(from).not.toHaveBeenCalled();
   });
   it("fails closed on a claim error", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "XX000" } }); await expect(run()).rejects.toThrow("تعذر حجز");
@@ -94,22 +94,17 @@ describe("snapshot-based Dafter outbox", () => {
     event["attempts"] = DAFTER_OUTBOX_MAX_ATTEMPTS;
     vi.mocked(fetch).mockResolvedValueOnce(new Response("still unavailable", { status: 503 }));
     expect(await run()).toEqual({ claimed: 1, sent: 0, failed: 1 });
-    expect(settle()).toMatchObject({
-      p_status: "failed", p_response_status: 503, p_backoff_seconds: 86400,
-    });
+    expect(settle()).toMatchObject({ p_status: "dead_letter", p_response_status: 503, p_backoff_seconds: 0 });
     expect(String(settle()?.["p_error"])).toContain("Quarantined (DLQ):");
-    expect(quarantineUpdate).toEqual({ next_attempt_at: "infinity" });
-    expect(quarantineFilters).toEqual({ id: "event-1", workspace_id: "workspace-1", status: "failed" });
+    expect(quarantineUpdate).toBeNull();
   });
   it.each([...FATAL_HTTP_STATUSES])("quarantines fatal HTTP %i on the first attempt", async (status) => {
     event["attempts"] = 1;
     vi.mocked(fetch).mockResolvedValueOnce(new Response("permanent rejection", { status }));
     expect(await run()).toEqual({ claimed: 1, sent: 0, failed: 1 });
-    expect(settle()).toMatchObject({
-      p_status: "failed", p_response_status: status, p_backoff_seconds: 86400,
-    });
+    expect(settle()).toMatchObject({ p_status: "dead_letter", p_response_status: status, p_backoff_seconds: 0 });
     expect(String(settle()?.["p_error"])).toContain(`Quarantined (DLQ): رفض Dafter الطلب برمز HTTP ${status}`);
-    expect(quarantineUpdate).toEqual({ next_attempt_at: "infinity" });
+    expect(quarantineUpdate).toBeNull();
   });
   it("keeps HTTP 429 eligible for retry instead of quarantining it", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(new Response("rate limited", { status: 429 }));
@@ -123,7 +118,7 @@ describe("snapshot-based Dafter outbox", () => {
   it("rejects a snapshot belonging to another workspace", async () => {
     event["payload"] = { snapshot_version: 1, order: { ...order, workspace_id: "other" }, merchant }; await run(); expect(fetch).not.toHaveBeenCalled(); expect(token).not.toHaveBeenCalled();
   });
-  it("rejects unsupported events", async () => { event["event_type"] = "unknown"; await run(); expect(fetch).not.toHaveBeenCalled(); });
+  it("rejects unsupported events into dead letter", async () => { event["event_type"] = "unknown"; await run(); expect(fetch).not.toHaveBeenCalled(); expect(settle()).toMatchObject({ p_status: "dead_letter", p_backoff_seconds: 0 }); });
   it("does not send when the installation is missing", async () => { installation = null; await run(); expect(token).not.toHaveBeenCalled(); });
   it("does not send after the installer loses workspace admin membership", async () => { role = false; await run(); expect(token).not.toHaveBeenCalled(); });
   it("does not send through a disconnected account", async () => { connection = { status: "revoked" }; await run(); expect(token).not.toHaveBeenCalled(); });
@@ -146,7 +141,8 @@ describe("snapshot-based Dafter outbox", () => {
     await run();
     expect(String(settle()?.["p_error"])).toContain("حماية الربط");
     expect(String(settle()?.["p_error"])).not.toContain("private-test-content");
-    expect(quarantineUpdate).toEqual({ next_attempt_at: "infinity" });
+    expect(settle()).toMatchObject({ p_status: "dead_letter", p_backoff_seconds: 0 });
+    expect(quarantineUpdate).toBeNull();
   });
   it("settles network failures with exponential backoff", async () => {
     vi.mocked(fetch).mockRejectedValueOnce(new TypeError("network unavailable")); await run(); expect(settle()).toMatchObject({ p_status: "failed", p_backoff_seconds: 120 });

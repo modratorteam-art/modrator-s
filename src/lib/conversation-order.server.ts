@@ -383,11 +383,12 @@ export async function createOrderFromConversationById(params: {
   const shippingCity =
     text(extracted.shippingCity) || customer?.city || customer?.governorate || null;
   const notes = text(extracted.notes) || null;
+  if (lines.length === 0) throw new Error("لا يمكن إنشاء طلب بلا أصناف محفوظة");
   const orderId = crypto.randomUUID();
   const reference = orderId.replace(/-/g, "").slice(0, 8).toUpperCase();
-  const orderResult = await adminDb
-    .from("orders")
-    .insert({
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const orderResult = await (adminDb as SupabaseClient<any>).rpc("create_order_with_items", {
+    p_order: {
       id: orderId,
       workspace_id: workspaceId,
       system,
@@ -396,7 +397,7 @@ export async function createOrderFromConversationById(params: {
       reference,
       total,
       subtotal,
-      shipping_amount: shipping,
+      shipping_amount: shipping ?? 0,
       discount_amount: discount,
       currency: "EGP",
       status: "pending",
@@ -407,32 +408,14 @@ export async function createOrderFromConversationById(params: {
       shipping_address: shippingAddress,
       shipping_city: shippingCity,
       notes,
-    })
-    .select("id,reference,customer_id,conversation_id,total")
-    .single();
+    },
+    p_items: lines.map((line) => ({ ...line, workspace_id: workspaceId, system })),
+  });
   check(orderResult.error);
   if (!orderResult.data) throw new Error("تعذر إنشاء الطلب");
-  if (lines.length > 0) {
-    const itemResult = await adminDb
-      .from("order_items")
-      .insert(
-        lines.map((line) => ({ ...line, order_id: orderId, workspace_id: workspaceId, system })),
-      );
-    if (itemResult.error) {
-      const rollback = await adminDb
-        .from("orders")
-        .delete()
-        .eq("id", orderId)
-        .eq("workspace_id", workspaceId)
-        .eq("system", system);
-      if (rollback.error) {
-        throw new Error(
-          `${itemResult.error.message}; تعذر حذف الطلب المنشأ: ${rollback.error.message}`,
-        );
-      }
-      throw new Error(itemResult.error.message);
-    }
-  }
+  void import("./dafter-sync.server")
+    .then(({ dispatchOrderToDafter }) => dispatchOrderToDafter(orderId, "order.created"))
+    .catch((error: unknown) => console.error("Dafter create dispatch failed", error instanceof Error ? error.message : error));
   const firstItem = lines.find((line) => line.item_id !== null)?.item_id;
   const link = await adminDb
     .from("conversations")

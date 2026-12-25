@@ -442,11 +442,11 @@ ${source}`,
     };
   });
 
+  if (validatedItems.length === 0) throw new Error("لا يمكن إنشاء طلب بلا أصناف محفوظة");
   const orderId = crypto.randomUUID();
   const reference = orderId.replace(/-/g, "").slice(0, 8).toUpperCase();
-  const orderResult = await params.adminDb
-    .from("orders")
-    .insert({
+  const orderResult = await params.adminDb.rpc("create_order_with_items", {
+    p_order: {
       id: orderId,
       workspace_id: params.scope.workspace_id,
       system,
@@ -455,7 +455,7 @@ ${source}`,
       reference,
       total,
       subtotal,
-      shipping_amount: shippingAmount,
+      shipping_amount: shippingAmount ?? 0,
       discount_amount: discountAmount,
       currency: "EGP",
       status: "pending",
@@ -466,27 +466,14 @@ ${source}`,
       shipping_address: extracted.shippingAddress ?? null,
       shipping_city: extracted.shippingCity ?? null,
       notes,
-    })
-    .select(
-      "id, reference, total, subtotal, shipping_amount, recipient_name, phone, shipping_city, shipping_address, notes",
-    )
-    .single();
+    },
+    p_items: validatedItems.map((item) => ({ ...item, workspace_id: params.scope.workspace_id, system })),
+  });
   if (orderResult.error || !orderResult.data)
     throw new Error(orderResult.error?.message ?? "تعذر إنشاء الطلب");
-
-  if (validatedItems.length > 0) {
-    const orderItemsResult = await params.adminDb
-      .from("order_items")
-      .insert(validatedItems.map((item) => ({ ...item, order_id: orderId })));
-    if (orderItemsResult.error) {
-      await params.adminDb
-        .from("orders")
-        .delete()
-        .eq("id", orderId)
-        .eq("workspace_id", params.scope.workspace_id);
-      throw new Error(orderItemsResult.error.message);
-    }
-  }
+  void import("./dafter-sync.server")
+    .then(({ dispatchOrderToDafter }) => dispatchOrderToDafter(orderId, "order.created"))
+    .catch((error: unknown) => console.error("Dafter create dispatch failed", error instanceof Error ? error.message : error));
 
   const savedFields = [
     recipientName ? `اسم المستلم: ${recipientName}` : null,

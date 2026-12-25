@@ -98,7 +98,7 @@ export function useUpdateOrder(s: Scope) {
         must(await supabase.from("order_items").delete().in("id", v.removedLines).eq("order_id", v.id).eq("workspace_id", s.workspaceId));
       }
       const { status, ...rest } = v.order;
-      const rows = must(await supabase.from("orders").update({ ...manualStatusPatch(v.prevStatus, status), ...rest })
+      const rows = must(await supabase.from("orders").update({ ...manualStatusPatch(v.prevStatus, status), ...rest, shipping_amount: v.order.shipping_amount ?? 0 })
         .eq("id", v.id).eq("workspace_id", s.workspaceId).select("id"));
       if (!rows?.length) throw new Error("لا تملك صلاحية التعديل");
       pushOrderChange(s.workspaceId, v.id);

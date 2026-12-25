@@ -150,7 +150,7 @@ describe("Dafter integration mock", () => {
   it("dispatches a saved snapshot through the same worker path", async () => {
     const storedOrder = { ...fixture, workspace_id: "workspace-1", status: "pending", status_source: "manual" };
     mockFrom.mockImplementation((table: string) => {
-      const builder = { select: () => builder, eq: () => builder, update: () => builder,
+      const builder = { select: () => builder, eq: () => builder, in: () => builder, order: () => builder, limit: () => builder, update: () => builder,
         maybeSingle: async () => ({ data: table === "orders" ? storedOrder : table === "dafter_workspace_installations" ? { id: "install-1", user_id: "admin-1" } : { status: "connected", scopes: ["orders:write"] }, error: null }),
         then: (resolve: (result: unknown) => unknown) => Promise.resolve({ error: null }).then(resolve) };
       return builder;

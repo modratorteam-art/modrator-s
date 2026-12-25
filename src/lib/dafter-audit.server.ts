@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { AUDIT_LIMIT, INBOUND_FIELDS, OUTBOX_FIELDS, canRetry, retryPatch } from "@/core/integrations/dafter/audit";
+import { AUDIT_LIMIT, INBOUND_FIELDS, OUTBOX_FIELDS, canRetry } from "@/core/integrations/dafter/audit";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = SupabaseClient<any>;
@@ -29,8 +29,13 @@ export async function retryOutboxEvent(admin: Db, workspaceId: string, eventId: 
     .eq("id", eventId).eq("workspace_id", workspaceId).maybeSingle();
   if (!ev) throw new Error("الحدث غير موجود في مساحة العمل هذه");
   if (!canRetry(ev, now.getTime())) throw new Error("هذا الحدث ليس فاشلًا أو معزولًا");
-  const { error } = await admin.from("dafter_outbox_events").update(retryPatch(now))
-    .eq("id", eventId).eq("workspace_id", workspaceId).eq("status", "failed");
-  if (error) throw new Error("تعذر إعادة الحدث إلى طابور الإرسال");
+  const { data, error } = await admin.rpc("retry_dafter_outbox_events", { p_workspace_id: workspaceId, p_event_id: eventId });
+  if (error || data !== 1) throw new Error("تعذر إعادة الحدث إلى طابور الإرسال");
   return { id: eventId };
+}
+
+export async function retryAllPendingDafterEvents(admin: Db, workspaceId: string) {
+  const { data, error } = await admin.rpc("retry_dafter_outbox_events", { p_workspace_id: workspaceId, p_event_id: null });
+  if (error || typeof data !== "number") throw new Error("تعذر إعادة الأحداث إلى طابور الإرسال");
+  return data;
 }
