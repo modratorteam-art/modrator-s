@@ -10,7 +10,8 @@ const order: CopyOrder = {
   shipping_city: "القاهرة", subtotal: 440, shipping_amount: 50, discount_amount: 10,
   total: 480, currency: "EGP", notes: "الاتصال قبل الوصول\nالدور الثاني",
   status_source: "manual", status_updated_at: null, dafter_status: null,
-  dafter_occurred_at: null, collected_amount: 0, customers: { name: "منى أحمد" },
+  dafter_occurred_at: null, last_sync_status: null, last_sync_app: null,
+  last_sync_at: null, last_sync_error: null, collected_amount: 0, customers: { name: "منى أحمد" },
   order_items: [{ item_name: "شنطة باسوورد — أسود", quantity: 2, unit_price: 220, total_price: 440, notes: "تغليف هدية" }],
 };
 

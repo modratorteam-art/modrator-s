@@ -26,18 +26,21 @@ beforeAll(async () => {
     CREATE TABLE public.catalog_items(id uuid PRIMARY KEY,workspace_id uuid,name text);
     CREATE TABLE public.item_variants(id uuid PRIMARY KEY,item_id uuid,workspace_id uuid);
     CREATE TABLE public.customers(id uuid PRIMARY KEY,workspace_id uuid,name text,phone text,alternate_phone text,governorate text,city text,address text,landmark text);
+    CREATE FUNCTION public.update_updated_at_column() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.updated_at=now(); RETURN NEW; END $$;
     CREATE TABLE public.shipping_regions(id uuid PRIMARY KEY,workspace_id uuid,dafter_delivery_zone_id text);
     CREATE TABLE public.orders(id uuid PRIMARY KEY,workspace_id uuid,status public.order_status,status_source text,status_updated_at timestamptz,dafter_status text,collected_amount numeric,dafter_occurred_at timestamptz,
-      reference text,total numeric,subtotal numeric,shipping_amount numeric,discount_amount numeric,recipient_name text,phone text,shipping_address text,shipping_city text,delivery_zone_id uuid,customer_id uuid);
+      reference text,total numeric,subtotal numeric,shipping_amount numeric,discount_amount numeric,recipient_name text,phone text,shipping_address text,shipping_city text,delivery_zone_id uuid,customer_id uuid,
+      last_sync_status text,last_sync_app text,last_sync_at timestamptz,last_sync_error text);
     CREATE TABLE public.order_items(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),order_id uuid,workspace_id uuid,item_id uuid,variant_id uuid,quantity integer,unit_price numeric,unit_cost numeric,item_name text,created_at timestamptz DEFAULT now());
     CREATE TABLE public.oauth_connections(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid,provider text,status text);
     CREATE TABLE public.dafter_workspace_installations(id uuid PRIMARY KEY,workspace_id uuid UNIQUE,user_id uuid,status text);
     CREATE TABLE public.dafter_inbound_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),order_id uuid,workspace_id uuid,installation_id uuid,event_type text,status text,dafter_status text,collected_amount numeric,occurred_at timestamptz,payload_hash text UNIQUE,payload jsonb,received_at timestamptz DEFAULT now(),event_id uuid,idempotency_key text);
     CREATE FUNCTION public.capture_dafter_order_event() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$ BEGIN
-      IF TG_OP='UPDATE' AND NEW.status_source='dafter' AND (to_jsonb(NEW)-ARRAY['status','status_source','status_updated_at','dafter_status','collected_amount','dafter_occurred_at']) IS NOT DISTINCT FROM (to_jsonb(OLD)-ARRAY['status','status_source','status_updated_at','dafter_status','collected_amount','dafter_occurred_at']) THEN RETURN NEW; END IF;
+      IF TG_OP='UPDATE' AND NEW.status_source='dafter' AND (to_jsonb(NEW)-ARRAY['status','status_source','status_updated_at','dafter_status','collected_amount','dafter_occurred_at','last_sync_status','last_sync_app','last_sync_at','last_sync_error']) IS NOT DISTINCT FROM (to_jsonb(OLD)-ARRAY['status','status_source','status_updated_at','dafter_status','collected_amount','dafter_occurred_at','last_sync_status','last_sync_app','last_sync_at','last_sync_error']) THEN RETURN NEW; END IF;
       PERFORM public.enqueue_dafter_order_event(NEW.id,CASE WHEN TG_OP='INSERT' THEN 'order.created' ELSE 'order.updated' END); RETURN NEW; END $$;
   `);
   for (const file of [
+    "20261210050000_data_transfer_reference.sql",
     "20261210170000_dafter_worker_and_order_update.sql",
     "20261211012158_8f63cdc0-c9b4-4816-87b2-c7828317696b.sql",
     "20261211012638_1d1363df-41a5-4871-8d12-fe95dc0ddd09.sql",
@@ -45,6 +48,7 @@ beforeAll(async () => {
     "20261211022418_1d696512-bf8b-41a4-9d76-cbf109fd9389.sql",
     "20261211022756_fd076997-5d05-4d58-8265-6f56e10f2be1.sql",
     "20261213222118_f6b26546-fb82-4e43-abcc-06d27dde490b.sql",
+    "20261225190000_dafter_sync_rules_and_order_status.sql",
   ]) await db.exec(await readFile(resolve(process.cwd(), "supabase/migrations", file), "utf8"));
   await db.query("INSERT INTO public.workspaces(id,owner_id,name) VALUES($1,$2,'Store'),($3,$2,'Other')", [WS,OWNER,OTHER]);
   await db.query("INSERT INTO public.workspace_members VALUES($1,$2,'admin'),($1,$3,'owner')", [WS,ADMIN,OWNER]);
@@ -62,8 +66,8 @@ async function createOrder() {
   await db.query("INSERT INTO public.order_items(order_id,workspace_id,item_id,quantity,unit_price,unit_cost,item_name) VALUES($1,$2,$3,2,25,10,'حقيبة')",[ORDER,WS,ITEM]);
   await db.exec("COMMIT");
 }
-async function apply(time: string, hash = "a".repeat(64), install = INSTALL) {
-  return db.query<{ result: Record<string, unknown> }>("SELECT public.apply_dafter_order_status_update_v2($1,'delivered','delivered',60,$2,$3,$4::jsonb) AS result",[ORDER,time,hash,JSON.stringify({ event_type: "order.status_changed", installation_id: install })]);
+async function apply(time: string, hash = "a".repeat(64), install = INSTALL, collected: number | null = 60) {
+  return db.query<{ result: Record<string, unknown> }>("SELECT public.apply_dafter_order_status_update_v2($1,'delivered','delivered',$2,$3,$4,$5::jsonb) AS result",[ORDER,collected,time,hash,JSON.stringify({ event_type: "order.status_changed", installation_id: install })]);
 }
 describe("items 6–10 real SQL acceptance", () => {
   it("backfills a current complete snapshot once without rebuilding existing events", async () => {
@@ -144,6 +148,13 @@ describe("items 6–10 real SQL acceptance", () => {
     await createOrder(); const result = await apply("2026-12-11T10:00:00Z"); expect(result.rows[0]?.result).toMatchObject({ accepted:true, updated:true, installation_id:INSTALL });
     const orders = await db.query<{ status: string }>("SELECT status FROM public.orders WHERE id=$1",[ORDER]); expect(orders.rows[0]?.status).toBe("delivered");
   });
+  it("accepts null collected_amount and records a successful inbound sync", async () => {
+    await createOrder();
+    const result = await apply("2026-12-11T01:00:00Z", "e".repeat(64), INSTALL, null);
+    expect(result.rows[0]?.result).toMatchObject({ updated: true, duplicate: false });
+    const order = await db.query("SELECT collected_amount,last_sync_status,last_sync_app FROM public.orders WHERE id=$1", [ORDER]);
+    expect(order.rows[0]).toMatchObject({ collected_amount: null, last_sync_status: "update_succeeded", last_sync_app: "Dafter" });
+  });
   it("archives an older event without regressing order status or collected money", async () => {
     await createOrder(); await apply("2026-12-11T10:00:00Z"); const stale = await apply("2026-12-11T09:00:00Z","b".repeat(64));
     expect(stale.rows[0]?.result).toMatchObject({ accepted:true,updated:false,reason:"stale_event" });
@@ -156,6 +167,13 @@ describe("items 6–10 real SQL acceptance", () => {
   it("deduplicates concurrent identical callbacks", async () => {
     await createOrder(); const results = await Promise.all([apply("2026-12-11T10:00:00Z"),apply("2026-12-11T10:00:00Z")]);
     expect(results.map(result => result.rows[0]?.result["duplicate"]).sort()).toEqual([false,true]);
+  });
+  it("does not enqueue a new outbound event when only sync-status columns change", async () => {
+    await createOrder();
+    const before = await db.query<{ count: number }>("SELECT count(*)::int AS count FROM public.dafter_outbox_events WHERE order_id=$1", [ORDER]);
+    await db.query("UPDATE public.orders SET last_sync_status='send_failed',last_sync_app='Dafter',last_sync_at=now(),last_sync_error='test' WHERE id=$1", [ORDER]);
+    const after = await db.query<{ count: number }>("SELECT count(*)::int AS count FROM public.dafter_outbox_events WHERE order_id=$1", [ORDER]);
+    expect(after.rows[0]?.count).toBe(before.rows[0]?.count);
   });
   it("does not emit another order event for a Dafter-origin status update", async () => {
     await createOrder(); await apply("2026-12-11T10:00:00Z"); const events = await db.query("SELECT id FROM public.dafter_outbox_events"); expect(events.rows).toHaveLength(1);

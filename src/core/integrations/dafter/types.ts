@@ -9,6 +9,12 @@ export type DafterStatus =
 export type DafterGeneralStatus =
   "in_delivery" | "delivered" | "partially_delivered" | "returned" | "cancelled";
 
+export type OrderSyncStatus =
+  | "send_succeeded"
+  | "send_failed"
+  | "update_succeeded"
+  | "update_failed";
+
 export interface DafterOutboundOrderPayload {
   event: DafterOutboundEvent;
   modrator_order_id: string;
@@ -45,8 +51,8 @@ export interface DafterOutboundOrderPayload {
     dafter_variant_id?: string | null;
   }>;
   financials: {
-    items_subtotal: number;
-    shipping_fee: number;
+    items_subtotal: number | null;
+    shipping_fee: number | null;
     total_cod_amount: number;
   };
 }
@@ -74,7 +80,9 @@ export interface DafterInboundWebhookPayload {
   modrator_order_id: string;
   status: DafterGeneralStatus;
   dafter_status: DafterStatus;
-  collected_amount: number;
+  shipping_fee: number;
+  items: Array<{ modrator_product_id: string; name: string }>;
+  collected_amount: number | null;
   occurred_at: string;
   installation_id?: string;
   event_id?: string;

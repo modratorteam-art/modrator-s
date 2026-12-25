@@ -49,7 +49,7 @@ export async function postSignedDafterOrder(
 
 const OUTBOX_LOCK_SECONDS = 120;
 const PERMANENT_LOCAL_ERROR_HINTS = [
-  "بلا أصناف", "رسوم الشحن غير محفوظة", "إجمالي التحصيل غير محفوظ", "معرّف الصنف غير محفوظ",
+  "بلا أصناف", "إجمالي التحصيل غير محفوظ", "معرّف الصنف غير محفوظ", "معرّف الطلب غير محفوظ",
   "كمية الصنف غير صالحة", "لا تطابق مساحة الحدث", "نوع حدث Dafter غير مدعوم",
   "بلا لقطة محفوظة", "صيغة لقطة دفتر غير مدعومة", "غلاف الطلب لا يطابق الحدث",
 ];
@@ -131,6 +131,11 @@ async function sendEvent(db: any, event: OutboxEvent): Promise<DafterDispatchRes
     if (!response.ok) throw new Error(dafterRejectionMessage(response.responseStatus, response.responseBody));
     const settled = await db.rpc("settle_dafter_outbox_event_v2", { p_event_id: event.id, p_status: "sent", p_error: null, p_response_status: responseStatus, p_backoff_seconds: 0 });
     if (settled.error || settled.data !== true) throw new Error("تعذر تثبيت نجاح حدث Dafter");
+    const syncStatus = await db.rpc("record_order_sync_status", {
+      p_order_id: event.order_id, p_status: "send_succeeded", p_app: "Dafter",
+      p_occurred_at: new Date().toISOString(), p_error: null,
+    });
+    if (syncStatus.error) console.error("Dafter sync status recording failed", syncStatus.error.code ?? "unknown");
     // Transport acknowledgement must not alter business state or create a new outbound event.
     return { ok: true, eventId: event.id, responseStatus, responseBody: response.responseBody };
   } catch (error) {
@@ -145,6 +150,15 @@ async function sendEvent(db: any, event: OutboxEvent): Promise<DafterDispatchRes
     });
     if (settled.error || settled.data !== true) {
       console.error("Dafter outbox settlement failed", settled.error?.code ?? "lease expired");
+    }
+    try {
+      const syncStatus = await db.rpc("record_order_sync_status", {
+        p_order_id: event.order_id, p_status: "send_failed", p_app: "Dafter",
+        p_occurred_at: new Date().toISOString(), p_error: message,
+      });
+      if (syncStatus.error) console.error("Dafter sync status recording failed", syncStatus.error.code ?? "unknown");
+    } catch (statusError) {
+      console.error("Dafter sync status recording failed", statusError instanceof Error ? statusError.message : "unknown");
     }
     throw new Error(message);
   }

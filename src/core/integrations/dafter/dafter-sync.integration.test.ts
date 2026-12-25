@@ -101,6 +101,8 @@ describe("Dafter integration mock", () => {
       modrator_order_id: "MDR-INT-1",
       status: "delivered",
       dafter_status: "delivered",
+      shipping_fee: 12,
+      items: [{ modrator_product_id: "item-1", name: "اختبار" }],
       collected_amount: 62,
       occurred_at: "2026-12-06T15:00:00.000Z",
     };
@@ -160,6 +162,9 @@ describe("Dafter integration mock", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ok: true })));
     expect(await dispatchOrderToDafter(fixture.id, "order.created")).toMatchObject({ ok: true, eventId: "outbox-1", responseStatus: 200 });
     expect(mockToken).toHaveBeenCalledWith("admin-1");
+    expect(mockRpc).toHaveBeenCalledWith("record_order_sync_status", expect.objectContaining({
+      p_order_id: fixture.id, p_status: "send_succeeded", p_app: "Dafter",
+    }));
     vi.unstubAllGlobals();
   });
 
@@ -169,6 +174,8 @@ describe("Dafter integration mock", () => {
       modrator_order_id: "MDR-INT-1",
       status: "delivered",
       dafter_status: "delivered",
+      shipping_fee: 12,
+      items: [{ modrator_product_id: "item-1", name: "اختبار" }],
       collected_amount: 62,
       occurred_at: "2026-12-06T15:00:00.000Z",
     };
@@ -194,6 +201,8 @@ describe("Dafter integration mock", () => {
       modrator_order_id: "MDR-INT-1",
       status: "delivered",
       dafter_status: "delivered",
+      shipping_fee: 12,
+      items: [{ modrator_product_id: "item-1", name: "اختبار" }],
       collected_amount: 62,
       occurred_at: "2026-12-06T15:00:00.000Z",
     };
@@ -238,6 +247,8 @@ describe("Dafter integration mock", () => {
       modrator_order_id: "MDR-INT-1",
       status: "delivered",
       dafter_status: "delivered",
+      shipping_fee: 12,
+      items: [{ modrator_product_id: "item-1", name: "اختبار" }],
       collected_amount: 62,
       occurred_at: "2026-12-06T15:00:00.000Z",
     };
@@ -260,6 +271,9 @@ describe("Dafter integration mock", () => {
       }),
     );
     expect(response.status).toBe(403);
-    expect(mockRpc).toHaveBeenCalledOnce();
+    expect(mockRpc).toHaveBeenCalledTimes(2);
+    expect(mockRpc).toHaveBeenLastCalledWith("record_order_sync_status", expect.objectContaining({
+      p_order_id: fixture.id, p_status: "update_failed", p_app: "Dafter",
+    }));
   });
 });

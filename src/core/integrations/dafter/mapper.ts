@@ -48,13 +48,14 @@ export function toDafterOutboundOrderPayload(
   event: DafterOutboundEvent,
   merchant: DafterMerchantSource,
 ): DafterOutboundOrderPayload {
+  if (typeof order.id !== "string" || !order.id.trim()) throw new Error("معرّف الطلب غير محفوظ");
+  if (order.total == null || (typeof order.total === "string" && !order.total.trim())) throw new Error("إجمالي التحصيل غير محفوظ للطلب");
+  const totalCodAmount = amount(order.total);
   if (!order.order_items.length) throw new Error("لا يمكن مزامنة طلب بلا أصناف محفوظة");
-  if (order.total == null) throw new Error("إجمالي التحصيل غير محفوظ للطلب");
-  if (order.shipping_amount == null) throw new Error("رسوم الشحن غير محفوظة للطلب");
   const dafterDeliveryZoneId = order.shipping_regions?.dafter_delivery_zone_id ?? null;
   const customer = order.customers;
   const items = order.order_items.map((item) => {
-    if (!item.item_id) throw new Error("معرّف الصنف غير محفوظ لأحد بنود الطلب");
+    if (typeof item.item_id !== "string" || !item.item_id.trim()) throw new Error("معرّف الصنف غير محفوظ لأحد بنود الطلب");
     if (!Number.isSafeInteger(item.quantity) || item.quantity < 1)
       throw new Error("كمية الصنف غير صالحة");
     const mapped: DafterOutboundOrderPayload["items"][number] = {
@@ -72,12 +73,9 @@ export function toDafterOutboundOrderPayload(
     return mapped;
   });
   const hasAllSalePrices = items.every((item) => item.sale_price != null);
-  if (!hasAllSalePrices && order.subtotal == null) {
-    throw new Error("مجموع أسعار الأصناف غير مكتمل ولا يوجد مجموع محفوظ بديل");
-  }
   const itemsSubtotal = hasAllSalePrices
     ? roundMoney(items.reduce((sum, item) => sum + (item.sale_price ?? 0) * item.quantity, 0))
-    : amount(order.subtotal);
+    : order.subtotal == null ? null : amount(order.subtotal);
 
   return toReceiverContract({
     event,
@@ -96,8 +94,8 @@ export function toDafterOutboundOrderPayload(
     items,
     financials: {
       items_subtotal: itemsSubtotal,
-      shipping_fee: amount(order.shipping_amount),
-      total_cod_amount: amount(order.total),
+      shipping_fee: order.shipping_amount == null ? null : amount(order.shipping_amount),
+      total_cod_amount: totalCodAmount,
     },
   });
 }
@@ -123,7 +121,7 @@ export function toReceiverContract<T extends DafterOutboundOrderPayload>(payload
     name: payload.merchant.name ?? payload.merchant.store_name,
     phone: payload.merchant.phone ?? payload.merchant.contact_phone,
   });
-  const normalized = prune({ ...payload, customer: prune(payload.customer), merchant, items });
+  const normalized = prune({ ...payload, customer: prune(payload.customer), merchant, items, financials: prune(payload.financials) });
   const nested = (normalized as T & { data?: DafterOutboundOrderPayload }).data;
   if (nested) return { ...normalized, data: toReceiverContract(nested) } as T;
   return normalized;
@@ -141,41 +139,64 @@ export function buildDafterOrderEnvelope(
 }
 
 export function parseDafterInboundWebhookPayload(value: unknown): DafterInboundWebhookPayload {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("حمولة Dafter غير صالحة");
-  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("حمولة Dafter غير صالحة");
   const payload = value as Record<string, unknown>;
   if (payload["event_type"] !== "order.status_changed") throw new Error("نوع حدث Dafter غير مدعوم");
   const id = payload["modrator_order_id"];
   const status = payload["status"];
   const dafterStatus = payload["dafter_status"];
-  const collected = payload["collected_amount"];
-  const occurred = payload["occurred_at"];
-  if (typeof id !== "string" || !id.trim() || id.length > 200)
+  if (typeof id !== "string" || !id.trim() || id.trim().length > 200)
     throw new Error("رقم الطلب المرجعي غير صالح");
-  if (
-    typeof status !== "string" ||
-    typeof dafterStatus !== "string" ||
-    !mapDafterStatus(status, dafterStatus)
-  ) {
+  if (typeof status !== "string" || typeof dafterStatus !== "string" || !mapDafterStatus(status, dafterStatus))
     throw new Error("حالة Dafter غير مدعومة أو غير متوافقة");
+
+  const financials = payload["financials"] && typeof payload["financials"] === "object" && !Array.isArray(payload["financials"])
+    ? payload["financials"] as Record<string, unknown> : undefined;
+  const shippingFee = payload["shipping_fee"] ?? payload["shipping_cost"] ?? payload["shipping_amount"] ?? financials?.["shipping_fee"];
+  if (typeof shippingFee !== "number" || !Number.isFinite(shippingFee) || shippingFee < 0)
+    throw new Error("سعر الشحن غير صالح");
+
+  const rawItems = payload["items"];
+  let items: Array<{ modrator_product_id: string; name: string }>;
+  const productIdKeys = ["modrator_product_id", "item_id", "product_id"];
+  const productNameKeys = ["name", "item_name", "product_name"];
+  if (rawItems !== undefined) {
+    if (!Array.isArray(rawItems)) throw new Error("قائمة المنتجات غير صالحة");
+    if (rawItems.length === 0) throw new Error("معرّف المنتج واسم المنتج مطلوبان");
+    items = rawItems.map((raw) => {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("بيانات المنتج غير صالحة");
+      const item = raw as Record<string, unknown>;
+      const productId = productIdKeys.map((key) => item[key]).find((v) => typeof v === "string" && v.trim());
+      const productName = productNameKeys.map((key) => item[key]).find((v) => typeof v === "string" && v.trim());
+      if (typeof productId !== "string") throw new Error("معرّف المنتج مفقود");
+      if (typeof productName !== "string") throw new Error("اسم المنتج مفقود");
+      return { modrator_product_id: productId.trim(), name: productName.trim() };
+    });
+  } else {
+    const productId = productIdKeys.map((key) => payload[key]).find((v) => typeof v === "string" && v.trim());
+    const productName = ["product_name", "item_name"].map((key) => payload[key]).find((v) => typeof v === "string" && v.trim());
+    if (typeof productId !== "string") throw new Error("معرّف المنتج مفقود");
+    if (typeof productName !== "string") throw new Error("اسم المنتج مفقود");
+    items = [{ modrator_product_id: productId.trim(), name: productName.trim() }];
   }
-  if (typeof collected !== "number" || !Number.isFinite(collected) || collected < 0) {
+
+  const collected = payload["collected_amount"];
+  if (collected != null && (typeof collected !== "number" || !Number.isFinite(collected) || collected < 0))
     throw new Error("مبلغ التحصيل غير صالح");
-  }
-  if (typeof occurred !== "string" || !Number.isFinite(Date.parse(occurred))) {
+  const occurred = payload["occurred_at"];
+  if (occurred != null && (typeof occurred !== "string" || !Number.isFinite(Date.parse(occurred))))
     throw new Error("توقيت حدث Dafter غير صالح");
-  }
+
   const identity: { installation_id?: string; event_id?: string; idempotency_key?: string } = {};
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   for (const key of ["installation_id", "event_id"] as const) {
-    const value = payload[key];
-    if (value !== undefined) {
-      if (typeof value !== "string" || !uuid.test(value)) throw new Error("معرف الحدث أو التثبيت غير صالح");
-      identity[key] = value;
+    const identityValue = payload[key];
+    if (identityValue != null) {
+      if (typeof identityValue !== "string" || !uuid.test(identityValue)) throw new Error("معرف الحدث أو التثبيت غير صالح");
+      identity[key] = identityValue;
     }
   }
-  if (payload["idempotency_key"] !== undefined) {
+  if (payload["idempotency_key"] != null) {
     const key = payload["idempotency_key"];
     if (typeof key !== "string" || key.length < 1 || key.length > 200) throw new Error("مفتاح الحدث غير صالح");
     identity.idempotency_key = key;
@@ -183,10 +204,12 @@ export function parseDafterInboundWebhookPayload(value: unknown): DafterInboundW
   return {
     ...identity,
     event_type: "order.status_changed",
-    modrator_order_id: id,
+    modrator_order_id: id.trim(),
     status: status as DafterGeneralStatus,
     dafter_status: dafterStatus as DafterStatus,
-    collected_amount: collected,
-    occurred_at: occurred,
+    shipping_fee: shippingFee,
+    items,
+    collected_amount: collected == null ? null : collected,
+    occurred_at: occurred == null ? new Date().toISOString() : occurred as string,
   };
 }

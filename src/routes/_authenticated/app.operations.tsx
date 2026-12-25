@@ -62,6 +62,16 @@ function Operations() {
   );
 }
 
+function syncStatusLabel(status: string): string {
+  switch (status) {
+    case "send_succeeded": return "إرسال ناجح";
+    case "send_failed": return "فشل الإرسال";
+    case "update_succeeded": return "تحديث ناجح";
+    case "update_failed": return "فشل التحديث";
+    default: return status;
+  }
+}
+
 function Orders() {
   const s = useScope();
   const { data, isLoading, error, refetch } = useQuery(ordersQuery(s));
@@ -73,6 +83,10 @@ function Orders() {
     NonNullable<typeof data>[number] & {
       dafter_status: string | null;
       collected_amount: number | null;
+      last_sync_status: "send_succeeded" | "send_failed" | "update_succeeded" | "update_failed" | null;
+      last_sync_app: string | null;
+      last_sync_at: string | null;
+      last_sync_error: string | null;
     }
   >;
   return (
@@ -97,6 +111,10 @@ function Orders() {
                   <span>الحالة: {ORDER_STATUS[o.status] ?? o.status}</span>
                   {o.dafter_status && <span className="text-[10px] text-muted-foreground">(Dafter: {dafterStatusLabel(o.dafter_status)})</span>}
                 </div>
+                {o.last_sync_status && <div className="flex flex-wrap items-center gap-x-2 text-xs">
+                  <span className={cn("font-semibold", o.last_sync_status.endsWith("failed") ? "text-destructive" : "text-brand")}>حالة الإرسال: {syncStatusLabel(o.last_sync_status)}</span>
+                  <span className="text-[10px] text-muted-foreground">{o.last_sync_app ?? "Dafter"}{o.last_sync_at ? ` · ${fmtDate(o.last_sync_at)}` : ""}</span>
+                </div>}
               </div>
               {open.has(o.id) && (
                 <div className="space-y-4 border-t border-border/60 p-4">
@@ -133,6 +151,12 @@ function Orders() {
                     <div className="min-w-0">
                       <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">الحالة التشغيلية</span>
                       <span className="block truncate text-sm font-semibold text-foreground">{ORDER_STATUS[o.status] ?? o.status}</span>
+                    </div>
+                    <div className="min-w-0">
+                      <span className="mb-0.5 block truncate text-[11px] text-muted-foreground">حالة الإرسال</span>
+                      <span className={cn("block truncate text-sm font-semibold", o.last_sync_status?.endsWith("failed") ? "text-destructive" : "text-brand")}>{o.last_sync_status ? syncStatusLabel(o.last_sync_status) : "—"}</span>
+                      <span className="block truncate text-[10px] text-muted-foreground">{o.last_sync_app ?? "Dafter"}{o.last_sync_at ? ` · ${fmtDate(o.last_sync_at)}` : ""}</span>
+                      {o.last_sync_status?.endsWith("failed") && o.last_sync_error && <span className="block text-[11px] text-destructive">{o.last_sync_error}</span>}
                     </div>
                     {o.collected_amount != null && o.dafter_status && (
                       <div className="min-w-0">

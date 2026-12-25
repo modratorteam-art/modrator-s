@@ -15,7 +15,8 @@ const order: CopyOrder = {
   delivery_zone_id: null, recipient_name: "منى", phone: "01012345678", shipping_address: "شارع 10",
   shipping_city: "القاهرة", subtotal: 220, shipping_amount: 50, discount_amount: 0, total: 270,
   currency: "EGP", notes: "تغليف هدية", status_source: null, status_updated_at: null,
-  dafter_status: null, dafter_occurred_at: null, collected_amount: null, customers: null,
+  dafter_status: null, dafter_occurred_at: null, last_sync_status: null, last_sync_app: null,
+  last_sync_at: null, last_sync_error: null, collected_amount: null, customers: null,
   order_items: [{ item_name: "شنطة", quantity: 1, unit_price: 220, total_price: 220, notes: null }],
 };
 

@@ -2899,6 +2899,10 @@ export type Database = {
       }
       orders: {
         Row: {
+          last_sync_status: string | null
+          last_sync_app: string | null
+          last_sync_at: string | null
+          last_sync_error: string | null
           collected_amount: number | null
           conversation_id: string | null
           created_at: string
@@ -2929,6 +2933,10 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          last_sync_status?: string | null
+          last_sync_app?: string | null
+          last_sync_at?: string | null
+          last_sync_error?: string | null
           collected_amount?: number | null
           conversation_id?: string | null
           created_at?: string
@@ -2958,6 +2966,10 @@ export type Database = {
           workspace_id: string
         }
         Update: {
+          last_sync_status?: string | null
+          last_sync_app?: string | null
+          last_sync_at?: string | null
+          last_sync_error?: string | null
           collected_amount?: number | null
           conversation_id?: string | null
           created_at?: string

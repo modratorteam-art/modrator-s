@@ -19,15 +19,16 @@ let writes: number;
 let active: boolean;
 let regionMapped: boolean;
 let seen: Set<string>;
+let syncWrites: Array<Record<string, unknown>>;
 async function incoming(installation?: string) {
   const body = JSON.stringify({ event_type: "order.status_changed", modrator_order_id: orderId,
-    status: "delivered", dafter_status: "delivered", collected_amount: 60, occurred_at: "2026-12-10T20:00:00Z" });
+    status: "delivered", dafter_status: "delivered", shipping_fee: 10, items: [{ modrator_product_id: "item", name: "منتج" }], collected_amount: 60, occurred_at: "2026-12-10T20:00:00Z" });
   return new Request("https://example.test/api/public/integrations/dafter/webhook", { method: "POST", body,
     headers: { "x-modrator-signature": await createDafterSignature(body, secret),
       ...(installation === undefined ? {} : { "x-dafter-installation-id": installation }) } });
 }
 beforeEach(() => {
-  backoff = 0; writes = 0; active = true; regionMapped = false; seen = new Set();
+  backoff = 0; writes = 0; active = true; regionMapped = false; seen = new Set(); syncWrites = [];
   currentOrder = { id: orderId, workspace_id: "workspace-1", status: "pending", status_source: "manual",
     delivery_zone_id: null, total: 60, subtotal: 50, shipping_amount: 10, recipient_name: "عميل اختبار",
     phone: null, shipping_city: null, shipping_address: null,
@@ -56,6 +57,7 @@ beforeEach(() => {
   });
   rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
     if (name === "has_workspace_role") return { data: true, error: null };
+    if (name === "record_order_sync_status") { syncWrites.push(args); return { data: null, error: null }; }
     if (name === "claim_dafter_outbox_batch_v2") { queue.attempts++; return { data: [{ ...queue }], error: null }; }
     if (name === "settle_dafter_outbox_event_v2") {
       queue.status = String(args["p_status"]); backoff = Number(args["p_backoff_seconds"]);
@@ -78,10 +80,23 @@ describe("Dafter complete mocked lifecycle", () => {
   it("sends a signed order then reads back delivered status and collection after a signed callback", async () => {
     expect(await processDafterOutboxBatch({ from, rpc })).toEqual({ claimed: 1, sent: 1, failed: 0 });
     expect(queue.status).toBe("sent");
+    expect(syncWrites).toContainEqual(expect.objectContaining({ p_status: "send_succeeded" }));
     const callback = await handleDafterWebhook(await incoming());
     expect(callback.status).toBe(200);
     expect(currentOrder).toMatchObject({ status: "delivered", collected_amount: 60, status_source: "dafter" });
   });
+  it("records update_failed for a signed payload missing the required product name", async () => {
+    const body = JSON.stringify({ event_type: "order.status_changed", modrator_order_id: orderId,
+      status: "delivered", dafter_status: "delivered", shipping_fee: 10,
+      items: [{ modrator_product_id: "item" }], collected_amount: null, occurred_at: null });
+    const response = await handleDafterWebhook(new Request("https://example.test/api/public/integrations/dafter/webhook", {
+      method: "POST", body, headers: { "x-modrator-signature": await createDafterSignature(body, secret),
+        "x-dafter-installation-id": installationId },
+    }));
+    expect(response.status).toBe(400);
+    expect(syncWrites).toContainEqual(expect.objectContaining({ p_order_id: orderId, p_status: "update_failed", p_app: "Dafter" }));
+  });
+
   it("deduplicates a repeated signed callback without writing twice", async () => {
     await handleDafterWebhook(await incoming());
     const repeated = await handleDafterWebhook(await incoming());
@@ -116,6 +131,7 @@ describe("Dafter complete mocked lifecycle", () => {
     vi.mocked(fetch).mockRejectedValueOnce(error);
     expect((await processDafterOutboxBatch({ from, rpc })).failed).toBe(1);
     expect(queue.status).toBe("failed"); expect(backoff).toBe(30);
+    expect(syncWrites).toContainEqual(expect.objectContaining({ p_status: "send_failed" }));
   });
   it("auto-resolves a Dafter UUID rather than leaking the local region UUID", async () => {
     currentOrder["delivery_zone_id"] = "local-region";

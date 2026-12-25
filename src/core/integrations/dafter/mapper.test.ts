@@ -107,33 +107,58 @@ describe("Dafter mapper", () => {
     expect(mapDafterStatus("pending", "pending")).toBeNull();
   });
 
-  it("validates the inbound webhook contract", () => {
-    expect(
-      parseDafterInboundWebhookPayload({
-        event_type: "order.status_changed",
-        modrator_order_id: "MDR-1001",
-        status: "delivered",
-        dafter_status: "delivered",
-        collected_amount: 145.5,
-        occurred_at: "2026-12-06T16:00:00.000Z",
-      }).status,
-    ).toBe("delivered");
-    expect(() =>
-      parseDafterInboundWebhookPayload({
-        event_type: "order.status_changed",
-        modrator_order_id: "1",
-        status: "unknown",
-        dafter_status: "unknown",
-        collected_amount: 5,
-        occurred_at: "2026-12-06T16:00:00Z",
-      }),
-    ).toThrow();
+  const inbound = {
+    event_type: "order.status_changed",
+    modrator_order_id: "MDR-1001",
+    status: "delivered",
+    dafter_status: "delivered",
+    shipping_fee: 0,
+    items: [{ modrator_product_id: "p-1", name: "منتج" }],
+    collected_amount: 145.5,
+    occurred_at: "2026-12-06T16:00:00.000Z",
+  };
+
+  it("validates the inbound webhook contract and accepts nullable optional fields", () => {
+    expect(parseDafterInboundWebhookPayload({ ...inbound, collected_amount: null, occurred_at: null,
+      installation_id: null, event_id: null, idempotency_key: null, extra: null }).collected_amount).toBeNull();
+    expect(parseDafterInboundWebhookPayload({ ...inbound, occurred_at: null }).occurred_at).toMatch(/^\d{4}-/);
+  });
+
+  it.each([
+    ["missing or unsupported status", { status: undefined }],
+    ["missing shipping fee", { shipping_fee: undefined }],
+    ["null shipping fee", { shipping_fee: null }],
+    ["negative shipping fee", { shipping_fee: -1 }],
+    ["missing order id", { modrator_order_id: " " }],
+    ["missing product id", { items: [{ name: "منتج" }] }],
+    ["missing product name", { items: [{ modrator_product_id: "p-1" }] }],
+  ])("rejects inbound webhook with %s", (_name, change) => {
+    expect(() => parseDafterInboundWebhookPayload({ ...inbound, ...change })).toThrow();
   });
 
   it("rejects orders with no persisted order items instead of inventing item data", () => {
     expect(() =>
       toDafterOutboundOrderPayload({ ...order, order_items: [] }, "order.created", merchant),
     ).toThrow(/بلا أصناف/);
+  });
+
+  it("allows outbound order with only identity, product id and total when optional values are absent", () => {
+    const sparse = { ...order, shipping_amount: null, subtotal: null, recipient_name: null, phone: null,
+      shipping_city: null, shipping_address: null,
+      order_items: [{ ...order.order_items[0]!, unit_price: null, unit_cost: null }] };
+    const payload = toDafterOutboundOrderPayload(sparse, "order.created", merchant);
+    expect(payload.financials).toEqual({ total_cod_amount: 145.5 });
+    expect(payload.financials).not.toHaveProperty("shipping_fee");
+    expect(payload.financials).not.toHaveProperty("items_subtotal");
+    expect(JSON.stringify(payload)).not.toContain(":null");
+  });
+
+  it.each([
+    ["order id", { id: " " }],
+    ["product id", { order_items: [{ ...order.order_items[0]!, item_id: " " }] }],
+    ["total", { total: null }],
+  ])("rejects outbound payload without %s", (_name, change) => {
+    expect(() => toDafterOutboundOrderPayload({ ...order, ...change }, "order.created", merchant)).toThrow();
   });
 
   it("sends the mapped Dafter zone UUID, never the local shipping-region UUID", () => {

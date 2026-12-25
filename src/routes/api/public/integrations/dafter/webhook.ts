@@ -30,29 +30,67 @@ export async function handleDafterWebhook(request: Request): Promise<Response> {
   }
   if (verdict !== "verified") return json({ error: "invalid signature" }, 401);
 
+  // All calls to this helper happen only after the request signature has been verified.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const db = supabaseAdmin as any;
+  const recordFailedUpdate = async (rawOrderId: unknown, errorMessage: string, rawPayload?: unknown) => {
+    if (typeof rawOrderId !== "string" || !rawOrderId.trim() || rawOrderId.trim().length > 200) return;
+    try {
+      let orderQuery = db.from("orders").select("id,workspace_id");
+      orderQuery = uuidPattern.test(rawOrderId.trim())
+        ? orderQuery.eq("id", rawOrderId.trim())
+        : orderQuery.eq("reference", rawOrderId.trim());
+      const { data: matched, error: lookupError } = await orderQuery.maybeSingle();
+      if (lookupError || !matched) return;
+      const body = rawPayload && typeof rawPayload === "object" && !Array.isArray(rawPayload)
+        ? rawPayload as Record<string, unknown> : {};
+      const headerInstallation = request.headers.get("x-dafter-installation-id");
+      if (body["installation_id"] != null && headerInstallation != null && body["installation_id"] !== headerInstallation) return;
+      const suppliedInstallation = body["installation_id"] ?? headerInstallation;
+      if (suppliedInstallation != null) {
+        if (typeof suppliedInstallation !== "string" || !uuidPattern.test(suppliedInstallation)) return;
+        const { data: installation, error } = await db.from("dafter_workspace_installations")
+          .select("id").eq("id", suppliedInstallation).eq("workspace_id", matched.workspace_id)
+          .eq("status", "active").maybeSingle();
+        if (error || !installation) return;
+      }
+      const recorded = await db.rpc("record_order_sync_status", {
+        p_order_id: matched.id, p_status: "update_failed", p_app: "Dafter",
+        p_occurred_at: new Date().toISOString(), p_error: errorMessage,
+      });
+      if (recorded.error) console.error("Dafter failed-update status recording failed", recorded.error.code ?? "unknown");
+    } catch (error) {
+      console.error("Dafter failed-update status recording failed", error instanceof Error ? error.message : "unknown");
+    }
+  };
+
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawBody);
   } catch {
     return json({ error: "invalid json" }, 400);
   }
+  const rawOrderId = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+    ? (parsed as Record<string, unknown>)["modrator_order_id"] : undefined;
   let payload;
   try {
     payload = parseDafterInboundWebhookPayload(parsed);
   } catch (error) {
-    return json({ error: error instanceof Error ? error.message : "invalid payload" }, 400);
+    const message = error instanceof Error ? error.message : "invalid payload";
+    await recordFailedUpdate(rawOrderId, message, parsed);
+    return json({ error: message }, 400);
   }
   const mapped = mapDafterStatus(payload.status, payload.dafter_status);
-  if (!mapped) return json({ error: "unsupported status mapping" }, 400);
+  if (!mapped) {
+    await recordFailedUpdate(payload.modrator_order_id, "unsupported status mapping", parsed);
+    return json({ error: "unsupported status mapping" }, 400);
+  }
 
   const bytes = new Uint8Array(
     await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rawBody)),
   );
   const payloadHash = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  // Dafter tables are not yet present in the checked-in generated Database type.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const db = supabaseAdmin as any;
   let query = db.from("orders").select("id,workspace_id");
   if (uuidPattern.test(payload.modrator_order_id)) {
     query = query.eq("id", payload.modrator_order_id);
@@ -89,6 +127,7 @@ export async function handleDafterWebhook(request: Request): Promise<Response> {
     p_raw_payload: parsed,
   });
   if (applyError) {
+    await recordFailedUpdate(payload.modrator_order_id, applyError.message ?? "failed to apply order update", parsed);
     if (applyError.code === "P0002") return json({ error: "order not found" }, 404);
     if (applyError.code === "42501")
       return json({ error: "Dafter installation is not active" }, 403);
