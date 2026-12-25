@@ -271,7 +271,7 @@ export function AppLayout({ children }: { children?: ReactNode } = {}) {
             <SidebarTrigger aria-label="فتح القائمة" />
             <img src={BRAND.logo} alt="Modrator" className="h-7 w-auto" />
           </header>
-          <main className="mx-auto w-full max-w-3xl p-4 pb-16">
+          <main className={`mx-auto w-full max-w-3xl p-4 pb-16 ${match({ to: "/app/operations", fuzzy: true }) ? "bg-operations-canvas" : ""}`}>
             <HandoverAlert />
             {children ?? <Outlet />}
           </main>

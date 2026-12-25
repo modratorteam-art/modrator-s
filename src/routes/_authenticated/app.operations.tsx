@@ -93,7 +93,7 @@ function Orders() {
     }
   >;
   return (
-    <div className="space-y-5 rounded-[28px] bg-operations-canvas p-3 sm:space-y-6 sm:p-5">
+    <>
       {data && <OrdersCsvBar orders={data} />}
       <Filter value={f} set={setF} options={ORDER_STATUS} />
       {isLoading ? <LoadingState /> : error ? <ErrorState error={error} onRetry={() => refetch()} /> : list.length === 0 ? <EmptyState title="لا توجد طلبات" /> : (
@@ -115,7 +115,7 @@ function Orders() {
                   <OrderCopyButton order={o} />
                   <span className="rounded-xl border border-brand/15 bg-brand/5 px-3 py-1.5 text-xs font-bold text-brand" dir="ltr">{orderCode}</span>
                 </div>
-                <div className="grid grid-cols-2 gap-x-4 gap-y-5 p-4 text-right sm:grid-cols-3 sm:gap-x-6 sm:p-5 lg:grid-cols-4">
+                <div className="grid grid-cols-3 gap-3 p-4 text-right">
                   <div className="min-w-0">
                     <span className="mb-1 block truncate text-[11px] font-medium text-muted-foreground">اسم العميل</span>
                     <span className="block truncate text-sm font-bold text-foreground">{o.recipient_name ?? o.customers?.name ?? "—"}</span>
@@ -210,7 +210,7 @@ function Orders() {
           })}
         </div>
       )}
-    </div>
+    </>
   );
 }
 
