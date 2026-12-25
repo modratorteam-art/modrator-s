@@ -39,10 +39,10 @@ export const Route = createFileRoute("/_authenticated/app/operations")({
 
 function Filter({ value, set, options }: { value: string; set: (v: string) => void; options: Record<string, string> }) {
   return (
-    <div className="mb-4 flex gap-1 overflow-x-auto">
+    <div className="mb-4 flex gap-2 overflow-x-auto pb-1">
       {["all", ...Object.keys(options)].map((k) => (
-        <button key={k} onClick={() => set(k)}
-          className={`shrink-0 rounded-full border px-3 py-1 text-xs ${value === k ? "border-brand bg-brand/10 text-brand" : "text-muted-foreground"}`}>
+        <button key={k} onClick={() => set(k)} aria-pressed={value === k}
+          className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${value === k ? "border-brand bg-brand text-brand-foreground shadow-sm" : "border-brand/25 bg-card text-foreground hover:border-brand/50 hover:bg-brand/5"}`}>
           {k === "all" ? "الكل" : options[k]}
         </button>
       ))}
@@ -140,7 +140,7 @@ function Orders() {
                     <span className="mb-1 block truncate text-[10px] font-medium text-muted-foreground">الإجمالي</span>
                     <span className="block truncate text-right text-[13px] font-bold text-brand" dir="ltr">{fmtMoney(o.total, o.currency)}</span>
                   </div>
-                  <div className="min-w-0 border-r-2 border-brand/45 pr-2">
+                  <div className="min-w-0">
                     <span className="mb-1 block truncate text-[10px] font-bold text-brand">حالة الطلب</span>
                     <Select
                       value={o.status}
@@ -162,7 +162,7 @@ function Orders() {
                     </Select>
                     {o.dafter_status && <span className="mt-1 block truncate text-[10px] text-muted-foreground">Dafter: {dafterStatusLabel(o.dafter_status)}</span>}
                   </div>
-                  <div className="min-w-0 border-r-2 border-turquoise/50 pr-2">
+                  <div className="min-w-0">
                     <span className="mb-1 block truncate text-[10px] font-bold text-turquoise">حالة الإرسال</span>
                     <span className={cn("block truncate text-[13px] font-bold", o.last_sync_status ? o.last_sync_status.endsWith("failed") ? "text-destructive" : "text-brand" : "text-muted-foreground")}>{o.last_sync_status ? syncStatusLabel(o.last_sync_status) : "—"}</span>
                     {o.last_sync_status && <span className="block truncate text-[10px] text-muted-foreground">{o.last_sync_app ?? "Dafter"}{o.last_sync_at ? ` · ${fmtDate(o.last_sync_at)}` : ""}</span>}
