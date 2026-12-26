@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { LoadingState, ErrorState, PageHeader } from "@/components/app/states";
 import { IntegrationSections } from "@/components/app/integrations-panel";
 import { PixelSettings } from "@/components/app/pixel-settings";
+import { InvoiceSettingsPanel } from "@/components/app/invoice-settings-panel";
 
 export const Route = createFileRoute("/_authenticated/app/settings")({
   head: () => ({
@@ -227,6 +228,10 @@ function Settings() {
       <IntegrationSections />
 
       <PixelSettings />
+
+      <AccordionBox title="إعدادات فاتورة الشحن">
+        <InvoiceSettingsPanel />
+      </AccordionBox>
 
       <NewWorkspaceBox />
 

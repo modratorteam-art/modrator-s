@@ -17,6 +17,8 @@ const order: CopyOrder = {
   currency: "EGP", notes: "تغليف هدية", status_source: null, status_updated_at: null,
   dafter_status: null, dafter_occurred_at: null, last_sync_status: null, last_sync_app: null,
   last_sync_at: null, last_sync_error: null, collected_amount: null, customers: null,
+  print_count: 0,
+  printed_at: null,
   order_items: [{ item_name: "شنطة", quantity: 1, unit_price: 220, total_price: 220, notes: null }],
 };
 

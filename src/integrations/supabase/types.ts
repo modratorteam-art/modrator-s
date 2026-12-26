@@ -497,7 +497,7 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "auto_reply_executions_workspace_id_fkey"
+            foreignKeyName: "architecture_action_executions_workspace_id_fkey"
             columns: ["workspace_id"]
             isOneToOne: false
             referencedRelation: "workspaces"
@@ -1821,6 +1821,45 @@ export type Database = {
           },
         ]
       }
+      invoice_settings: {
+        Row: {
+          company_name: string
+          elements: NonNullable<Json>
+          logo_path: string | null
+          support_phone: string
+          updated_at: string
+          updated_by: string | null
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          company_name?: string
+          elements?: NonNullable<Json>
+          logo_path?: string | null
+          support_phone?: string
+          updated_at?: string
+          updated_by?: string | null
+          workspace_id: string
+        }
+        Update: {
+          company_name?: string
+          elements?: NonNullable<Json>
+          logo_path?: string | null
+          support_phone?: string
+          updated_at?: string
+          updated_by?: string | null
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoice_settings_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: true
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       item_audit_log: {
         Row: {
           action: string
@@ -2899,10 +2938,6 @@ export type Database = {
       }
       orders: {
         Row: {
-          last_sync_status: string | null
-          last_sync_app: string | null
-          last_sync_at: string | null
-          last_sync_error: string | null
           collected_amount: number | null
           conversation_id: string | null
           created_at: string
@@ -2914,9 +2949,15 @@ export type Database = {
           discount_amount: number
           id: string
           is_active: boolean
+          last_sync_app: string | null
+          last_sync_at: string | null
+          last_sync_error: string | null
+          last_sync_status: string | null
           lifecycle: string
           notes: string | null
           phone: string | null
+          print_count: number
+          printed_at: string | null
           recipient_name: string | null
           reference: string | null
           shipping_address: string | null
@@ -2933,10 +2974,6 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
-          last_sync_status?: string | null
-          last_sync_app?: string | null
-          last_sync_at?: string | null
-          last_sync_error?: string | null
           collected_amount?: number | null
           conversation_id?: string | null
           created_at?: string
@@ -2948,9 +2985,15 @@ export type Database = {
           discount_amount?: number
           id?: string
           is_active?: boolean
+          last_sync_app?: string | null
+          last_sync_at?: string | null
+          last_sync_error?: string | null
+          last_sync_status?: string | null
           lifecycle?: string
           notes?: string | null
           phone?: string | null
+          print_count?: number
+          printed_at?: string | null
           recipient_name?: string | null
           reference?: string | null
           shipping_address?: string | null
@@ -2966,10 +3009,6 @@ export type Database = {
           workspace_id: string
         }
         Update: {
-          last_sync_status?: string | null
-          last_sync_app?: string | null
-          last_sync_at?: string | null
-          last_sync_error?: string | null
           collected_amount?: number | null
           conversation_id?: string | null
           created_at?: string
@@ -2981,9 +3020,15 @@ export type Database = {
           discount_amount?: number
           id?: string
           is_active?: boolean
+          last_sync_app?: string | null
+          last_sync_at?: string | null
+          last_sync_error?: string | null
+          last_sync_status?: string | null
           lifecycle?: string
           notes?: string | null
           phone?: string | null
+          print_count?: number
+          printed_at?: string | null
           recipient_name?: string | null
           reference?: string | null
           shipping_address?: string | null
@@ -3727,10 +3772,10 @@ export type Database = {
         Row: {
           auto_reply_enabled: boolean
           created_at: string
-          default_shipping_fee: number | null
           dafter_merchant_id: string | null
           dafter_merchant_name: string | null
           dafter_merchant_phone: string | null
+          default_shipping_fee: number | null
           id: string
           name: string
           owner_id: string
@@ -3742,10 +3787,10 @@ export type Database = {
         Insert: {
           auto_reply_enabled?: boolean
           created_at?: string
-          default_shipping_fee?: number | null
           dafter_merchant_id?: string | null
           dafter_merchant_name?: string | null
           dafter_merchant_phone?: string | null
+          default_shipping_fee?: number | null
           id?: string
           name: string
           owner_id: string
@@ -3756,10 +3801,10 @@ export type Database = {
         Update: {
           auto_reply_enabled?: boolean
           created_at?: string
-          default_shipping_fee?: number | null
           dafter_merchant_id?: string | null
           dafter_merchant_name?: string | null
           dafter_merchant_phone?: string | null
+          default_shipping_fee?: number | null
           id?: string
           name?: string
           owner_id?: string
@@ -4019,6 +4064,18 @@ export type Database = {
         }
         Returns: Json
       }
+      apply_dafter_order_event_v3: {
+        Args: {
+          p_collected_amount: number
+          p_dafter_status: string
+          p_occurred_at: string
+          p_order_id: string
+          p_payload_hash: string
+          p_raw_payload: Json
+          p_status: string
+        }
+        Returns: Json
+      }
       apply_dafter_order_status: {
         Args: { _payload: Json; _payload_hash: string }
         Returns: Json
@@ -4261,6 +4318,10 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      create_order_with_items: {
+        Args: { p_items: Json; p_order: Json }
+        Returns: Json
+      }
       create_workspace: {
         Args: {
           _name: string
@@ -4331,6 +4392,14 @@ export type Database = {
         }
         Returns: Json
       }
+      mark_orders_printed: {
+        Args: { _order_ids: string[]; _workspace_id: string }
+        Returns: {
+          id: string
+          print_count: number
+          printed_at: string
+        }[]
+      }
       oauth_redeem_authorization_code: {
         Args: {
           p_access_expires_at: string
@@ -4366,6 +4435,16 @@ export type Database = {
         }[]
       }
       pricing_cron_status: { Args: Record<PropertyKey, never>; Returns: Json }
+      record_order_sync_status: {
+        Args: {
+          p_app?: string
+          p_error?: string
+          p_occurred_at?: string
+          p_order_id: string
+          p_status: string
+        }
+        Returns: undefined
+      }
       reject_payment_request: {
         Args: { _id: string; _reason: string }
         Returns: {
@@ -4391,6 +4470,10 @@ export type Database = {
         }
       }
       release_stale_ai_holds: { Args: { _limit?: number }; Returns: number }
+      retry_dafter_outbox_events: {
+        Args: { p_event_id?: string; p_workspace_id: string }
+        Returns: number
+      }
       revoke_workspace_support: {
         Args: { _reason: string; _ws: string }
         Returns: undefined
@@ -4516,6 +4599,7 @@ export type Database = {
         | "deferred"
         | "partially_delivered"
         | "partially_returned"
+        | "redispatch"
       record_status: "active" | "archived"
       review_status: "pending" | "approved" | "rejected" | "edited"
       workspace_role: "owner" | "admin" | "member"
@@ -4671,6 +4755,7 @@ export const Constants = {
         "deferred",
         "partially_delivered",
         "partially_returned",
+        "redispatch",
       ],
       record_status: ["active", "archived"],
       review_status: ["pending", "approved", "rejected", "edited"],

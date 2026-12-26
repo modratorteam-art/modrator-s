@@ -9,19 +9,19 @@ import type { Database } from '@/integrations/supabase/types';
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ChevronDown, Pencil, Trash2, X } from "lucide-react";
+import { ChevronDown, Pencil, Trash2, X, Printer } from "lucide-react";
 import { SYSTEMS } from "@/lib/systems";
 import { BOOKING_STATUS, ORDER_STATUS, fmtDate, fmtMoney } from "@/lib/format";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { FieldsTemplateButton, useCustomFields } from "@/components/app/dynamic-fields";
 import { OrdersCsvBar } from "@/components/app/orders-csv";
 import { OrderCopyButton } from "@/components/app/order-copy-button";
 import { useFlushPixel } from "@/lib/pixel";
 import { LoadingState, ErrorState, EmptyState, PageHeader, Confirm, Field } from "@/components/app/states";
 import { cn } from "@/lib/utils";
+import { useGenerateInvoicesPdf } from "@/lib/invoices";
 
 export const Route = createFileRoute("/_authenticated/app/operations")({
   head: () => ({
@@ -55,7 +55,7 @@ function Operations() {
   const t = SYSTEMS[s.system].terms;
   return (
     <>
-      <PageHeader title={t.orders} action={<FieldsTemplateButton scope="order" />} />
+      <PageHeader title={t.orders} />
       <p className="mb-4 text-sm text-muted-foreground">تصل {t.orders} من التكاملات، ويمكن للمالك والمدير تعديل حالتها وبياناتها يدويًا أو حذفها.</p>
       {s.system === "ecommerce" ? <Orders /> : <Bookings />}
     </>
@@ -79,10 +79,13 @@ function Orders() {
   const pixel = useFlushPixel(s);
   const canEditStatus = s.role === "owner" || s.role === "admin";
   const [f, setF] = useState("all");
+  const [printFilter, setPrintFilter] = useState<"all" | "unprinted" | "printed">("all");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const printPdf = useGenerateInvoicesPdf(s);
   const [editing, setEditing] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const toggle = (id: string) => setOpen((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const list = ((data ?? []).filter((o) => f === "all" || o.status === f)) as Array<
+  const list = ((data ?? []).filter((o) => (f === "all" || o.status === f) && (printFilter === "all" || (printFilter === "printed" ? !!o.printed_at : !o.printed_at)))) as Array<
     NonNullable<typeof data>[number] & {
       dafter_status: string | null;
       collected_amount: number | null;
@@ -94,8 +97,22 @@ function Orders() {
   >;
   return (
     <>
-      {data && <OrdersCsvBar orders={data} />}
-      <Filter value={f} set={setF} options={ORDER_STATUS} />
+      {data && <div className="flex flex-wrap items-center gap-2"><OrdersCsvBar orders={data} /><Button size="sm" className="gap-1.5" disabled={printPdf.isPending} onClick={() => { const ids = selectedIds.size ? [...selectedIds] : list.map((o) => o.id); if (!ids.length) { toast.error("لا توجد طلبات للطباعة"); return; } toast.info("جارٍ إنشاء ملف PDF..."); printPdf.mutate(ids, { onSuccess: () => { toast.success("تم إنشاء ملف PDF وتحديث حالة الطباعة"); setSelectedIds(new Set()); }, onError: (e) => toast.error(`فشل إنشاء PDF: ${e.message}`) }); }}><Printer className="size-4" />طباعة الفواتير (PDF)</Button><Button size="sm" variant="outline" onClick={() => setSelectedIds(new Set(list.map((o) => o.id)))}>تحديد الظاهر</Button><Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>إلغاء التحديد</Button></div>}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <span className="shrink-0 text-xs font-semibold text-muted-foreground">حالة الطلب:</span>
+        <Select value={f} onValueChange={setF}>
+          <SelectTrigger className="h-9 w-full max-w-[220px] rounded-xl border-brand/25 bg-card text-xs font-semibold text-foreground" aria-label="تصفية حسب حالة الطلب">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">الكل</SelectItem>
+            {Object.entries(ORDER_STATUS).map(([value, label]) => (
+              <SelectItem key={value} value={value}>{label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <Filter value={printFilter} set={(v) => setPrintFilter(v as "all" | "unprinted" | "printed")} options={{ unprinted: "غير مطبوعة", printed: "تمت طباعتها" }} />
       {isLoading ? <LoadingState /> : error ? <ErrorState error={error} onRetry={() => refetch()} /> : list.length === 0 ? <EmptyState title="لا توجد طلبات" /> : (
         <div className="space-y-5 sm:space-y-6">
           {list.map((o) => {
@@ -111,9 +128,58 @@ function Orders() {
             const orderCode = `#${o.reference ?? o.id.slice(0, 6)}`;
             return (
               <article key={o.id} className="overflow-hidden rounded-[24px] border border-brand/15 bg-order-card shadow-[var(--shadow-card-value)] transition-shadow hover:shadow-[var(--shadow-soft-value)]">
-                <div className="flex items-center justify-between gap-3 px-4 pt-4 sm:px-5 sm:pt-5" dir="ltr">
-                  <OrderCopyButton order={o} />
-                  <button type="button" onClick={() => copyTextOnClick(orderCode)} aria-label="نسخ رقم الطلب" className="cursor-pointer rounded-xl border border-brand/15 bg-brand/5 px-3 py-1.5 text-xs font-bold text-brand" dir="ltr">{orderCode}</button>
+                <div className="flex min-w-0 flex-nowrap items-center gap-1.5 px-3 pt-4 sm:px-5 sm:pt-5" dir="ltr">
+                  <input
+                    className="shrink-0"
+                    type="checkbox"
+                    aria-label="تحديد الطلب للطباعة"
+                    checked={selectedIds.has(o.id)}
+                    onChange={() =>
+                      setSelectedIds((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(o.id)) next.delete(o.id);
+                        else next.add(o.id);
+                        return next;
+                      })
+                    }
+                  />
+                  <div className="shrink-0">
+                    <OrderCopyButton order={o} />
+                  </div>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="size-8 shrink-0"
+                    aria-label="طباعة البوليصة"
+                    title="طباعة البوليصة"
+                    onClick={() =>
+                      printPdf.mutate([o.id], {
+                        onSuccess: () => toast.success("تمت إعادة الطباعة"),
+                        onError: (e) => toast.error(e.message),
+                      })
+                    }
+                  >
+                    <Printer className="size-4" />
+                  </Button>
+                  {o.printed_at && (
+                    <Badge
+                      variant="secondary"
+                      className="shrink-0 gap-1 whitespace-nowrap px-1.5 py-0.5 text-[10px]"
+                      title={`${fmtDate(o.printed_at)} · ${o.print_count ?? 0} مرة`}
+                    >
+                      <Printer className="size-3 shrink-0" />
+                      <span>تمت الطباعة</span>
+                    </Badge>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => copyTextOnClick(orderCode)}
+                    aria-label="نسخ رقم الطلب"
+                    className="min-w-0 max-w-[84px] shrink cursor-pointer truncate rounded-xl border border-brand/15 bg-brand/5 px-2 py-1 text-xs font-bold text-brand"
+                    dir="ltr"
+                  >
+                    {orderCode}
+                  </button>
                 </div>
                 <div className="grid grid-cols-3 gap-3 p-4 text-right">
                   <div className="min-w-0">
@@ -194,6 +260,8 @@ function Orders() {
                     <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">إجمالي المنتجات</span><span className="min-w-0 break-words text-left font-semibold text-foreground" dir="ltr">{o.subtotal != null ? fmtMoney(o.subtotal, o.currency) : "—"}</span></div>
                     <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">تكلفة الشحن</span><span className="min-w-0 break-words text-left font-semibold text-foreground" dir="ltr">{o.shipping_amount != null ? fmtMoney(o.shipping_amount, o.currency) : "—"}</span></div>
                     <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">الإجمالي الكلي</span><span className="min-w-0 break-words text-left font-semibold text-brand" dir="ltr">{fmtMoney(o.total, o.currency)}</span></div>
+                    <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">حالة الطباعة</span><span className="min-w-0 break-words text-left font-semibold text-foreground">{o.printed_at ? `تمت الطباعة (${o.print_count ?? 0} مرة)` : "غير مطبوعة"}</span></div>
+                    {o.printed_at && <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">آخر طباعة</span><span className="min-w-0 break-words text-left font-semibold text-foreground">{fmtDate(o.printed_at)}</span></div>}
                     <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">الحالة التشغيلية</span><span className="min-w-0 break-words text-left font-semibold text-foreground">{ORDER_STATUS[o.status] ?? o.status}</span></div>
                     <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">حالة الإرسال</span><span className={cn("min-w-0 break-words text-left font-semibold", o.last_sync_status ? o.last_sync_status.endsWith("failed") ? "text-destructive" : "text-brand" : "text-muted-foreground")}>{o.last_sync_status ? syncStatusLabel(o.last_sync_status) : "—"}</span></div>
                     {o.last_sync_status && <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">التطبيق / الوقت</span><span className="min-w-0 break-words text-left font-semibold text-foreground">{o.last_sync_app ?? "Dafter"}{o.last_sync_at ? ` · ${fmtDate(o.last_sync_at)}` : ""}</span></div>}
@@ -202,7 +270,6 @@ function Orders() {
                     {o.notes && <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">الملاحظات</span><span className="min-w-0 break-words text-left font-semibold text-foreground">{o.notes}</span></div>}
                     {o.order_items.length > 0 && <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">بنود المنتجات</span><ul className="min-w-0 space-y-1 text-left font-semibold text-foreground">{o.order_items.map((i) => <li key={i.id} className="break-words">{i.item_name} × {i.quantity}{i.unit_price != null ? ` · ${fmtMoney(i.unit_price, o.currency)}` : ""}</li>)}</ul></div>}
                     {o.status_source && <div className="flex items-start justify-between gap-3 py-2.5 text-xs"><span className="shrink-0 text-muted-foreground">مصدر تحديث الحالة</span><span className="min-w-0 break-words text-left font-semibold text-foreground">{sourceLabel(o.status_source)}{o.status_updated_at ? ` · ${fmtDate(o.status_updated_at)}` : ""}</span></div>}
-                    <div className="py-2.5"><RecordFields id={o.id} /></div>
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-order-card-border/70 py-4">
                       <ActiveSwitch scope={s} source="orders" id={o.id} active={o.is_active} />
                       <OpActions inline id={o.id} label={`الطلب ${o.reference ?? ""}`.trim()} onEdit={() => setEditing(o.id)} />
@@ -240,32 +307,12 @@ function Bookings() {
               {b.customers && <Link to="/app/customers/$id" params={{ id: b.customers.id }} className="text-sm text-link">{b.customers.name}</Link>}
               {b.notes && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{b.notes}</p>}
               {b.status_source && <p className="text-xs text-muted-foreground">مصدر التحديث: {sourceLabel(b.status_source)} · {fmtDate(b.status_updated_at)}</p>}
-              <RecordFields id={b.id} />
               <OpActions id={b.id} label="الحجز" onEdit={() => setEditing(b.id)} />
             </Card>
           ))}
         </div>
       )}
     </>
-  );
-}
-
-/** Custom order/booking fields, editable per record (orders themselves come from integrations). */
-function RecordFields({ id }: { id: string }) {
-  const [open, setOpen] = useState(false);
-  if (!open) return <button type="button" className="text-xs text-link" onClick={() => setOpen(true)}>الخانات الإضافية</button>;
-  return <RecordFieldsForm id={id} onClose={() => setOpen(false)} />;
-}
-function RecordFieldsForm({ id, onClose }: { id: string; onClose: () => void }) {
-  const cf = useCustomFields("order", id);
-  return (
-    <div className="space-y-2 border-t pt-2">
-      {cf.inputs}
-      <div className="flex gap-2">
-        <Button size="sm" disabled={cf.busy} onClick={() => cf.persist(id).then(() => { toast.success("تم الحفظ"); onClose(); }, (e: Error) => toast.error(e.message))}>حفظ</Button>
-        <Button size="sm" variant="ghost" onClick={onClose}>إغلاق</Button>
-      </div>
-    </div>
   );
 }
 

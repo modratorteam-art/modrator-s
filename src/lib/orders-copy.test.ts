@@ -12,6 +12,8 @@ const order: CopyOrder = {
   status_source: "manual", status_updated_at: null, dafter_status: null,
   dafter_occurred_at: null, last_sync_status: null, last_sync_app: null,
   last_sync_at: null, last_sync_error: null, collected_amount: 0, customers: { name: "منى أحمد" },
+  print_count: 0,
+  printed_at: null,
   order_items: [{ item_name: "شنطة باسوورد — أسود", quantity: 2, unit_price: 220, total_price: 440, notes: "تغليف هدية" }],
 };
 
