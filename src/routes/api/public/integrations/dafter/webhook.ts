@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import {
+  DafterPayloadValidationError,
   mapDafterStatus,
   parseDafterInboundWebhookPayload,
 } from "@/core/integrations/dafter/mapper";
@@ -78,13 +79,17 @@ export async function handleDafterWebhook(request: Request): Promise<Response> {
     payload = parseDafterInboundWebhookPayload(parsed);
   } catch (error) {
     const message = error instanceof Error ? error.message : "invalid payload";
+    const missingFields = error instanceof DafterPayloadValidationError ? error.missingFields : [];
     await recordFailedUpdate(rawOrderId, message, parsed);
-    return json({ error: message }, 400);
+    return json(
+      missingFields.length > 0 ? { error: message, missing_fields: missingFields } : { error: message },
+      400,
+    );
   }
   const mapped = mapDafterStatus(payload.status, payload.dafter_status);
   if (!mapped) {
     await recordFailedUpdate(payload.modrator_order_id, "unsupported status mapping", parsed);
-    return json({ error: "unsupported status mapping" }, 400);
+    return json({ error: "unsupported status mapping", missing_fields: ["status", "dafter_status"] }, 400);
   }
 
   const bytes = new Uint8Array(

@@ -80,7 +80,8 @@ export interface DafterInboundWebhookPayload {
   modrator_order_id: string;
   status: DafterGeneralStatus;
   dafter_status: DafterStatus;
-  shipping_fee: number;
+  shipping_fee: number | null;
+  shipping_cost_confirmed?: boolean;
   items: Array<{ modrator_product_id: string; name: string }>;
   collected_amount: number | null;
   occurred_at: string;

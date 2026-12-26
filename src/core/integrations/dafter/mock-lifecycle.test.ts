@@ -20,9 +20,9 @@ let active: boolean;
 let regionMapped: boolean;
 let seen: Set<string>;
 let syncWrites: Array<Record<string, unknown>>;
-async function incoming(installation?: string) {
+async function incoming(installation?: string, overrides: Record<string, unknown> = {}) {
   const body = JSON.stringify({ event_type: "order.status_changed", modrator_order_id: orderId,
-    status: "delivered", dafter_status: "delivered", shipping_fee: 10, items: [{ modrator_product_id: "item", name: "منتج" }], collected_amount: 60, occurred_at: "2026-12-10T20:00:00Z" });
+    status: "delivered", dafter_status: "delivered", shipping_fee: 10, items: [{ modrator_product_id: "item", name: "منتج" }], collected_amount: 60, occurred_at: "2026-12-10T20:00:00Z", ...overrides });
   return new Request("https://example.test/api/public/integrations/dafter/webhook", { method: "POST", body,
     headers: { "x-modrator-signature": await createDafterSignature(body, secret),
       ...(installation === undefined ? {} : { "x-dafter-installation-id": installation }) } });
@@ -94,7 +94,19 @@ describe("Dafter complete mocked lifecycle", () => {
         "x-dafter-installation-id": installationId },
     }));
     expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ missing_fields: ["items[0].name"] });
     expect(syncWrites).toContainEqual(expect.objectContaining({ p_order_id: orderId, p_status: "update_failed", p_app: "Dafter" }));
+  });
+
+  it("returns the missing shipping field for a signed callback without fee confirmation", async () => {
+    const response = await handleDafterWebhook(await incoming(undefined, { shipping_fee: undefined }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ missing_fields: ["shipping_fee"] });
+  });
+
+  it("accepts a signed callback confirming shipping is not charged", async () => {
+    const response = await handleDafterWebhook(await incoming(undefined, { shipping_fee: null, shipping_cost_confirmed: false }));
+    expect(response.status).toBe(200);
   });
 
   it("deduplicates a repeated signed callback without writing twice", async () => {

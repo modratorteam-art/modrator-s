@@ -24,4 +24,17 @@ describe("Dafter safe rejection messages", () => {
   it("identifies missing receiver setup without suggesting bypassing security", () => {
     expect(dafterRejectionMessage(503, '{"error":"webhook_not_configured"}')).toContain("لم يجهز حماية استقبال الطلبات");
   });
+  it("translates only allowed missing fields in a Dafter 422 validation error", () => {
+    const message = dafterRejectionMessage(422, JSON.stringify({ error: "validation_error", missing_fields: [
+      "modrator_order_id", "items[0].modrator_product_id", "financials.total_cod_amount",
+    ] }));
+    expect(message).toBe("رفض Dafter الطلب بسبب نقص أو بطلان الحقول التالية: معرّف الطلب، معرّف المنتج في البند #1، الإجمالي شامل الشحن.");
+  });
+  it("does not reflect unknown or private missing-field strings", () => {
+    const message = dafterRejectionMessage(422, JSON.stringify({ error: "validation_error", missing_fields: [
+      "unknown_secret", "private-test-content",
+    ] }));
+    expect(message).toBe("رفض Dafter الطلب برمز HTTP 422");
+    expect(message).not.toContain("private-test-content");
+  });
 });

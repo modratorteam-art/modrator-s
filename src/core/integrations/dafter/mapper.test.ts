@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  DafterPayloadValidationError,
   mapDafterStatus,
   parseDafterInboundWebhookPayload,
   toDafterOutboundOrderPayload,
@@ -125,15 +126,42 @@ describe("Dafter mapper", () => {
   });
 
   it.each([
-    ["missing or unsupported status", { status: undefined }],
-    ["missing shipping fee", { shipping_fee: undefined }],
-    ["null shipping fee", { shipping_fee: null }],
-    ["negative shipping fee", { shipping_fee: -1 }],
-    ["missing order id", { modrator_order_id: " " }],
-    ["missing product id", { items: [{ name: "منتج" }] }],
-    ["missing product name", { items: [{ modrator_product_id: "p-1" }] }],
-  ])("rejects inbound webhook with %s", (_name, change) => {
-    expect(() => parseDafterInboundWebhookPayload({ ...inbound, ...change })).toThrow();
+    ["missing or unsupported status", { status: undefined }, ["status", "dafter_status"]],
+    ["missing shipping fee", { shipping_fee: undefined }, ["shipping_fee"]],
+    ["null shipping fee", { shipping_fee: null }, ["shipping_fee"]],
+    ["confirmed null shipping fee", { shipping_fee: null, shipping_cost_confirmed: true }, ["shipping_fee"]],
+    ["negative shipping fee", { shipping_fee: -1 }, ["shipping_fee"]],
+    ["missing order id", { modrator_order_id: " " }, ["modrator_order_id"]],
+    ["missing product id", { items: [{ name: "منتج" }] }, ["items[0].modrator_product_id"]],
+    ["missing product name", { items: [{ modrator_product_id: "p-1" }] }, ["items[0].name"]],
+  ])("rejects inbound webhook with %s", (_name, change, fields) => {
+    try {
+      parseDafterInboundWebhookPayload({ ...inbound, ...change });
+      throw new Error("expected payload validation to fail");
+    } catch (error) {
+      expect(error).toBeInstanceOf(DafterPayloadValidationError);
+      expect((error as DafterPayloadValidationError).missingFields).toEqual(fields);
+    }
+  });
+
+  it.each([
+    ["explicit null", { shipping_fee: null }],
+    ["omitted", { shipping_fee: undefined }],
+  ])("accepts %s shipping fee only when confirmed as not charged", (_name, fee) => {
+    const parsed = parseDafterInboundWebhookPayload({ ...inbound, ...fee, shipping_cost_confirmed: false });
+    expect(parsed.shipping_fee).toBeNull();
+    expect(parsed.shipping_cost_confirmed).toBe(false);
+  });
+
+  it("rejects a non-boolean shipping cost confirmation", () => {
+    expect(() => parseDafterInboundWebhookPayload({ ...inbound, shipping_cost_confirmed: "false" }))
+      .toThrowError(expect.objectContaining({ missingFields: ["shipping_cost_confirmed"] }));
+  });
+
+  it("accepts Golden Payload ب with a confirmed shipping fee", () => {
+    const parsed = parseDafterInboundWebhookPayload({ ...inbound, shipping_fee: 50, shipping_cost_confirmed: true });
+    expect(parsed.shipping_fee).toBe(50);
+    expect(parsed.shipping_cost_confirmed).toBe(true);
   });
 
   it("rejects orders with no persisted order items instead of inventing item data", () => {
