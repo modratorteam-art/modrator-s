@@ -85,7 +85,7 @@ describe("Dafter complete mocked lifecycle", () => {
     expect(callback.status).toBe(200);
     expect(currentOrder).toMatchObject({ status: "delivered", collected_amount: 60, status_source: "dafter" });
   });
-  it("records update_failed for a signed payload missing the required product name", async () => {
+  it("accepts a signed partial update whose optional item name is absent", async () => {
     const body = JSON.stringify({ event_type: "order.status_changed", modrator_order_id: orderId,
       status: "delivered", dafter_status: "delivered", shipping_fee: 10,
       items: [{ modrator_product_id: "item" }], collected_amount: null, occurred_at: null });
@@ -93,15 +93,13 @@ describe("Dafter complete mocked lifecycle", () => {
       method: "POST", body, headers: { "x-modrator-signature": await createDafterSignature(body, secret),
         "x-dafter-installation-id": installationId },
     }));
-    expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ missing_fields: ["items[0].name"] });
-    expect(syncWrites).toContainEqual(expect.objectContaining({ p_order_id: orderId, p_status: "update_failed", p_app: "Dafter" }));
+    expect(response.status).toBe(200);
+    expect(syncWrites).not.toContainEqual(expect.objectContaining({ p_order_id: orderId, p_status: "update_failed", p_app: "Dafter" }));
   });
 
-  it("returns the missing shipping field for a signed callback without fee confirmation", async () => {
+  it("accepts an omitted shipping field in a signed partial callback", async () => {
     const response = await handleDafterWebhook(await incoming(undefined, { shipping_fee: undefined }));
-    expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ missing_fields: ["shipping_fee"] });
+    expect(response.status).toBe(200);
   });
 
   it("accepts a signed callback confirming shipping is not charged", async () => {

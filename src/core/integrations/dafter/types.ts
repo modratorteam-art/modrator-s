@@ -1,13 +1,18 @@
 export type DafterOutboundEvent = "order.created" | "order.updated" | "order.cancelled";
 
 export type ModratorOrderStatus =
-  "shipped" | "delivered" | "partially_delivered" | "returned" | "cancelled";
+  | "pending" | "confirmed" | "review" | "deferred" | "shipped" | "delivered"
+  | "partially_delivered" | "partially_returned" | "returned" | "cancelled" | "redispatch";
 
 export type DafterStatus =
-  "assigned" | "delivered" | "returned_partial" | "returned_full" | "cancelled";
+  | "new" | "confirmed" | "review" | "postponed" | "assigned" | "received" | "delivered"
+  | "partially_delivered" | "returned_partial" | "returned_full" | "cancelled" | "redispatch";
 
 export type DafterGeneralStatus =
-  "in_delivery" | "delivered" | "partially_delivered" | "returned" | "cancelled";
+  | "pending" | "new" | "confirmed" | "review" | "deferred" | "postponed" | "in_delivery"
+  | "shipped" | "delivered" | "partially_delivered" | "partially_returned" | "returned" | "cancelled" | "redispatch";
+
+export type DafterInboundEventType = "order.created" | "order.updated" | "order.cancelled" | "order.status_changed";
 
 export type OrderSyncStatus =
   | "send_succeeded"
@@ -18,6 +23,8 @@ export type OrderSyncStatus =
 export interface DafterOutboundOrderPayload {
   event: DafterOutboundEvent;
   modrator_order_id: string;
+  status?: ModratorOrderStatus;
+  notes?: string | null;
   delivery_zone_id: string | null;
   customer: {
     name: string | null;
@@ -76,15 +83,25 @@ export type DafterOrderSnapshot = {
 };
 
 export interface DafterInboundWebhookPayload {
-  event_type: "order.status_changed";
+  event_type: DafterInboundEventType;
   modrator_order_id: string;
-  status: DafterGeneralStatus;
-  dafter_status: DafterStatus;
-  shipping_fee: number | null;
+  status?: DafterGeneralStatus | null;
+  dafter_status?: DafterStatus | null;
+  shipping_fee?: number | null;
   shipping_cost_confirmed?: boolean;
-  items: Array<{ modrator_product_id: string; name: string }>;
-  collected_amount: number | null;
+  items?: Array<{
+    modrator_product_id: string;
+    name?: string;
+    quantity?: number;
+    unit_price?: number | null;
+    cost_price?: number | null;
+    variant_id?: string | null;
+  }>;
+  collected_amount?: number | null;
   occurred_at: string;
+  customer?: { name?: string | null; phone?: string | null; city?: string | null; address?: string | null };
+  financials?: { items_subtotal?: number | null; total_cod_amount?: number | null; shipping_fee?: number | null };
+  notes?: string | null;
   installation_id?: string;
   event_id?: string;
   idempotency_key?: string;
@@ -93,6 +110,8 @@ export interface DafterInboundWebhookPayload {
 export interface DafterOrderSource {
   id: string;
   reference: string | null;
+  status?: string;
+  notes?: string | null;
   delivery_zone_id?: string | null;
   total: number | string | null;
   subtotal: number | string | null;

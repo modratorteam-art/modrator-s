@@ -30,7 +30,8 @@ describe("Dafter queue and order-update database functions", () => {
       create role anon;
       create role authenticated;
       create role service_role;
-      create type public.order_status as enum ('pending','shipped','delivered','partially_delivered','returned','cancelled');
+      create type public.order_status as enum ('pending','confirmed','review','deferred','shipped','delivered','partially_delivered','partially_returned','returned','cancelled');
+      create type public.workspace_role as enum ('owner','admin','member');
       create table public.workspaces(id uuid primary key, owner_id uuid not null);
       create table public.orders(
         id uuid primary key,
@@ -40,7 +41,10 @@ describe("Dafter queue and order-update database functions", () => {
         collected_amount numeric,
         dafter_occurred_at timestamptz,
         status_source text,
-        status_updated_at timestamptz
+        status_updated_at timestamptz,
+        total numeric, subtotal numeric, shipping_amount numeric, recipient_name text, phone text,
+        shipping_address text, shipping_city text, notes text,
+        last_sync_status text, last_sync_app text, last_sync_at timestamptz, last_sync_error text
       );
       create table public.oauth_connections(
         id uuid primary key,
@@ -66,14 +70,26 @@ describe("Dafter queue and order-update database functions", () => {
         occurred_at timestamptz,
         payload_hash text,
         payload jsonb,
-        received_at timestamptz default now()
+        received_at timestamptz default now(), event_id uuid, idempotency_key text
       );
+      create table public.order_items(
+        id uuid primary key default gen_random_uuid(), order_id uuid, workspace_id uuid, item_id uuid,
+        variant_id uuid, quantity integer, unit_price numeric, unit_cost numeric, item_name text
+      );
+      create table public.dafter_item_mappings(
+        id uuid primary key default gen_random_uuid(), workspace_id uuid, modrator_item_id uuid,
+        modrator_variant_id uuid, dafter_product_id text, dafter_variant_id text
+      );
+      create function public.has_workspace_role(_ws uuid,_user uuid,_roles public.workspace_role[])
+      returns boolean language sql stable as $$ select exists(select 1 from public.workspaces w where w.id=_ws and w.owner_id=_user and 'owner'::public.workspace_role=any(_roles)) $$;
+
     `);
     const migrationPath = resolve(
       process.cwd(),
       "supabase/migrations/20261210170000_dafter_worker_and_order_update.sql",
     );
     await db.exec(await readFile(migrationPath, "utf8"));
+    await db.exec(await readFile(resolve(process.cwd(), "supabase/migrations/20261226060000_dafter_bidirectional_sync_v2.sql"), "utf8"));
     await db.query("insert into public.workspaces(id,owner_id) values ($1,$2),($3,$4)", [
       WORKSPACE_A,
       OWNER_A,
@@ -209,6 +225,28 @@ describe("Dafter queue and order-update database functions", () => {
       [HASH_A],
     );
     expect(count.rows[0]?.count).toBe(1);
+  });
+
+
+  it("applies v3 partial fields in the worker test schema while leaving retry/DLQ behavior unchanged", async () => {
+    await db.query(
+      "insert into public.dafter_workspace_installations(id,workspace_id,user_id,status) values ($1,$2,$3,'active')",
+      [INSTALL_A, WORKSPACE_A, OWNER_A],
+    );
+    await db.query(
+      "insert into public.oauth_connections(id,user_id,provider,status) values (gen_random_uuid(),$1,'dafter','connected')",
+      [OWNER_A],
+    );
+    await db.query("update public.orders set status='returned',status_updated_at=null,total=42,subtotal=32,shipping_amount=10,recipient_name='قديم',notes='قديم' where id=$1", [ORDER_A]);
+    const raw = { event_type: "order.updated", installation_id: INSTALL_A, customer: { name: "جديد" }, notes: "حديث" };
+    await db.query(
+      "select public.apply_dafter_order_event_v3($1,'redispatch','redispatch',null,'2026-12-12T10:00:00Z',$2,$3::jsonb)",
+      [ORDER_A, "c".repeat(64), JSON.stringify(raw)],
+    );
+    const order = await db.query<{ status: string; total: string; subtotal: string; shipping_amount: string; recipient_name: string; notes: string }>(
+      "select status,total,subtotal,shipping_amount,recipient_name,notes from public.orders where id=$1 limit 1", [ORDER_A],
+    );
+    expect(order.rows[0]).toEqual({ status: "redispatch", total: "42", subtotal: "32", shipping_amount: "10", recipient_name: "جديد", notes: "حديث" });
   });
 
   it("rejects an order whose workspace has no active Dafter binding", async () => {

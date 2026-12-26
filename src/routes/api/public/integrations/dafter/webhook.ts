@@ -86,8 +86,9 @@ export async function handleDafterWebhook(request: Request): Promise<Response> {
       400,
     );
   }
+  const hasStatus = payload.status != null || payload.dafter_status != null;
   const mapped = mapDafterStatus(payload.status, payload.dafter_status);
-  if (!mapped) {
+  if (hasStatus && !mapped) {
     await recordFailedUpdate(payload.modrator_order_id, "unsupported status mapping", parsed);
     return json({ error: "unsupported status mapping", missing_fields: ["status", "dafter_status"] }, 400);
   }
@@ -122,10 +123,10 @@ export async function handleDafterWebhook(request: Request): Promise<Response> {
     if (!installation) return json({ error: "installation does not match order workspace" }, 403);
   }
 
-  const { data: applied, error: applyError } = await db.rpc("apply_dafter_order_status_update_v2", {
+  const { data: applied, error: applyError } = await db.rpc("apply_dafter_order_event_v3", {
     p_order_id: order.id,
-    p_status: mapped.status,
-    p_dafter_status: mapped.dafter_status,
+    p_status: mapped?.status ?? null,
+    p_dafter_status: mapped?.dafter_status ?? null,
     p_collected_amount: payload.collected_amount,
     p_occurred_at: payload.occurred_at,
     p_payload_hash: payloadHash,

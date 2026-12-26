@@ -25,6 +25,10 @@ export const ORDER_STATUS: Record<string, string> = {
   returned: "مرتجع",
   partially_delivered: "استلام جزئى",
   deferred: "مؤجل",
+  confirmed: "مؤكد",
+  review: "قيد المراجعة",
+  partially_returned: "مرتجع جزئي",
+  redispatch: "إعادة التشغيل",
 };
 export const BOOKING_STATUS: Record<string, string> = {
   pending: "قيد الانتظار", confirmed: "مؤكد", completed: "مكتمل", cancelled: "ملغي", no_show: "لم يحضر",

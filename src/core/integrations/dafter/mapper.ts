@@ -10,18 +10,42 @@ import type {
   DafterOrderEnvelope,
 } from "./types";
 
-const STATUS_MAP: Record<
-  string,
-  { dafterStatus: DafterStatus; modratorStatus: ModratorOrderStatus }
-> = {
+const STATUS_MAP: Record<string, { dafterStatus: DafterStatus; modratorStatus: ModratorOrderStatus }> = {
+  "pending:new": { dafterStatus: "new", modratorStatus: "pending" },
+  "new:new": { dafterStatus: "new", modratorStatus: "pending" },
+  "confirmed:confirmed": { dafterStatus: "confirmed", modratorStatus: "confirmed" },
+  "review:review": { dafterStatus: "review", modratorStatus: "review" },
+  "deferred:postponed": { dafterStatus: "postponed", modratorStatus: "deferred" },
   "in_delivery:assigned": { dafterStatus: "assigned", modratorStatus: "shipped" },
+  "shipped:assigned": { dafterStatus: "assigned", modratorStatus: "shipped" },
+  "in_delivery:received": { dafterStatus: "received", modratorStatus: "shipped" },
+  "shipped:received": { dafterStatus: "received", modratorStatus: "shipped" },
   "delivered:delivered": { dafterStatus: "delivered", modratorStatus: "delivered" },
-  "partially_delivered:returned_partial": {
-    dafterStatus: "returned_partial",
-    modratorStatus: "partially_delivered",
-  },
+  "partially_delivered:returned_partial": { dafterStatus: "returned_partial", modratorStatus: "partially_delivered" },
+  "partially_delivered:partially_delivered": { dafterStatus: "partially_delivered", modratorStatus: "partially_delivered" },
+  "partially_returned:returned_partial": { dafterStatus: "returned_partial", modratorStatus: "partially_returned" },
   "returned:returned_full": { dafterStatus: "returned_full", modratorStatus: "returned" },
   "cancelled:cancelled": { dafterStatus: "cancelled", modratorStatus: "cancelled" },
+  "redispatch:redispatch": { dafterStatus: "redispatch", modratorStatus: "redispatch" },
+};
+
+const SINGLE_STATUS_MAP: Record<string, { dafterStatus: DafterStatus; modratorStatus: ModratorOrderStatus }> = {
+  pending: { dafterStatus: "new", modratorStatus: "pending" },
+  new: { dafterStatus: "new", modratorStatus: "pending" },
+  confirmed: { dafterStatus: "confirmed", modratorStatus: "confirmed" },
+  review: { dafterStatus: "review", modratorStatus: "review" },
+  deferred: { dafterStatus: "postponed", modratorStatus: "deferred" },
+  postponed: { dafterStatus: "postponed", modratorStatus: "deferred" },
+  shipped: { dafterStatus: "assigned", modratorStatus: "shipped" },
+  assigned: { dafterStatus: "assigned", modratorStatus: "shipped" },
+  received: { dafterStatus: "received", modratorStatus: "shipped" },
+  delivered: { dafterStatus: "delivered", modratorStatus: "delivered" },
+  partially_delivered: { dafterStatus: "partially_delivered", modratorStatus: "partially_delivered" },
+  partially_returned: { dafterStatus: "returned_partial", modratorStatus: "partially_returned" },
+  returned: { dafterStatus: "returned_full", modratorStatus: "returned" },
+  returned_full: { dafterStatus: "returned_full", modratorStatus: "returned" },
+  cancelled: { dafterStatus: "cancelled", modratorStatus: "cancelled" },
+  redispatch: { dafterStatus: "redispatch", modratorStatus: "redispatch" },
 };
 
 const amount = (value: number | string | null | undefined): number => {
@@ -36,10 +60,18 @@ function roundMoney(value: number): number {
 }
 
 export function mapDafterStatus(
-  status: string,
-  dafterStatus: string,
+  status?: string | null,
+  dafterStatus?: string | null,
 ): { status: ModratorOrderStatus; dafter_status: DafterStatus } | null {
-  const mapped = STATUS_MAP[`${status}:${dafterStatus}`];
+  const hasStatus = typeof status === "string" && status.length > 0;
+  const hasDafterStatus = typeof dafterStatus === "string" && dafterStatus.length > 0;
+  const mapped = hasStatus && hasDafterStatus
+    ? STATUS_MAP[`${status}:${dafterStatus}`]
+    : hasStatus
+      ? SINGLE_STATUS_MAP[status]
+      : hasDafterStatus
+        ? SINGLE_STATUS_MAP[dafterStatus]
+        : undefined;
   return mapped ? { status: mapped.modratorStatus, dafter_status: mapped.dafterStatus } : null;
 }
 
@@ -81,8 +113,11 @@ export function toDafterOutboundOrderPayload(
     event,
     modrator_order_id: order.id,
     delivery_zone_id: dafterDeliveryZoneId,
+    ...(["pending", "confirmed", "review", "deferred", "shipped", "delivered", "partially_delivered", "partially_returned", "returned", "cancelled", "redispatch"].includes(order.status ?? "")
+      ? { status: order.status as ModratorOrderStatus } : {}),
+    ...(order.notes !== undefined ? { notes: order.notes } : {}),
     customer: {
-      name: customer?.name ?? order.recipient_name,
+      name: order.recipient_name?.trim() || customer?.name || null,
       phone: customer?.phone ?? order.phone,
       alternate_phone: customer?.alternate_phone ?? null,
       governorate: customer?.governorate ?? null,
@@ -101,8 +136,8 @@ export function toDafterOutboundOrderPayload(
 }
 
 /**
- * Dafter's receiver treats optional fields as "absent or valid": an explicit null is rejected (HTTP 422).
- * Each item also needs unit_price and a product identity. Nulls are dropped, never invented.
+ * Contract v2 preserves explicitly supplied nullable financial and business fields;
+ * outbound snapshots prune null values only where the receiver's order contract is additive.
  */
 export function toReceiverContract<T extends DafterOutboundOrderPayload>(payload: T): T {
   const prune = <O extends object>(o: O): O =>
@@ -152,57 +187,154 @@ export function parseDafterInboundWebhookPayload(value: unknown): DafterInboundW
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new DafterPayloadValidationError("حمولة Dafter غير صالحة");
   const payload = value as Record<string, unknown>;
-  if (payload["event_type"] !== "order.status_changed")
+  const rawEventType = payload["event_type"] ?? payload["event"];
+  const eventTypes = ["order.created", "order.updated", "order.cancelled", "order.status_changed"] as const;
+  if (typeof rawEventType !== "string" || !eventTypes.includes(rawEventType as typeof eventTypes[number])
+    || (payload["event_type"] !== undefined && payload["event"] !== undefined && payload["event_type"] !== payload["event"]))
     throw new DafterPayloadValidationError("نوع حدث Dafter غير مدعوم", ["event_type"]);
+  const eventType = rawEventType as DafterInboundWebhookPayload["event_type"];
   const id = payload["modrator_order_id"];
-  const status = payload["status"];
-  const dafterStatus = payload["dafter_status"];
   if (typeof id !== "string" || !id.trim() || id.trim().length > 200)
     throw new DafterPayloadValidationError("رقم الطلب المرجعي غير صالح", ["modrator_order_id"]);
-  if (typeof status !== "string" || typeof dafterStatus !== "string" || !mapDafterStatus(status, dafterStatus))
-    throw new DafterPayloadValidationError("حالة Dafter غير مدعومة أو غير متوافقة", ["status", "dafter_status"]);
 
-  const financials = payload["financials"] && typeof payload["financials"] === "object" && !Array.isArray(payload["financials"])
-    ? payload["financials"] as Record<string, unknown> : undefined;
-  const shippingCostConfirmed = payload["shipping_cost_confirmed"];
-  if (shippingCostConfirmed !== undefined && typeof shippingCostConfirmed !== "boolean")
+  const financials = payload["financials"];
+  if (financials !== undefined && (!financials || typeof financials !== "object" || Array.isArray(financials)))
+    throw new DafterPayloadValidationError("البيانات المالية غير صالحة", ["financials"]);
+  const financialRecord = financials as Record<string, unknown> | undefined;
+  const validateMoney = (record: Record<string, unknown> | undefined, key: string, path: string) => {
+    if (record && Object.prototype.hasOwnProperty.call(record, key)) {
+      const value = record[key];
+      if (value !== null && (typeof value !== "number" || !Number.isFinite(value) || value < 0))
+        throw new DafterPayloadValidationError("قيمة مالية غير صالحة", [path]);
+    }
+  };
+  validateMoney(financialRecord, "items_subtotal", "financials.items_subtotal");
+  validateMoney(financialRecord, "total_cod_amount", "financials.total_cod_amount");
+  validateMoney(payload, "subtotal", "subtotal");
+  validateMoney(payload, "total", "total");
+  if (eventType === "order.created") {
+    if (!financialRecord || typeof financialRecord["total_cod_amount"] !== "number"
+      || !Number.isFinite(financialRecord["total_cod_amount"] as number) || (financialRecord["total_cod_amount"] as number) < 0)
+      throw new DafterPayloadValidationError("الإجمالي شامل الشحن مطلوب", ["financials.total_cod_amount"]);
+    if (!Array.isArray(payload["items"]) || payload["items"].length === 0)
+      throw new DafterPayloadValidationError("بنود الطلب مطلوبة", ["items"]);
+  }
+
+  const shippingConfirmed = payload["shipping_cost_confirmed"];
+  if (shippingConfirmed !== undefined && typeof shippingConfirmed !== "boolean")
     throw new DafterPayloadValidationError("قيمة تأكيد سعر الشحن غير صالحة", ["shipping_cost_confirmed"]);
-  const shippingFee = payload["shipping_fee"] ?? payload["shipping_cost"] ?? payload["shipping_amount"] ?? financials?.["shipping_fee"];
-  if (shippingFee == null) {
-    if (shippingCostConfirmed !== false)
-      throw new DafterPayloadValidationError("سعر الشحن مفقود أو غير مؤكد", ["shipping_fee"]);
-  } else if (typeof shippingFee !== "number" || !Number.isFinite(shippingFee) || shippingFee < 0) {
-    throw new DafterPayloadValidationError("سعر الشحن غير صالح", ["shipping_fee"]);
+  const shippingSources: Array<[Record<string, unknown> | undefined, string, string]> = [
+    [payload, "shipping_fee", "shipping_fee"],
+    [payload, "shipping_cost", "shipping_cost"],
+    [payload, "shipping_amount", "shipping_amount"],
+    [financialRecord, "shipping_fee", "financials.shipping_fee"],
+  ];
+  let shippingFound = false;
+  let shippingFee: number | null | undefined;
+  for (const [record, key, path] of shippingSources) {
+    if (record && Object.prototype.hasOwnProperty.call(record, key)) {
+      shippingFound = true;
+      const value = record[key];
+      if (value === null) {
+        if (shippingConfirmed !== false)
+          throw new DafterPayloadValidationError("سعر الشحن مفقود أو غير مؤكد", [path]);
+        shippingFee = null;
+      } else if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+        throw new DafterPayloadValidationError("سعر الشحن غير صالح", [path]);
+      } else shippingFee = value;
+      break;
+    }
+  }
+  if (shippingConfirmed === true && (!shippingFound || shippingFee == null))
+    throw new DafterPayloadValidationError("سعر الشحن غير موجود رغم تأكيده", ["shipping_fee"]);
+
+  const statusValue = payload["status"];
+  const dafterStatusValue = payload["dafter_status"];
+  const hasStatus = statusValue !== undefined && statusValue !== null;
+  const hasDafterStatus = dafterStatusValue !== undefined && dafterStatusValue !== null;
+  let mappedStatus: ReturnType<typeof mapDafterStatus> = null;
+  if (hasStatus || hasDafterStatus) {
+    if ((hasStatus && typeof statusValue !== "string") || (hasDafterStatus && typeof dafterStatusValue !== "string"))
+      throw new DafterPayloadValidationError("حالة Dafter غير صالحة", ["status", "dafter_status"]);
+    mappedStatus = mapDafterStatus(
+      hasStatus ? statusValue as string : null,
+      hasDafterStatus ? dafterStatusValue as string : null,
+    );
+    if (!mappedStatus)
+      throw new DafterPayloadValidationError("حالة Dafter غير مدعومة أو غير متوافقة", ["status", "dafter_status"]);
   }
 
   const rawItems = payload["items"];
-  let items: Array<{ modrator_product_id: string; name: string }>;
-  const productIdKeys = ["modrator_product_id", "item_id", "product_id"];
-  const productNameKeys = ["name", "item_name", "product_name"];
+  let items: DafterInboundWebhookPayload["items"];
   if (rawItems !== undefined) {
-    if (!Array.isArray(rawItems)) throw new DafterPayloadValidationError("قائمة المنتجات غير صالحة", ["items"]);
-    if (rawItems.length === 0) throw new DafterPayloadValidationError("قائمة المنتجات فارغة", ["items"]);
+    if (!Array.isArray(rawItems) || rawItems.length === 0)
+      throw new DafterPayloadValidationError("قائمة المنتجات غير صالحة أو فارغة", ["items"]);
     items = rawItems.map((raw, index) => {
       if (!raw || typeof raw !== "object" || Array.isArray(raw))
         throw new DafterPayloadValidationError("بيانات المنتج غير صالحة", [`items[${index}]`]);
       const item = raw as Record<string, unknown>;
-      const productId = productIdKeys.map((key) => item[key]).find((v) => typeof v === "string" && v.trim());
-      const productName = productNameKeys.map((key) => item[key]).find((v) => typeof v === "string" && v.trim());
-      if (typeof productId !== "string")
+      const idKeys = ["modrator_product_id", "item_id", "product_id"];
+      let productId: string | undefined;
+      for (const key of idKeys) {
+        if (Object.prototype.hasOwnProperty.call(item, key)) {
+          if (typeof item[key] !== "string" || !(item[key] as string).trim())
+            throw new DafterPayloadValidationError("معرّف المنتج مفقود أو غير صالح", [`items[${index}].modrator_product_id`]);
+          productId ??= (item[key] as string).trim();
+        }
+      }
+      if (!productId)
         throw new DafterPayloadValidationError("معرّف المنتج مفقود", [`items[${index}].modrator_product_id`]);
-      if (typeof productName !== "string")
-        throw new DafterPayloadValidationError("اسم المنتج مفقود", [`items[${index}].name`]);
-      return { modrator_product_id: productId.trim(), name: productName.trim() };
+      const nameKey = ["name", "item_name", "product_name"].find((key) => Object.prototype.hasOwnProperty.call(item, key));
+      const nameValue = nameKey ? item[nameKey] : undefined;
+      if (nameKey && (typeof nameValue !== "string" || !nameValue.trim()))
+        throw new DafterPayloadValidationError("اسم المنتج غير صالح", [`items[${index}].name`]);
+      if (eventType === "order.created" && !productId)
+        throw new DafterPayloadValidationError("معرّف المنتج مفقود", [`items[${index}].modrator_product_id`]);
+      const result: NonNullable<DafterInboundWebhookPayload["items"]>[number] = { modrator_product_id: productId };
+      if (nameKey) result.name = (nameValue as string).trim();
+      if (item["quantity"] !== undefined) {
+        if (typeof item["quantity"] !== "number" || !Number.isSafeInteger(item["quantity"]) || item["quantity"] < 1)
+          throw new DafterPayloadValidationError("كمية الصنف غير صالحة", [`items[${index}].quantity`]);
+        result.quantity = item["quantity"];
+      }
+      for (const [key, outKey] of [["unit_price", "unit_price"], ["cost_price", "cost_price"]] as const) {
+        const amount = item[key];
+        if (amount !== undefined) {
+          if (amount !== null && (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0))
+            throw new DafterPayloadValidationError("سعر الصنف غير صالح", [`items[${index}].${key}`]);
+          result[outKey] = amount as number | null;
+        }
+      }
+      if (item["variant_id"] !== undefined) {
+        if (item["variant_id"] !== null && typeof item["variant_id"] !== "string")
+          throw new DafterPayloadValidationError("معرّف متغير الصنف غير صالح", [`items[${index}].variant_id`]);
+        result.variant_id = item["variant_id"] as string | null;
+      }
+      return result;
     });
-  } else {
-    const productId = productIdKeys.map((key) => payload[key]).find((v) => typeof v === "string" && v.trim());
-    const productName = ["product_name", "item_name"].map((key) => payload[key]).find((v) => typeof v === "string" && v.trim());
-    if (typeof productId !== "string")
-      throw new DafterPayloadValidationError("معرّف المنتج مفقود", ["items[0].modrator_product_id"]);
-    if (typeof productName !== "string")
-      throw new DafterPayloadValidationError("اسم المنتج مفقود", ["items[0].name"]);
-    items = [{ modrator_product_id: productId.trim(), name: productName.trim() }];
   }
+
+  const customerValue = payload["customer"];
+  let customer: DafterInboundWebhookPayload["customer"];
+  if (customerValue !== undefined) {
+    if (!customerValue || typeof customerValue !== "object" || Array.isArray(customerValue))
+      throw new DafterPayloadValidationError("بيانات العميل غير صالحة", ["customer"]);
+    customer = {};
+    const record = customerValue as Record<string, unknown>;
+    for (const key of ["name", "phone", "city", "address"] as const) {
+      if (record[key] !== undefined) {
+        if (record[key] !== null && typeof record[key] !== "string")
+          throw new DafterPayloadValidationError("بيانات العميل غير صالحة", [`customer.${key}`]);
+        customer[key] = record[key] as string | null;
+      }
+    }
+  }
+  for (const key of ["name", "phone", "city", "address"] as const) {
+    if (payload[key] !== undefined && payload[key] !== null && typeof payload[key] !== "string")
+      throw new DafterPayloadValidationError("بيانات العميل غير صالحة", [key]);
+  }
+  if (payload["notes"] !== undefined && payload["notes"] !== null && typeof payload["notes"] !== "string")
+    throw new DafterPayloadValidationError("ملاحظات الطلب غير صالحة", ["notes"]);
 
   const collected = payload["collected_amount"];
   if (collected != null && (typeof collected !== "number" || !Number.isFinite(collected) || collected < 0))
@@ -227,16 +359,30 @@ export function parseDafterInboundWebhookPayload(value: unknown): DafterInboundW
       throw new DafterPayloadValidationError("مفتاح الحدث غير صالح", ["idempotency_key"]);
     identity.idempotency_key = key;
   }
+
+  const normalizedFinancials: NonNullable<DafterInboundWebhookPayload["financials"]> = { ...(financialRecord as DafterInboundWebhookPayload["financials"] ?? {}) };
+  if (!Object.prototype.hasOwnProperty.call(normalizedFinancials, "items_subtotal") && Object.prototype.hasOwnProperty.call(payload, "subtotal"))
+    normalizedFinancials.items_subtotal = payload["subtotal"] as number | null;
+  if (!Object.prototype.hasOwnProperty.call(normalizedFinancials, "total_cod_amount") && Object.prototype.hasOwnProperty.call(payload, "total"))
+    normalizedFinancials.total_cod_amount = payload["total"] as number | null;
+  const normalizedCustomer: NonNullable<DafterInboundWebhookPayload["customer"]> = { ...(customer ?? {}) };
+  for (const key of ["name", "phone", "city", "address"] as const) {
+    if (!Object.prototype.hasOwnProperty.call(normalizedCustomer, key) && Object.prototype.hasOwnProperty.call(payload, key))
+      normalizedCustomer[key] = payload[key] as string | null;
+  }
+
   return {
     ...identity,
-    event_type: "order.status_changed",
+    event_type: eventType,
     modrator_order_id: id.trim(),
-    status: status as DafterGeneralStatus,
-    dafter_status: dafterStatus as DafterStatus,
-    shipping_fee: shippingFee == null ? null : shippingFee,
-    ...(typeof shippingCostConfirmed === "boolean" ? { shipping_cost_confirmed: shippingCostConfirmed } : {}),
-    items,
-    collected_amount: collected == null ? null : collected,
+    ...(mappedStatus ? { status: mappedStatus.status, dafter_status: mappedStatus.dafter_status } : {}),
+    ...(shippingFound && shippingFee !== undefined ? { shipping_fee: shippingFee } : {}),
+    ...(shippingConfirmed !== undefined ? { shipping_cost_confirmed: shippingConfirmed } : {}),
+    ...(items !== undefined ? { items } : {}),
+    ...(Object.prototype.hasOwnProperty.call(payload, "collected_amount") ? { collected_amount: collected == null ? null : collected } : {}),
     occurred_at: occurred == null ? new Date().toISOString() : occurred as string,
+    ...(Object.keys(normalizedCustomer).length ? { customer: normalizedCustomer } : {}),
+    ...(financialRecord || Object.keys(normalizedFinancials).length ? { financials: normalizedFinancials } : {}),
+    ...(payload["notes"] !== undefined ? { notes: payload["notes"] as string | null } : {}),
   };
 }

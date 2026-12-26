@@ -57,7 +57,7 @@ describe("Dafter mapper", () => {
     const payload = toDafterOutboundOrderPayload(order, "order.created", merchant);
     expect(payload.modrator_order_id).toBe(order.id);
     expect(payload.customer).toMatchObject({
-      name: "سارة أحمد",
+      name: "سارة",
       governorate: "القاهرة",
       city: "مدينة نصر",
     });
@@ -83,29 +83,40 @@ describe("Dafter mapper", () => {
     expect(payload.items[1]?.cost_price).toBeUndefined();
   });
 
-  it("maps only the five approved Dafter status pairs", () => {
-    expect(mapDafterStatus("in_delivery", "assigned")).toEqual({
-      status: "shipped",
-      dafter_status: "assigned",
-    });
-    expect(mapDafterStatus("delivered", "delivered")).toEqual({
-      status: "delivered",
-      dafter_status: "delivered",
-    });
-    expect(mapDafterStatus("partially_delivered", "returned_partial")).toEqual({
-      status: "partially_delivered",
-      dafter_status: "returned_partial",
-    });
-    expect(mapDafterStatus("returned", "returned_full")).toEqual({
-      status: "returned",
-      dafter_status: "returned_full",
-    });
-    expect(mapDafterStatus("cancelled", "cancelled")).toEqual({
-      status: "cancelled",
-      dafter_status: "cancelled",
-    });
+  it("prefers the saved recipient name and includes valid status and notes", () => {
+    const payload = toDafterOutboundOrderPayload({ ...order, recipient_name: " عادل إبراهيم ", status: "redispatch", notes: "تأكيد جديد" }, "order.updated", merchant);
+    expect(payload.customer.name).toBe("عادل إبراهيم");
+    expect(payload.status).toBe("redispatch");
+    expect(payload.notes).toBe("تأكيد جديد");
+  });
+
+  it("maps all v2 statuses in pair or single-status form", () => {
+    const pairs = [
+      ["pending", "new", "pending", "new"], ["confirmed", "confirmed", "confirmed", "confirmed"],
+      ["review", "review", "review", "review"], ["deferred", "postponed", "deferred", "postponed"],
+      ["in_delivery", "assigned", "shipped", "assigned"], ["shipped", "received", "shipped", "received"],
+      ["delivered", "delivered", "delivered", "delivered"],
+      ["partially_delivered", "returned_partial", "partially_delivered", "returned_partial"],
+      ["partially_delivered", "partially_delivered", "partially_delivered", "partially_delivered"],
+      ["partially_returned", "returned_partial", "partially_returned", "returned_partial"],
+      ["returned", "returned_full", "returned", "returned_full"],
+      ["cancelled", "cancelled", "cancelled", "cancelled"],
+      ["redispatch", "redispatch", "redispatch", "redispatch"],
+    ];
+    for (const [status, dafter, resultStatus, resultDafter] of pairs)
+      expect(mapDafterStatus(status, dafter)).toEqual({ status: resultStatus, dafter_status: resultDafter });
+    for (const [status, resultStatus, resultDafter] of [
+      ["pending", "pending", "new"], ["new", "pending", "new"], ["confirmed", "confirmed", "confirmed"],
+      ["review", "review", "review"], ["deferred", "deferred", "postponed"], ["postponed", "deferred", "postponed"],
+      ["shipped", "shipped", "assigned"], ["assigned", "shipped", "assigned"], ["received", "shipped", "received"],
+      ["delivered", "delivered", "delivered"], ["partially_delivered", "partially_delivered", "partially_delivered"],
+      ["partially_returned", "partially_returned", "returned_partial"], ["returned", "returned", "returned_full"],
+      ["returned_full", "returned", "returned_full"], ["cancelled", "cancelled", "cancelled"], ["redispatch", "redispatch", "redispatch"],
+    ]) expect(mapDafterStatus(status)).toEqual({ status: resultStatus, dafter_status: resultDafter });
+    expect(mapDafterStatus("assigned")).toEqual({ status: "shipped", dafter_status: "assigned" });
     expect(mapDafterStatus("in_delivery", "delivered")).toBeNull();
     expect(mapDafterStatus("pending", "pending")).toBeNull();
+    expect(mapDafterStatus("not-a-status")).toBeNull();
   });
 
   const inbound = {
@@ -125,16 +136,32 @@ describe("Dafter mapper", () => {
     expect(parseDafterInboundWebhookPayload({ ...inbound, occurred_at: null }).occurred_at).toMatch(/^\d{4}-/);
   });
 
+  it("requires creation total and items only for order.created", () => {
+    expect(() => parseDafterInboundWebhookPayload({ event: "order.created", modrator_order_id: "x" }))
+      .toThrowError(expect.objectContaining({ missingFields: ["financials.total_cod_amount"] }));
+    expect(() => parseDafterInboundWebhookPayload({ event_type: "order.created", modrator_order_id: "x",
+      financials: { total_cod_amount: 20 }, items: [{ name: "بدون معرف" }] }))
+      .toThrowError(expect.objectContaining({ missingFields: ["items[0].modrator_product_id"] }));
+    expect(parseDafterInboundWebhookPayload({ event_type: "order.created", modrator_order_id: "x",
+      financials: { total_cod_amount: 20 }, items: [{ item_id: "item-1" }] }).items?.[0])
+      .toEqual({ modrator_product_id: "item-1" });
+  });
+
+  it.each(["order.updated", "order.status_changed", "order.cancelled"])("accepts a minimal partial %s event", (event_type) => {
+    expect(parseDafterInboundWebhookPayload({ event_type, modrator_order_id: " MDR-1 " }))
+      .toMatchObject({ event_type, modrator_order_id: "MDR-1" });
+  });
+
   it.each([
-    ["missing or unsupported status", { status: undefined }, ["status", "dafter_status"]],
-    ["missing shipping fee", { shipping_fee: undefined }, ["shipping_fee"]],
-    ["null shipping fee", { shipping_fee: null }, ["shipping_fee"]],
-    ["confirmed null shipping fee", { shipping_fee: null, shipping_cost_confirmed: true }, ["shipping_fee"]],
-    ["negative shipping fee", { shipping_fee: -1 }, ["shipping_fee"]],
+    ["unsupported event", { event_type: "order.deleted" }, ["event_type"]],
     ["missing order id", { modrator_order_id: " " }, ["modrator_order_id"]],
+    ["unsupported status", { status: "invented" }, ["status", "dafter_status"]],
+    ["negative shipping fee", { shipping_fee: -1 }, ["shipping_fee"]],
+    ["unconfirmed null shipping fee", { shipping_fee: null }, ["shipping_fee"]],
+    ["confirmed missing shipping fee", { shipping_fee: undefined, shipping_cost_confirmed: true }, ["shipping_fee"]],
+    ["bad quantity", { items: [{ modrator_product_id: "p-1", quantity: 0 }] }, ["items[0].quantity"]],
     ["missing product id", { items: [{ name: "منتج" }] }, ["items[0].modrator_product_id"]],
-    ["missing product name", { items: [{ modrator_product_id: "p-1" }] }, ["items[0].name"]],
-  ])("rejects inbound webhook with %s", (_name, change, fields) => {
+  ])("rejects inbound payload with %s", (_name, change, fields) => {
     try {
       parseDafterInboundWebhookPayload({ ...inbound, ...change });
       throw new Error("expected payload validation to fail");
@@ -144,13 +171,11 @@ describe("Dafter mapper", () => {
     }
   });
 
-  it.each([
-    ["explicit null", { shipping_fee: null }],
-    ["omitted", { shipping_fee: undefined }],
-  ])("accepts %s shipping fee only when confirmed as not charged", (_name, fee) => {
-    const parsed = parseDafterInboundWebhookPayload({ ...inbound, ...fee, shipping_cost_confirmed: false });
+  it("accepts an explicit null shipping fee only when confirmed as not charged and preserves an omitted fee", () => {
+    const parsed = parseDafterInboundWebhookPayload({ ...inbound, shipping_fee: null, shipping_cost_confirmed: false });
     expect(parsed.shipping_fee).toBeNull();
-    expect(parsed.shipping_cost_confirmed).toBe(false);
+    expect(parseDafterInboundWebhookPayload({ event_type: "order.updated", modrator_order_id: "x" }))
+      .not.toHaveProperty("shipping_fee");
   });
 
   it("rejects a non-boolean shipping cost confirmation", () => {

@@ -278,6 +278,22 @@ const sourceLabel = (src: string) => (src === "manual" ? "تعديل يدوي" :
 
 function dafterStatusLabel(status: string): string {
   switch (status) {
+    case "new":
+    case "pending":
+      return "جديد";
+    case "confirmed":
+      return "مؤكد";
+    case "review":
+      return "قيد المراجعة";
+    case "postponed":
+    case "deferred":
+      return "مؤجل";
+    case "received":
+      return "جاري التوصيل";
+    case "partially_returned":
+      return "مرتجع جزئي";
+    case "redispatch":
+      return "إعادة التشغيل";
     case "in_delivery":
     case "assigned":
       return "جاري التوصيل";

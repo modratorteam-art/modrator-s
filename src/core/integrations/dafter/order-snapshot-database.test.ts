@@ -18,7 +18,7 @@ beforeAll(async () => {
     CREATE SCHEMA auth; GRANT USAGE ON SCHEMA auth TO authenticated;
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.user',true),'')::uuid $$;
     CREATE TYPE public.workspace_role AS ENUM ('owner','admin','member');
-    CREATE TYPE public.order_status AS ENUM ('pending','confirmed','shipped','delivered','partially_delivered','returned','cancelled');
+    CREATE TYPE public.order_status AS ENUM ('pending','confirmed','shipped','delivered','partially_delivered','returned','cancelled','review','deferred','partially_returned');
     CREATE TABLE public.workspaces(id uuid PRIMARY KEY,owner_id uuid,name text,dafter_merchant_name text,dafter_merchant_phone text);
     CREATE TABLE public.workspace_members(workspace_id uuid,user_id uuid,role public.workspace_role);
     CREATE FUNCTION public.has_workspace_role(_ws uuid,_user uuid,_roles public.workspace_role[]) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public AS $$ SELECT EXISTS(SELECT 1 FROM public.workspace_members WHERE workspace_id=_ws AND user_id=_user AND role=ANY(_roles)) $$;
@@ -30,7 +30,7 @@ beforeAll(async () => {
     CREATE TABLE public.shipping_regions(id uuid PRIMARY KEY,workspace_id uuid,dafter_delivery_zone_id text);
     CREATE TABLE public.orders(id uuid PRIMARY KEY,workspace_id uuid,status public.order_status,status_source text,status_updated_at timestamptz,dafter_status text,collected_amount numeric,dafter_occurred_at timestamptz,
       reference text,total numeric,subtotal numeric,shipping_amount numeric,discount_amount numeric,recipient_name text,phone text,shipping_address text,shipping_city text,delivery_zone_id uuid,customer_id uuid,
-      last_sync_status text,last_sync_app text,last_sync_at timestamptz,last_sync_error text);
+      last_sync_status text,last_sync_app text,last_sync_at timestamptz,last_sync_error text,notes text);
     CREATE TABLE public.order_items(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),order_id uuid,workspace_id uuid,item_id uuid,variant_id uuid,quantity integer,unit_price numeric,unit_cost numeric,item_name text,created_at timestamptz DEFAULT now());
     CREATE TABLE public.oauth_connections(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid,provider text,status text);
     CREATE TABLE public.dafter_workspace_installations(id uuid PRIMARY KEY,workspace_id uuid UNIQUE,user_id uuid,status text);
@@ -49,6 +49,7 @@ beforeAll(async () => {
     "20261211022756_fd076997-5d05-4d58-8265-6f56e10f2be1.sql",
     "20261213222118_f6b26546-fb82-4e43-abcc-06d27dde490b.sql",
     "20261225190000_dafter_sync_rules_and_order_status.sql",
+    "20261226060000_dafter_bidirectional_sync_v2.sql",
   ]) await db.exec(await readFile(resolve(process.cwd(), "supabase/migrations", file), "utf8"));
   await db.query("INSERT INTO public.workspaces(id,owner_id,name) VALUES($1,$2,'Store'),($3,$2,'Other')", [WS,OWNER,OTHER]);
   await db.query("INSERT INTO public.workspace_members VALUES($1,$2,'admin'),($1,$3,'owner')", [WS,ADMIN,OWNER]);
@@ -68,6 +69,10 @@ async function createOrder() {
 }
 async function apply(time: string, hash = "a".repeat(64), install = INSTALL, collected: number | null = 60) {
   return db.query<{ result: Record<string, unknown> }>("SELECT public.apply_dafter_order_status_update_v2($1,'delivered','delivered',$2,$3,$4,$5::jsonb) AS result",[ORDER,collected,time,hash,JSON.stringify({ event_type: "order.status_changed", installation_id: install })]);
+}
+async function applyPartial(raw: Record<string, unknown>, hash = "d".repeat(64), status: string | null = null, dafterStatus: string | null = null) {
+  const payload: Record<string, unknown> = { event_type: "order.updated", installation_id: INSTALL, ...raw };
+  return db.query<{ result: Record<string, unknown> }>("SELECT public.apply_dafter_order_event_v3($1,$2,$3,$4,$5,$6,$7::jsonb) AS result", [ORDER, status, dafterStatus, payload["collected_amount"] ?? null, payload["occurred_at"] ?? "2026-12-12T10:00:00Z", hash, JSON.stringify(payload)]);
 }
 describe("items 6–10 real SQL acceptance", () => {
   it("backfills a current complete snapshot once without rebuilding existing events", async () => {
@@ -192,6 +197,45 @@ describe("items 6–10 real SQL acceptance", () => {
     await db.query("INSERT INTO public.dafter_item_mappings(workspace_id,modrator_item_id,dafter_product_id) VALUES($1,$2,'remote-product')",[WS,ITEM]); await createOrder();
     const result = await db.query<{ remote: string }>("SELECT payload->'order'->'order_items'->0->>'dafter_product_id' AS remote FROM public.dafter_outbox_events"); expect(result.rows[0]?.remote).toBe("remote-product");
   });
+  it("applies sparse customer, financial, shipping and notes fields without clearing omitted data or order items", async () => {
+    await createOrder();
+    await db.query("UPDATE public.orders SET recipient_name='قديم',phone='0100',shipping_city='القاهرة',shipping_address='العنوان القديم',notes='ملاحظة قديمة' WHERE id=$1", [ORDER]);
+    const beforeCount = (await db.query<{ count: number }>("SELECT count(*)::int AS count FROM public.order_items WHERE order_id=$1", [ORDER])).rows[0]?.count;
+    await applyPartial({ shipping_fee: 25, customer: { name: "عادل", phone: "0111", address: "عنوان جديد" }, financials: { items_subtotal: 90 }, notes: "محدثة" });
+    const order = await db.query<{ shipping_amount: number; recipient_name: string; phone: string; shipping_city: string; shipping_address: string; notes: string; subtotal: number; total: number }>("SELECT shipping_amount,recipient_name,phone,shipping_city,shipping_address,notes,subtotal,total FROM public.orders WHERE id=$1", [ORDER]);
+    expect(order.rows[0]).toMatchObject({ shipping_amount: "25", recipient_name: "عادل", phone: "0111", shipping_city: "القاهرة", shipping_address: "عنوان جديد", notes: "محدثة", subtotal: "90", total: "60" });
+    expect((await db.query<{ count: number }>("SELECT count(*)::int AS count FROM public.order_items WHERE order_id=$1", [ORDER])).rows[0]?.count).toBe(beforeCount);
+  });
+  it("updates matched item fields without clearing omitted values or deleting unsent lines", async () => {
+    await createOrder();
+    await db.query("INSERT INTO public.order_items(order_id,workspace_id,item_id,quantity,unit_price,unit_cost,item_name) VALUES($1,$2,$3,1,15,7,'غير مرسل')", [ORDER, WS, OTHER_ITEM]);
+    await applyPartial({ items: [{ modrator_product_id: ITEM, unit_price: 12 }] });
+    const rows = await db.query<{ quantity: number; unit_price: number; item_name: string }>("SELECT quantity,unit_price,item_name FROM public.order_items WHERE order_id=$1 ORDER BY item_id LIMIT 5", [ORDER]);
+    expect(rows.rows).toEqual([{ quantity: 2, unit_price: "12", item_name: "حقيبة" }, { quantity: 1, unit_price: "15", item_name: "غير مرسل" }]);
+  });
+  it.each(["returned", "cancelled"])("allows %s to redispatch", async (from) => {
+    await createOrder();
+    await db.query("UPDATE public.orders SET status=$2::public.order_status,status_updated_at=NULL WHERE id=$1", [ORDER, from]);
+    const applied = await applyPartial({}, from === "returned" ? "f".repeat(64) : "1".repeat(64), "redispatch", "redispatch");
+    expect(applied.rows[0]?.result).toMatchObject({ updated: true });
+    expect((await db.query<{ status: string }>("SELECT status FROM public.orders WHERE id=$1", [ORDER])).rows[0]?.status).toBe("redispatch");
+  });
+  it("leaves stale partial updates untouched and never suppresses later human edits", async () => {
+    await createOrder();
+    await applyPartial({ occurred_at: "2026-12-12T10:00:00Z", notes: "new" }, "2".repeat(64));
+    const stale = await applyPartial({ occurred_at: "2026-12-12T09:00:00Z", notes: "stale" }, "3".repeat(64));
+    expect(stale.rows[0]?.result).toMatchObject({ updated: false, reason: "stale_event" });
+    expect((await db.query<{ notes: string }>("SELECT notes FROM public.orders WHERE id=$1", [ORDER])).rows[0]?.notes).toBe("new");
+    const before = (await db.query<{ count: number }>("SELECT count(*)::int AS count FROM public.dafter_outbox_events WHERE order_id=$1", [ORDER])).rows[0]?.count ?? 0;
+    await db.query("UPDATE public.orders SET notes='human edit' WHERE id=$1", [ORDER]);
+    const after = (await db.query<{ count: number }>("SELECT count(*)::int AS count FROM public.dafter_outbox_events WHERE order_id=$1", [ORDER])).rows[0]?.count ?? 0;
+    expect(after).toBe(before + 1);
+  });
+  it("limits v3 execution to service_role", async () => {
+    const result = await db.query<{ service: boolean; authenticated: boolean }>("SELECT has_function_privilege('service_role','public.apply_dafter_order_event_v3(uuid,text,text,numeric,timestamptz,text,jsonb)','EXECUTE') AS service, has_function_privilege('authenticated','public.apply_dafter_order_event_v3(uuid,text,text,numeric,timestamptz,text,jsonb)','EXECUTE') AS authenticated");
+    expect(result.rows[0]).toEqual({ service: true, authenticated: false });
+  });
+
   it("does not allow authenticated callers to write transport rows", async () => {
     await db.exec("SET ROLE authenticated");
     await expect(db.query("INSERT INTO public.dafter_outbox_events(workspace_id,order_id,event_type,idempotency_key) VALUES($1,$2,'order.created','key')",[WS,ORDER])).rejects.toThrow("permission denied");
