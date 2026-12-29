@@ -173,53 +173,84 @@ export const getDafterDeliveryWorkspaceSetup = createServerFn({ method: "GET" })
     const db = await oauthDb();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const admin = db as any;
-    const [connection, installation, governorates, zones, shippingRegions] = await Promise.all([
-      db
-        .from("oauth_connections")
-        .select("scopes,status,remote_account_label")
-        .eq("user_id", context.userId)
-        .eq("provider", "dafter")
-        .maybeSingle(),
-      admin
-        .from("dafter_workspace_installations")
-        .select(
-          "id,status,created_at,initial_sync_offset,initial_sync_complete,initial_sync_updated_at",
-        )
-        .eq("workspace_id", data.workspaceId)
-        .maybeSingle(),
-      admin
-        .from("dafter_governorates")
-        .select("id,dafter_governorate_id,name,is_active,version,source_updated_at")
-        .eq("workspace_id", data.workspaceId)
-        .order("name")
-        .limit(500),
-      admin
-        .from("dafter_delivery_zones")
-        .select(
-          "id,dafter_delivery_zone_id,dafter_governorate_id,governorate_id,name,is_active,version,source_updated_at",
-        )
-        .eq("workspace_id", data.workspaceId)
-        .order("name")
-        .limit(2000),
-      admin
-        .from("shipping_regions")
-        .select("id,name,dafter_delivery_zone_id")
-        .eq("workspace_id", data.workspaceId)
-        .order("name")
-        .limit(1000),
-    ]);
+    const [connection, installation, governorates, zones, shippingRegions, outbox, inbound] =
+      await Promise.all([
+        db
+          .from("oauth_connections")
+          .select("scopes,status,remote_account_label")
+          .eq("user_id", context.userId)
+          .eq("provider", "dafter")
+          .maybeSingle(),
+        admin
+          .from("dafter_workspace_installations")
+          .select(
+            "id,status,created_at,initial_sync_offset,initial_sync_complete,initial_sync_updated_at",
+          )
+          .eq("workspace_id", data.workspaceId)
+          .maybeSingle(),
+        admin
+          .from("dafter_governorates")
+          .select("id,dafter_governorate_id,name,is_active,version,source_updated_at")
+          .eq("workspace_id", data.workspaceId)
+          .order("name")
+          .limit(500),
+        admin
+          .from("dafter_delivery_zones")
+          .select(
+            "id,dafter_delivery_zone_id,dafter_governorate_id,governorate_id,name,is_active,version,source_updated_at",
+          )
+          .eq("workspace_id", data.workspaceId)
+          .order("name")
+          .limit(2000),
+        admin
+          .from("shipping_regions")
+          .select("id,name,dafter_delivery_zone_id")
+          .eq("workspace_id", data.workspaceId)
+          .order("name")
+          .limit(1000),
+        admin
+          .from("dafter_outbox_events")
+          .select("status,sent_at")
+          .eq("workspace_id", data.workspaceId)
+          .limit(5000),
+        admin
+          .from("dafter_inbound_events")
+          .select("created_at")
+          .eq("workspace_id", data.workspaceId)
+          .order("created_at", { ascending: false })
+          .limit(1),
+      ]);
     if (
       connection.error ||
       installation.error ||
       governorates.error ||
       zones.error ||
-      shippingRegions.error
+      shippingRegions.error ||
+      outbox.error ||
+      inbound.error
     ) {
       throw new Error("تعذر تحميل إعداد مزامنة المناطق");
     }
     const scopes = (connection.data?.scopes ?? []) as string[];
+    const outboxRows = (outbox.data ?? []) as Array<{ status: string; sent_at: string | null }>;
+    const outboxSummary = {
+      pending: outboxRows.filter((row) => row.status === "pending").length,
+      failed: outboxRows.filter((row) => row.status === "failed").length,
+      dead_letter: outboxRows.filter((row) => row.status === "dead_letter").length,
+      sent: outboxRows.filter((row) => row.status === "sent").length,
+      lastSentAt:
+        outboxRows
+          .map((row) => row.sent_at)
+          .filter(Boolean)
+          .sort()
+          .at(-1) ?? null,
+      lastInboundAt: (inbound.data?.[0] as { created_at?: string } | undefined)?.created_at ?? null,
+    };
     return {
       connected: connection.data?.status === "connected",
+      connectionMismatch:
+        installation.data?.status === "active" && connection.data?.status !== "connected",
+      outboxSummary,
       hasDeliveryScope: scopes.includes("delivery_catalog:read"),
       hasOrdersScope: hasDafterOrderWriteScope(scopes),
       accountLabel: connection.data?.remote_account_label ?? null,

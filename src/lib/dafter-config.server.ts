@@ -149,7 +149,10 @@ export function getDafterDeliveryCatalogUrl(): URL {
   try {
     url = configured
       ? new URL(configured)
-      : new URL("/api/public/integrations/modrator/delivery-catalog", outbound || DAFTER_DEFAULT_ORIGIN);
+      : new URL(
+          "/api/public/integrations/modrator/delivery-catalog",
+          outbound || DAFTER_DEFAULT_ORIGIN,
+        );
   } catch {
     throw new Error("عنوان كتالوج Dafter غير صالح");
   }
@@ -302,6 +305,22 @@ export async function getDafterWebhookSecretStatus(): Promise<{ configured: bool
   return { configured: !!configured };
 }
 
+export class DafterProviderError extends Error {
+  readonly status: number | null;
+  readonly errorCode: string | null;
+  readonly temporary: boolean;
+  constructor(
+    message: string,
+    options: { status?: number | null; errorCode?: string | null; temporary?: boolean } = {},
+  ) {
+    super(message);
+    this.name = "DafterProviderError";
+    this.status = options.status ?? null;
+    this.errorCode = options.errorCode ?? null;
+    this.temporary = options.temporary ?? false;
+  }
+}
+
 export async function fetchProviderJson(
   url: URL,
   init: RequestInit,
@@ -311,18 +330,39 @@ export async function fetchProviderJson(
   try {
     response = await fetch(url, { ...init, signal: AbortSignal.timeout(12_000) });
   } catch {
-    throw new Error(`تعذر الاتصال بخدمة ${label}`);
+    throw new DafterProviderError(`تعذر الاتصال بخدمة ${label}`, { temporary: true });
   }
   const text = await response.text();
-  if (text.length > 32_768) throw new Error(`استجابة ${label} أكبر من الحد المسموح`);
-  let body: unknown;
+  if (text.length > 32_768)
+    throw new DafterProviderError(`استجابة ${label} أكبر من الحد المسموح`, {
+      status: response.status,
+      temporary: true,
+    });
+  let body: unknown = {};
   try {
     body = text ? JSON.parse(text) : {};
   } catch {
-    throw new Error(`استجابة ${label} ليست JSON صالحاً`);
+    throw new DafterProviderError(`استجابة ${label} ليست JSON صالحاً`, {
+      status: response.status,
+      temporary: true,
+    });
   }
+  const errorCode =
+    body &&
+    typeof body === "object" &&
+    !Array.isArray(body) &&
+    typeof (body as Record<string, unknown>)["error"] === "string"
+      ? (body as Record<string, string>)["error"]
+      : null;
+  const permanent =
+    (response.status === 400 || response.status === 401) &&
+    ["invalid_grant", "invalid_client", "unauthorized_client"].includes(errorCode ?? "");
   if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
-    throw new Error(`فشل طلب ${label} (${response.status})`);
+    throw new DafterProviderError(`فشل طلب ${label} (${response.status})`, {
+      status: response.status,
+      errorCode: errorCode ?? null,
+      temporary: !permanent,
+    });
   }
   return body as Record<string, unknown>;
 }

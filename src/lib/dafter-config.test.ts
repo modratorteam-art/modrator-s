@@ -6,7 +6,7 @@ vi.mock("@/integrations/supabase/client.server", () => ({
   supabaseAdmin: { rpc: rpcMock },
 }));
 
-import { getDafterConfig } from "@/lib/dafter-config.server";
+import { fetchProviderJson, getDafterConfig } from "@/lib/dafter-config.server";
 
 const envKeys = [
   "DAFTER_CLIENT_ID",
@@ -48,5 +48,27 @@ describe("getDafterConfig", () => {
     expect(config?.userinfoUrl.href).toBe("https://dafter.example/api/public/oauth/userinfo");
     expect(config?.revokeUrl?.href).toBe("https://dafter.example/api/public/oauth/revoke");
     expect(config?.redirectUri).toBe("https://modrator.example/oauth/callback/dafter");
+  });
+
+  it("classifies 503 refresh failures as temporary", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(new Response('{"error":"temporarily_unavailable"}', { status: 503 })),
+    );
+    await expect(
+      fetchProviderJson(new URL("https://dafter.example/token"), {}, "Dafter refresh endpoint"),
+    ).rejects.toMatchObject({ status: 503, temporary: true });
+  });
+
+  it("classifies invalid_grant as a permanent OAuth rejection", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response('{"error":"invalid_grant"}', { status: 400 })),
+    );
+    await expect(
+      fetchProviderJson(new URL("https://dafter.example/token"), {}, "Dafter refresh endpoint"),
+    ).rejects.toMatchObject({ status: 400, errorCode: "invalid_grant", temporary: false });
   });
 });

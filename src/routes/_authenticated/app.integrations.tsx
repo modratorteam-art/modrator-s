@@ -10,6 +10,7 @@ import {
   getDafterConnection,
   listGrantedOAuthApps,
   revokeGrantedOAuthApp,
+  getDafterDeliveryWorkspaceSetup,
   startDafterConnection,
 } from "@/lib/dafter-client.functions";
 import { DafterProductMappings } from "@/components/app/dafter-product-mappings";
@@ -23,7 +24,10 @@ export const Route = createFileRoute("/_authenticated/app/integrations")({
       { title: "التكاملات — Modrator" },
       { name: "description", content: "إدارة ربط حسابك الشخصي في Modrator مع التطبيقات الخارجية" },
       { property: "og:title", content: "التكاملات — Modrator" },
-      { property: "og:description", content: "ربط حساب دفتر والمنتجات وتجهيز الطلبات القديمة في مساحة عملك." },
+      {
+        property: "og:description",
+        content: "ربط حساب دفتر والمنتجات وتجهيز الطلبات القديمة في مساحة عملك.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -48,6 +52,12 @@ function PersonalIntegrations() {
   const connection = useQuery({
     queryKey: connectionQueryKey,
     queryFn: () => getDafterConnection(),
+    retry: false,
+  });
+  const deliverySetup = useQuery({
+    queryKey: ["dafter-delivery-setup", workspace?.id],
+    queryFn: () => getDafterDeliveryWorkspaceSetup({ data: { workspaceId: workspace!.id } }),
+    enabled: !!workspace,
     retry: false,
   });
   const grants = useQuery({
@@ -102,10 +112,8 @@ function PersonalIntegrations() {
                   متصل
                 </span>
               )}
-              {needsOrderScope && (
-          <p className="mt-3 text-sm text-destructive">أعد ربط الحساب للموافقة على إرسال الطلبات؛ الاتصال الحالي لا يسمح بذلك.</p>
-        )}
-        {current?.status === "expired" && (
+
+              {current?.status === "expired" && (
                 <span className="rounded-full bg-amber-500/10 px-2 py-1 text-xs text-amber-700">
                   انتهت الصلاحية
                 </span>
@@ -122,9 +130,7 @@ function PersonalIntegrations() {
                     {current.remote_account_label || "حساب Dafter"}
                   </span>
                 </p>
-                <p>
-                  تاريخ الربط: {dateLabel(current.created_at)}
-                </p>
+                <p>تاريخ الربط: {dateLabel(current.created_at)}</p>
               </div>
             )}
           </div>
@@ -134,11 +140,7 @@ function PersonalIntegrations() {
                 variant="outline"
                 disabled={disconnect.isPending}
                 onClick={() => {
-                  if (
-                    window.confirm(
-                      "هل تريد فصل حساب دافر وإيقاف المزامنة لهذا الربط؟",
-                    )
-                  )
+                  if (window.confirm("هل تريد فصل حساب دافر وإيقاف المزامنة لهذا الربط؟"))
                     disconnect.mutate();
                 }}
               >
@@ -172,15 +174,32 @@ function PersonalIntegrations() {
         )}
         {connection.data && !connection.data.configured && (
           <p className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-800">
-            الاتصال بين التطبيقين غير مجهز بعد. لا تحتاج لإدخال مفاتيح أو عناوين هنا؛ يلزم تجهيز الربط أولًا.
+            الاتصال بين التطبيقين غير مجهز بعد. لا تحتاج لإدخال مفاتيح أو عناوين هنا؛ يلزم تجهيز
+            الربط أولًا.
           </p>
         )}
         {needsOrderScope && (
-          <p className="mt-3 text-sm text-destructive">أعد ربط الحساب للموافقة على إرسال الطلبات؛ الاتصال الحالي لا يسمح بذلك.</p>
+          <p className="mt-3 text-sm text-destructive">
+            أعد ربط الحساب للموافقة على إرسال الطلبات؛ الاتصال الحالي لا يسمح بذلك.
+          </p>
         )}
         {current?.status === "expired" && (
           <p className="mt-3 text-sm text-amber-800">
             انتهت صلاحية اتصال الحساب؛ أعد ربط دافر لاستعادة المزامنة.
+          </p>
+        )}
+        {deliverySetup.data?.connectionMismatch && (
+          <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-800">
+            ربط المساحة نشط، لكن اتصال Dafter الفعلي غير متصل.
+          </p>
+        )}
+        {deliverySetup.data?.outboxSummary && (
+          <p className="mt-3 text-xs text-muted-foreground">
+            المعلّق: {deliverySetup.data.outboxSummary.pending} · الفاشل:{" "}
+            {deliverySetup.data.outboxSummary.failed} · المحجور:{" "}
+            {deliverySetup.data.outboxSummary.dead_letter} · آخر إرسال:{" "}
+            {dateLabel(deliverySetup.data.outboxSummary.lastSentAt)} · آخر تحديث وارد:{" "}
+            {dateLabel(deliverySetup.data.outboxSummary.lastInboundAt)}
           </p>
         )}
       </section>
@@ -252,7 +271,8 @@ function PersonalIntegrations() {
         )}
       </section>
       <p className="text-xs text-muted-foreground">
-        الربط يشمل بيانات الحساب ومناطق التوصيل وإرسال الطلبات ضمن الصلاحيات التي وافقت عليها، ولا يسمح بقراءة المحادثات.
+        الربط يشمل بيانات الحساب ومناطق التوصيل وإرسال الطلبات ضمن الصلاحيات التي وافقت عليها، ولا
+        يسمح بقراءة المحادثات.
       </p>
     </div>
   );

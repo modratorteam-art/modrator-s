@@ -1,5 +1,9 @@
 import { oauthDb } from "@/lib/oauth-provider.server";
-import { fetchProviderJson, getDafterConfig } from "@/lib/dafter-config.server";
+import {
+  DafterProviderError,
+  fetchProviderJson,
+  getDafterConfig,
+} from "@/lib/dafter-config.server";
 
 async function openBox(ciphertext: string, iv: string): Promise<string> {
   const { vaultOpen } = await import("@/lib/vault.server");
@@ -78,17 +82,24 @@ export async function dafterAccessTokenForUser(userId: string): Promise<string> 
       },
       "Dafter refresh endpoint",
     );
-  } catch {
+  } catch (error) {
     const fresh = await freshestAccessToken(userId, oldUpdatedAt);
     if (fresh) return fresh;
-    const db = await oauthDb();
-    await db
-      .from("oauth_connections")
-      .update({ status: "expired" })
-      .eq("id", row.id)
-      .eq("user_id", userId)
-      .eq("updated_at", oldUpdatedAt);
-    throw new Error("تعذر تجديد اتصال Dafter؛ أعد ربط الحساب");
+    const permanent =
+      error instanceof DafterProviderError &&
+      !error.temporary &&
+      ["invalid_grant", "invalid_client", "unauthorized_client"].includes(error.errorCode ?? "");
+    if (permanent) {
+      const db = await oauthDb();
+      await db
+        .from("oauth_connections")
+        .update({ status: "expired" })
+        .eq("id", row.id)
+        .eq("user_id", userId)
+        .eq("updated_at", oldUpdatedAt);
+      throw new Error("انتهت صلاحية اتصال Dafter؛ أعد ربط الحساب");
+    }
+    throw new Error("تعذر تجديد اتصال Dafter مؤقتاً؛ ستُعاد المحاولة");
   }
 
   const accessToken = typeof tokens["access_token"] === "string" ? tokens["access_token"] : "";
