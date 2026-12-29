@@ -2,6 +2,7 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
+import { flushDafterProductOutbox } from "./dafter-sync.functions";
 import { scopeKey, type Scope } from "./scope";
 
 type T = Database["public"]["Tables"];
@@ -78,7 +79,10 @@ export function useSaveItem(s: Scope) {
           .single(),
       );
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["catalog", ...scopeKey(s)] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["catalog", ...scopeKey(s)] });
+      void flushDafterProductOutbox({ data: { workspaceId: s.workspaceId } }).catch(() => null);
+    },
   });
 }
 
@@ -142,4 +146,3 @@ export function useDeleteKnowledge(s: Scope, itemId: string) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["catalog", ...scopeKey(s), itemId] }),
   });
 }
-

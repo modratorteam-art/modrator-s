@@ -10,6 +10,8 @@ type ProductSyncDb = SupabaseClient<Database>;
 
 const MAX_ATTEMPTS = 8;
 const FATAL_HTTP_STATUSES = new Set([400, 401, 403, 404, 422]);
+const MISSING_PUBLIC_IMAGE_URL_ERROR =
+  "تعذر تكوين رابط عام لصورة المنتج؛ تحقق من ضبط MODRATOR_PUBLIC_BASE_URL أو public_base_url";
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export type DafterProductOutboxEvent = {
@@ -85,29 +87,57 @@ export function getDafterProductsOutboundUrl(): string {
 }
 
 async function resolvePublicBaseOrigin(): Promise<string | null> {
-  const fromEnv = validHttpsOrigin(process.env["MODRATOR_PUBLIC_BASE_URL"]?.trim() ?? "");
+  const envValue = process.env["MODRATOR_PUBLIC_BASE_URL"]?.trim() ?? "";
+  const fromEnv = validHttpsOrigin(envValue);
   if (fromEnv) return fromEnv;
+  if (envValue) console.error("Dafter public base URL env value is invalid");
   try {
     const config = await getDafterConfig();
     const fromConfig = validHttpsOrigin(
       config?.redirectUri ? new URL(config.redirectUri).origin : "",
     );
     if (fromConfig) return fromConfig;
+    if (config?.redirectUri) console.error("Dafter public base URL redirect URI is invalid");
   } catch {
-    // The product can still sync without an image URL when no public origin is configured.
+    console.error("Dafter public base URL config lookup failed");
   }
   try {
-    const { data } = await supabaseAdmin
+    const { data, error } = await supabaseAdmin
       .from("meta_settings" as never)
       .select("public_base_url")
       .eq("id", 1)
       .maybeSingle();
-    return validHttpsOrigin(
-      (data as { public_base_url?: string | null } | null)?.public_base_url?.trim() ?? "",
-    );
+    if (error)
+      console.error("Dafter public base URL meta_settings read failed", error.code ?? "unknown");
+    const metaValue =
+      (data as { public_base_url?: string | null } | null)?.public_base_url?.trim() ?? "";
+    const fromMeta = validHttpsOrigin(metaValue);
+    if (fromMeta) return fromMeta;
+    if (metaValue) console.error("Dafter public base URL meta_settings value is invalid");
   } catch {
-    return null;
+    console.error("Dafter public base URL meta_settings read failed");
   }
+  try {
+    const { data, error } = await supabaseAdmin.rpc("get_dafter_oauth_config");
+    if (error) {
+      console.error("Dafter public base URL Vault read failed", error.code ?? "unknown");
+      return null;
+    }
+    const row = Array.isArray(data) ? data[0] : data;
+    const vaultValue =
+      row &&
+      typeof row === "object" &&
+      "public_base_url" in row &&
+      typeof row.public_base_url === "string"
+        ? row.public_base_url.trim()
+        : "";
+    const fromVault = validHttpsOrigin(vaultValue);
+    if (fromVault) return fromVault;
+    if (vaultValue) console.error("Dafter public base URL Vault value is invalid");
+  } catch {
+    console.error("Dafter public base URL Vault read failed");
+  }
+  return null;
 }
 
 export function resolveProductCoverImageUrl(
@@ -157,6 +187,9 @@ export function buildDafterProductPayload(
     event.payload.cover_image,
     publicBaseOrigin,
   );
+  if (event.payload.cover_image?.trim() && !imageUrl) {
+    throw new Error(MISSING_PUBLIC_IMAGE_URL_ERROR);
+  }
   if (imageUrl) payload.image_url = imageUrl;
   const purchasePrice = money(event.payload.purchase_price);
   if (purchasePrice !== undefined) payload.purchase_price = purchasePrice;
@@ -215,10 +248,12 @@ async function sendProductEvent(event: DafterProductOutboxEvent, db: ProductSync
     if (settled.error || settled.data !== true) throw new Error("تعذر تثبيت نجاح مزامنة المنتج");
   } catch (error) {
     const message = error instanceof Error ? error.message : "فشل إرسال المنتج إلى Dafter";
+    const missingPublicImageUrl = message === MISSING_PUBLIC_IMAGE_URL_ERROR;
     const deadLetter =
-      FATAL_HTTP_STATUSES.has(responseStatus ?? -1) ||
-      event.attempts >= MAX_ATTEMPTS ||
-      message.includes("products:write");
+      !missingPublicImageUrl &&
+      (FATAL_HTTP_STATUSES.has(responseStatus ?? -1) ||
+        event.attempts >= MAX_ATTEMPTS ||
+        message.includes("products:write"));
     const settled = await db.rpc("settle_dafter_product_outbox_event", {
       p_event_id: event.id,
       p_status: deadLetter ? "dead_letter" : "failed",

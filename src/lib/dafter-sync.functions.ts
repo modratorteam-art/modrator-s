@@ -34,3 +34,23 @@ export const syncOrderWithDafter = createServerFn({ method: "POST" })
       await runEventMaintenance(supabaseAdmin).catch(() => null);
     }
   });
+
+export const flushDafterProductOutbox = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ workspaceId: z.string().uuid() }))
+  .handler(async ({ data, context }) => {
+    const { data: isMember, error: memberError } = await context.supabase.rpc(
+      "is_workspace_member",
+      {
+        _ws: data.workspaceId,
+        _user: context.userId,
+      },
+    );
+    if (memberError || !isMember) throw new Error("لا تملك صلاحية الوصول إلى مساحة العمل");
+
+    const [{ supabaseAdmin }, { processDafterProductOutboxBatch }] = await Promise.all([
+      import("@/integrations/supabase/client.server"),
+      import("./dafter-product-sync.server"),
+    ]);
+    return await processDafterProductOutboxBatch(supabaseAdmin, 25);
+  });

@@ -49,6 +49,12 @@ describe("Dafter product sync", () => {
     ).toBe(`https://modrator.example/api/public/catalog-image/${itemId}`);
   });
 
+  it("rejects a relative cover image when no public origin is configured", () => {
+    expect(() => buildDafterProductPayload(event(), event().installation_id!, null)).toThrow(
+      "تعذر تكوين رابط عام لصورة المنتج؛ تحقق من ضبط MODRATOR_PUBLIC_BASE_URL أو public_base_url",
+    );
+  });
+
   it("omits unavailable images and null purchase prices", () => {
     const payload = buildDafterProductPayload(
       event({ payload: { ...event().payload, cover_image: null, purchase_price: null } }),
