@@ -1428,6 +1428,86 @@ export type Database = {
           },
         ]
       }
+      dafter_product_outbox_events: {
+        Row: {
+          attempts: number
+          created_at: string
+          event_type: string
+          id: string
+          idempotency_key: string
+          installation_id: string | null
+          item_id: string
+          last_error: string | null
+          last_response_status: number | null
+          locked_until: string | null
+          next_attempt_at: string
+          payload: NonNullable<Json>
+          sent_at: string | null
+          status: string
+          updated_at: string
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          created_at?: string
+          event_type: string
+          id?: string
+          idempotency_key: string
+          installation_id?: string | null
+          item_id: string
+          last_error?: string | null
+          last_response_status?: number | null
+          locked_until?: string | null
+          next_attempt_at?: string
+          payload: NonNullable<Json>
+          sent_at?: string | null
+          status?: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          event_type?: string
+          id?: string
+          idempotency_key?: string
+          installation_id?: string | null
+          item_id?: string
+          last_error?: string | null
+          last_response_status?: number | null
+          locked_until?: string | null
+          next_attempt_at?: string
+          payload?: NonNullable<Json>
+          sent_at?: string | null
+          status?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dafter_product_outbox_events_installation_id_fkey"
+            columns: ["installation_id"]
+            isOneToOne: false
+            referencedRelation: "dafter_workspace_installations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dafter_product_outbox_events_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "catalog_items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dafter_product_outbox_events_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       dafter_outbox_events: {
         Row: {
           attempts: number
@@ -3819,7 +3899,43 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      activate_support_code: {
+      claim_dafter_product_outbox_batch: {
+        Args: { p_limit?: number; p_lock_seconds?: number }
+        Returns: {
+          attempts: number
+          created_at: string
+          event_type: string
+          id: string
+          idempotency_key: string
+          installation_id: string | null
+          item_id: string
+          last_error: string | null
+          last_response_status: number | null
+          locked_until: string | null
+          next_attempt_at: string
+          payload: NonNullable<Json>
+          sent_at: string | null
+          status: string
+          updated_at: string
+          workspace_id: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "dafter_product_outbox_events"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      settle_dafter_product_outbox_event: {
+        Args: {
+          p_backoff_seconds: number
+          p_error: string
+          p_event_id: string
+          p_response_status: number
+          p_status: string
+        }
+        Returns: boolean
+      }      activate_support_code: {
         Args: { _code: string; _ws: string }
         Returns: {
           activated_at: string

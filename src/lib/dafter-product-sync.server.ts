@@ -118,8 +118,9 @@ export function resolveProductCoverImageUrl(
   const cover = coverImage?.trim() ?? "";
   if (!cover) return undefined;
   if (isExternalImageUrl(cover)) return cover;
-  if (!uuidPattern.test(itemId) || !publicBaseOrigin) return undefined;
-  const origin = validHttpsOrigin(publicBaseOrigin);
+  const publicOrigin = publicBaseOrigin?.trim() ?? "";
+  if (!uuidPattern.test(itemId) || !publicOrigin) return undefined;
+  const origin = validHttpsOrigin(publicOrigin);
   if (!origin || !isOwnCatalogPath(cover.split("/catalog/")[0] ?? "", cover)) {
     // Ownership is enforced by the public route; this check only prevents non-catalog values here.
     if (!cover.includes("/catalog/") || cover.includes("..")) return undefined;
