@@ -112,6 +112,7 @@ export function toDafterOutboundOrderPayload(
   return toReceiverContract({
     event,
     modrator_order_id: order.id,
+    ...(order.reference?.trim() ? { order_reference: order.reference.trim() } : {}),
     delivery_zone_id: dafterDeliveryZoneId,
     ...(["pending", "confirmed", "review", "deferred", "shipped", "delivered", "partially_delivered", "partially_returned", "returned", "cancelled", "redispatch"].includes(order.status ?? "")
       ? { status: order.status as ModratorOrderStatus } : {}),

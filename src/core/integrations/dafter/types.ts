@@ -23,6 +23,7 @@ export type OrderSyncStatus =
 export interface DafterOutboundOrderPayload {
   event: DafterOutboundEvent;
   modrator_order_id: string;
+  order_reference?: string;
   status?: ModratorOrderStatus;
   notes?: string | null;
   delivery_zone_id: string | null;

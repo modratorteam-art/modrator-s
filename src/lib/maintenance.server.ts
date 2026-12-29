@@ -20,6 +20,7 @@ export async function runEventMaintenance(
     const { recoverDue } = await import("./channels.server");
     const { dispatchPixelEvents } = await import("./pixel.server");
     const { processDafterOutboxBatch } = await import("./dafter-sync.server");
+    const { processDafterProductOutboxBatch } = await import("./dafter-product-sync.server");
     const log = (label: string) => (e: unknown) => {
       console.error(`${label} sweep failed`, e instanceof Error ? e.message : e);
       return null;
@@ -30,7 +31,11 @@ export async function runEventMaintenance(
       log("Dafter outbox")(error);
       return { claimed: 0, sent: 0, failed: 0 };
     });
-    return { checkedAt: new Date().toISOString(), recovered, pixel, dafter };
+    const dafterProducts = await processDafterProductOutboxBatch(db as never, 25).catch((error) => {
+      log("Dafter product outbox")(error);
+      return { claimed: 0, sent: 0, failed: 0 };
+    });
+    return { checkedAt: new Date().toISOString(), recovered, pixel, dafter, dafterProducts };
   })().finally(() => {
     running = null;
   });

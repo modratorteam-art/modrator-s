@@ -56,6 +56,8 @@ describe("Dafter mapper", () => {
   it("maps a persisted Modrator order to the outbound payload and calculates item totals", () => {
     const payload = toDafterOutboundOrderPayload(order, "order.created", merchant);
     expect(payload.modrator_order_id).toBe(order.id);
+    expect(payload.order_reference).toBe(order.reference);
+    expect(payload.items.every((item) => !Object.prototype.hasOwnProperty.call(item, "image_url"))).toBe(true);
     expect(payload.customer).toMatchObject({
       name: "سارة",
       governorate: "القاهرة",
@@ -238,6 +240,12 @@ describe("Dafter mapper", () => {
   });
   it("sends null when no delivery zone is saved", () => {
     expect(toDafterOutboundOrderPayload(order, "order.created", merchant).delivery_zone_id).toBeUndefined();
+  });
+
+  it("omits an empty order reference without replacing the internal order id", () => {
+    const payload = toDafterOutboundOrderPayload({ ...order, reference: "  " }, "order.created", merchant);
+    expect(payload.modrator_order_id).toBe(order.id);
+    expect(payload).not.toHaveProperty("order_reference");
   });
 });
 
